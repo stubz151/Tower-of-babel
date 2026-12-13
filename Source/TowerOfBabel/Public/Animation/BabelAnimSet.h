@@ -54,6 +54,26 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Defense")
 	TObjectPtr<UAnimMontage> Dodge;
 
+	/** Locked-on directional dodges. Any missing one falls back to Dodge. Forward is also the free roll. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Defense")
+	TObjectPtr<UAnimMontage> DodgeForward;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Defense")
+	TObjectPtr<UAnimMontage> DodgeBack;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Defense")
+	TObjectPtr<UAnimMontage> DodgeLeft;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Defense")
+	TObjectPtr<UAnimMontage> DodgeRight;
+
+	/** Locomotion transitions, played as slot montages on the lower body by the anim instance's owner. Optional. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Locomotion")
+	TObjectPtr<UAnimMontage> PivotLeft;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Locomotion")
+	TObjectPtr<UAnimMontage> PivotRight;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Defense")
 	TObjectPtr<UAnimMontage> Block;
 

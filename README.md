@@ -35,6 +35,7 @@ Run the tests (damage, dice augments, defense curve, catalog integrity, builds a
 | Light attack (3-hit chain) | Left mouse | RB |
 | Heavy attack (hyper armor) | Right mouse | RT |
 | Dodge (i-frames) | Space | B |
+| Sprint | Hold Space (after the roll) | Hold B |
 | Block, tap to parry | Hold Left Shift | Hold LB |
 | Lock on / off | Tab or middle mouse | Right stick click |
 | Weapon art (special) | Q | Y / Triangle |
@@ -51,7 +52,14 @@ Presses during recovery are buffered for 0.3 s, so a quick follow-up comes out a
 - **Light chain.** Brawn's light attack is a 3-hit chain (cut, back-cut, driving thrust). Pause longer than 0.6 s and it starts over. The pips above the action bar show the next hit.
 - **Heavy attack.** Slow, costs more stamina, breaks guards, and has hyper armor: it can't be staggered during the wind-up (gold ring).
 - **Stamina.** Attacks, dodges and blocked hits cost stamina. You can start an action with any stamina left and go negative, then wait longer for it to refill. Regen starts 0.8 s after the last spend and is slow while blocking.
-- **Dodge.** 0.4 s roll, the first 0.28 s ignores hits.
+- **Dodge.** 0.4 s roll, the first 0.28 s ignores hits. Locked on, you keep facing the target and the stick picks the dodge:
+  | Dodge | Distance | I-frames | Recovery | Stamina | Use it to |
+  | --- | --- | --- | --- | --- | --- |
+  | Roll (forward, or any free dodge) | 100% | 100% | 100% | 22 | Pass through an attack |
+  | Sidestep (left or right) | 75% | 85% | 70% | 85% | Slip a swing and stay in range to punish |
+  | Backstep (back, or no stick) | 55% | 55% | 50% | 70% | Make space cheaply; it won't pass through much |
+- **Movement.** Champions have weight: the first steps are quick and the last bit of top speed eases in; turns are tight when slow and wide at a run; reversing at speed plants a **pivot** (hard brake, fast turn) instead of skating; stops take a step or two. Locked on, strafing sideways is 88% speed and backing away 72%.
+- **Sprint.** Keep holding dodge after the roll to sprint at 145% speed for 14 stamina a second. Not while locked on; stamina doesn't refill while you run.
 - **Block and parry.** Hold block to take 20% damage from the front and pay stamina instead. Run out and your guard breaks (long stagger). The first 0.18 s of raising the guard is a **parry**: no damage, and the attacker staggers for 1.1 s.
 - **Poise and stagger.** Every hit removes poise (the gold line). At 0 you stagger and it refills. It regenerates after 2 s without being hit.
 - **Riposte.** Hits on a staggered target deal 1.5x damage.
@@ -168,6 +176,22 @@ Every run starts with **one weapon and one skill**: Brawn has Ground Slam, the B
 | Fortune | Wheel of Fortune | Buff | Crit on 16+ for 6 s | Jackpot (+2 per hit), Lucky Streak (+3 s, heal 10) |
 | Fortune | Wild Card | Ring | A ring of cards rolling a d20; the middle is safe | Stacked Deck (+4, d12), The House Always Wins (cooldown and stamina per hit) |
 | Fortune + DEX | Gambler's Gambit | Blink | Appear behind your target and cut for 2d8 | Double or Nothing (second cut), Pickpocket (stamina per hit) |
+| Might + DEX | Whirlwind | Burst | Two spins, each clipping everything around you | Blade Cyclone (wider, bleeds), Unstoppable (hyper armor, stamina per hit) |
+| Might | Earthsplitter | Lane | A long fissure that crushes and sunders 2 | Faultline (stays open 2.5 s), Titan's Reach (+300 range, +3) |
+| Might | Bull Rush | Dash | Hyper-armored charge that bowls everyone over | Trample (+60 poise), Gore (+2, 2 bleed) |
+| Might | Iron Skin | Buff | +45 defense and no stagger for 5 s, 15% slower | Bastion (heal 20), Thornmail (no slow, +2 per hit) |
+| Arcane (INT) | Arc Bolts | Projectile | Three curving bolts | Storm (five bolts), Static (cooldown back per hit) |
+| Arcane | Call the Kiln Star | Zone | Long warning, then a burning 2d8 crater at your target | Starfall (second star), Cold Star (chills, -3 s) |
+| Arcane | Frost Orb | Projectile | A slow orb that chills 2 | Shatter (+4, poise), Seeking Frost (homing) |
+| Arcane | Lapis Ward | Buff | +30 defense for 6 s and 20 stamina back | Mirror Ward (pushes enemies away), Scholar's Focus (crit 18+, +2 s) |
+| Shadow (DEX) | Shadow Step | Blink | Appear behind your target with a short cut | Backstab (+4, 2 bleed), Phantom (-2 s, stamina per hit) |
+| Shadow + LUCK | Eviscerate | Thrust | A vicious double thrust that bleeds | Exsanguinate (3 bleed), Bloodletter (heal per hit) |
+| Shadow | Star Volley | Projectile | Five fast throwing stars that stack bleed | Tight Grouping (all into one), Homing Stars (+2, homing) |
+| Shadow + LUCK | Death Mark | Buff | Crit on 17+ and +2 per hit for 5 s | Executioner (+2 more), Swift Hunter (+20% speed, +2 s) |
+| Fortune (LUCK) | Rain of Coin | Zone | Gold rains on your target for 3 s, a d6 per coin | Tithe (heal per coin), Gilded Storm (bigger, longer) |
+| Fortune + DEX | Snake Eyes | Thrust | A lunge that rolls 2d12 | Weighted Bones (+5, d8s), Snake Venom (2 sunder) |
+| Fortune | Lucky Charm | Buff | Heal 12, 25 stamina, crit on 18+ for 5 s | Four-Leaf (heal 15 more), Horseshoe (+25 defense) |
+| Fortune + STR | Loaded Quake | Lane | A shockwave rolling 3d6 crushing | Roll Again (second wave), Crooked Die (d8s) |
 
 Skills hit like heavies and can't be parried: you dodge them. Art Mastery shortens skill cooldowns too. War cries, smoke and the wheel show on the HUD above your stats with their time left.
 
@@ -226,7 +250,8 @@ Statuses land on clean hits only (not blocks or parries). Burn and bleed kills a
 | `Progression/BabelBuildComponent` | Level, stats, gear, training, augments, set bonuses, modifier stack, reward rolls |
 | `GAS/BabelAttributeSet` | Health, stamina, resistances |
 | `GAS/BabelGA_Attack`, `BabelGA_Dodge`, `BabelGA_Block` | Committed attack (timer or montage driven), dodge, block/parry, as gameplay abilities |
-| `Animation/BabelAnimInstance` | C++ parent for Anim Blueprints: speed, direction, lean, lock-on strafe, combat states, fatigue |
+| `Animation/BabelAnimInstance` | C++ parent for Anim Blueprints: speed, direction, lean, lock-on strafe, combat states, fatigue, gait (start/stop/pivot), turn in place, foot IK |
+| `Movement/BabelMovementComponent` | Champion movement: acceleration curve, speed-aware turning, pivots, strafe speeds, sprint, stop prediction; directional dodge shapes |
 | `Animation/BabelAnimNotify_GameplayEvent` | Notify that tells an attack when it hits and when the chain window opens |
 | `Characters/BabelCharacter` | Shared champion: hit detection, parry, block, poise, riposte, knockback, death, regen, lock-on |
 | `Characters/BabelPlayerCharacter` | Brawn: isometric camera, input (built in code), input buffer |
@@ -259,7 +284,11 @@ Everything runs on timers now, so it plays with no animations at all. To make it
    - `HitReactDirection`, `HitReactAlpha` and `bHitReactHeavy` to pick a directional additive flinch (front, back, left, right).
    - `LocomotionPlayRate`, `StrideScale`, `OrientationWarpAngle` and `bBackpedal` for the **Stride Warping** and **Orientation Warping** nodes (the Animation Warping plugin is enabled). Play rate covers 0.8-1.25x and stride warping covers the rest, so feet stay planted at any speed. Set `AuthoredRunSpeed` to your run cycle's speed.
    - `bPerfectDodge` for a stylish recovery after a perfect dodge.
-5. **Movesets per weapon.** Create a **BabelAnimSet** data asset per weapon family (light combo, heavy, weapon art, dodge, block, front/back/left/right hit reacts, stagger), and fill the character's **Anim Sets** map. Equipping a weapon swaps the whole moveset. Hit reacts play from the side the hit came from. The anim instance also exposes `WeaponFamily` and `bTwoHanded` for stance and idle selection, and `bIsChilled` and `bIsBurning` for status additives. For skills, fill **Skill By Kind** (one slam, one throw, one leap, one blink, one cry covers all 16) and use **Skill Overrides** for signature skills. Until then skills play procedurally: a crouch into slams and leaps, a rear-back into throws and cries. `bInSpecialMove`, `SpecialMoveKind`, `bLeaping` and `bEmpowered` drive cast poses, the airborne tuck and a buff aura.
+   - **Starts, stops and pivots:** `Gait` (Idle, Starting, Moving, Pivoting, Stopping), `GaitTime`, `StartAngle` (pick a start-left/right/back clip), `PivotAngle` (pick the plant foot), and `DistanceToStop` for a **Distance Matching** stop so the feet plant exactly where the capsule ends. `bSprinting` and `AccelLean` for a sprint cycle and a forward lean into starts.
+   - **Turn in place:** feed `RootYawOffset` into a **Rotate Root Bone** node. While standing, the capsule can turn (lock-on tracking a target) without the feet skating; past 70 degrees `bTurningInPlace` goes true and the feet step round.
+   - **Foot IK:** `FootOffsetL/R`, `FootRotationL/R`, `PelvisOffset` and `FootIKAlpha` from ground traces under `foot_l` / `foot_r`. Apply the pelvis offset, then two-bone IK per leg (or Epic's Leg IK node). Feet sit flat on steps and slopes when standing and fade out at a run.
+   - `DodgeKind` (roll, sidestep left/right, backstep). The anim set also takes **DodgeForward / DodgeBack / DodgeLeft / DodgeRight** montages (any missing one falls back to Dodge), stretched to the dodge's real length so feet land when the body does.
+5. **Movesets per weapon.** Create a **BabelAnimSet** data asset per weapon family (light combo, heavy, weapon art, dodge, block, front/back/left/right hit reacts, stagger), and fill the character's **Anim Sets** map. Equipping a weapon swaps the whole moveset. Hit reacts play from the side the hit came from. The anim instance also exposes `WeaponFamily` and `bTwoHanded` for stance and idle selection, and `bIsChilled` and `bIsBurning` for status additives. For skills, fill **Skill By Kind** (one slam, one throw, one leap, one blink, one cry covers all 32) and use **Skill Overrides** for signature skills. Until then skills play procedurally: a crouch into slams and leaps, a rear-back into throws and cries. `bInSpecialMove`, `SpecialMoveKind`, `bLeaping` and `bEmpowered` drive cast poses, the airborne tuck and a buff aura.
 6. **Combat windows on frames.** Add the **Babel: Grant Tag Window** notify state to montages: `State.HyperArmor` over a heavy swing's armoured frames, `State.Invulnerable` over a roll's i-frames, `State.Parrying` over a parry's active frames.
 7. **Secondary motion is already on.** `BabelProceduralAnimComponent` adds lean, a spring flinch away from hits, a white hit flash (overlay material) and a stagger wobble to any mesh. Enemies use it at full strength on their greybox bodies (walk bob, crouch, stretch, landing squash, death topple). On skinned champions it's toned down to sit on top of real animation.
 8. **Locomotion.** Bring in Epic's **Game Animation Sample** (Motion Matching) for the base locomotion. This is the step that removes foot sliding. Keep its anim blueprint and feed the Babel variables into it for lock-on strafing and the block layer.

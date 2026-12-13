@@ -54,6 +54,9 @@ protected:
 	void OnLight(const FInputActionValue& Value);
 	void OnHeavy(const FInputActionValue& Value);
 	void OnDodge(const FInputActionValue& Value);
+	/** Dodge held past SprintHoldDelay turns into a sprint once the roll ends; release to stop. */
+	void OnDodgeHeld(const FInputActionValue& Value);
+	void OnDodgeReleased(const FInputActionValue& Value);
 	void OnWeaponArt(const FInputActionValue& Value);
 	void OnBlockStarted(const FInputActionValue& Value);
 	void OnBlockReleased(const FInputActionValue& Value);
@@ -124,6 +127,11 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category = "Input")
 	TObjectPtr<UInputAction> DodgeAction;
+
+	UPROPERTY(EditAnywhere, Category = "Input")
+	float SprintHoldDelay = 0.3f;
+
+	float DodgePressTime = -100.f;
 
 	UPROPERTY(EditAnywhere, Category = "Input")
 	TObjectPtr<UInputAction> BlockAction;

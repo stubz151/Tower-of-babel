@@ -6,6 +6,8 @@
 #include "Characters/BabelCharacter.h"
 #include "Core/BabelTags.h"
 #include "GameFramework/RootMotionSource.h"
+#include "Animation/AnimMontage.h"
+#include "Movement/BabelMovementComponent.h"
 
 UBabelGA_Dodge::UBabelGA_Dodge()
 {
@@ -31,25 +33,38 @@ void UBabelGA_Dodge::ActivateAbility(const FGameplayAbilitySpecHandle Handle, co
 	bHoldsDodging = true;
 	bHoldsInvulnerable = true;
 
-	Character->SpendStamina(StaminaCost);
+	const FBabelDodgeShape Shape = Character->GetPendingDodgeShape();
+	Character->SpendStamina(StaminaCost * Shape.StaminaScale);
 
 	const FVector Direction = Character->ConsumeDodgeDirection();
-	Character->SetActorRotation(Direction.Rotation());
-
-	if (UAnimMontage* Montage = Character->GetDodgeMontage())
+	if (!Character->IsLockedOn())
 	{
-		Character->PlayAnimMontage(Montage);
+		// Free rolls turn the body; locked-on dodges keep eyes on the target.
+		Character->SetActorRotation(Direction.Rotation());
+	}
+
+	const float ThisDuration = FMath::Max(0.1f, Duration * Shape.DurationScale);
+	const float ThisDistance = Distance * Shape.DistanceScale;
+	const float ThisIFrames = FMath::Min(ThisDuration, InvulnerableTime * Shape.InvulnerableScale);
+	CurrentRecovery = Recovery * Shape.RecoveryScale;
+
+	if (UAnimMontage* Montage = Character->GetDodgeMontageFor(Shape.Kind))
+	{
+		// Stretch the clip to the dodge's real length so feet land when the body does.
+		const float Length = Montage->GetPlayLength();
+		const float Rate = Length > 0.f ? FMath::Clamp(Length / (ThisDuration + CurrentRecovery), 0.6f, 1.8f) : 1.f;
+		Character->PlayAnimMontage(Montage, Rate);
 	}
 
 	UAbilityTask_ApplyRootMotionConstantForce* Move = UAbilityTask_ApplyRootMotionConstantForce::ApplyRootMotionConstantForce(
-		this, TEXT("Dodge"), Direction, Distance / Duration, Duration,
+		this, TEXT("Dodge"), Direction, ThisDistance / ThisDuration, ThisDuration,
 		/*bIsAdditive*/ false, /*StrengthOverTime*/ nullptr,
 		ERootMotionFinishVelocityMode::ClampVelocity, FVector::ZeroVector, /*ClampVelocityOnFinish*/ 150.f,
 		/*bEnableGravity*/ true);
 	Move->OnFinish.AddDynamic(this, &UBabelGA_Dodge::OnMoveFinished);
 	Move->ReadyForActivation();
 
-	UAbilityTask_WaitDelay* WaitIFrames = UAbilityTask_WaitDelay::WaitDelay(this, InvulnerableTime);
+	UAbilityTask_WaitDelay* WaitIFrames = UAbilityTask_WaitDelay::WaitDelay(this, ThisIFrames);
 	WaitIFrames->OnFinish.AddDynamic(this, &UBabelGA_Dodge::OnInvulnerabilityEnd);
 	WaitIFrames->ReadyForActivation();
 }
@@ -61,7 +76,7 @@ void UBabelGA_Dodge::OnInvulnerabilityEnd()
 
 void UBabelGA_Dodge::OnMoveFinished()
 {
-	UAbilityTask_WaitDelay* WaitRecovery = UAbilityTask_WaitDelay::WaitDelay(this, FMath::Max(0.01f, Recovery));
+	UAbilityTask_WaitDelay* WaitRecovery = UAbilityTask_WaitDelay::WaitDelay(this, FMath::Max(0.01f, CurrentRecovery));
 	WaitRecovery->OnFinish.AddDynamic(this, &UBabelGA_Dodge::OnRecovered);
 	WaitRecovery->ReadyForActivation();
 }

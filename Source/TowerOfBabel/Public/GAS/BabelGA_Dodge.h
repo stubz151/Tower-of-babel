@@ -4,7 +4,11 @@
 #include "GAS/BabelGameplayAbility.h"
 #include "BabelGA_Dodge.generated.h"
 
-/** Directional dodge with i-frames at the start and a short recovery at the end. */
+/**
+ * Dodge with i-frames at the start and a short recovery at the end. Free, it is a roll toward the stick.
+ * Locked on, the body keeps facing the target and the dodge becomes a roll, sidestep or backstep with its own
+ * distance, i-frames, recovery and cost (see BabelMovement::DodgeShape).
+ */
 UCLASS()
 class TOWEROFBABEL_API UBabelGA_Dodge : public UBabelGameplayAbility
 {
@@ -48,6 +52,7 @@ protected:
 
 private:
 	void ReleaseInvulnerable();
+	float CurrentRecovery = 0.12f;
 	bool bHoldsInvulnerable = false;
 	bool bHoldsDodging = false;
 };

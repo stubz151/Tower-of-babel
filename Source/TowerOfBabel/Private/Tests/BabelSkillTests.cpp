@@ -54,8 +54,9 @@ bool FBabelSkillCatalogTest::RunTest(const FString& Parameters)
 	}
 	for (int32 i = 0; i < 4; ++i)
 	{
-		TestTrue(FString::Printf(TEXT("school %d has at least 4 skills"), i), PerSchool[i] >= 4);
+		TestTrue(FString::Printf(TEXT("school %d has at least 8 skills"), i), PerSchool[i] >= 8);
 	}
+	TestTrue(TEXT("at least 32 skills"), BabelSkillCatalog::Skills().Num() >= 32);
 	return true;
 }
 

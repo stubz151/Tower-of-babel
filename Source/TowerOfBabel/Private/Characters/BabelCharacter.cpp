@@ -29,7 +29,8 @@
 #include "GAS/BabelGA_Dodge.h"
 #include "TimerManager.h"
 
-ABabelCharacter::ABabelCharacter()
+ABabelCharacter::ABabelCharacter(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer.SetDefaultSubobjectClass<UBabelMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
 	PrimaryActorTick.bCanEverTick = true;
 
@@ -45,14 +46,10 @@ ABabelCharacter::ABabelCharacter()
 	bUseControllerRotationYaw = false;
 	bUseControllerRotationRoll = false;
 
+	// Acceleration curve, speed-aware turning, pivots, strafing and sprint live in UBabelMovementComponent.
 	UCharacterMovementComponent* Move = GetCharacterMovement();
 	Move->bOrientRotationToMovement = true;
-	Move->RotationRate = FRotator(0.f, 600.f, 0.f);
 	Move->MaxWalkSpeed = 420.f;
-	Move->MaxAcceleration = 1400.f;
-	Move->BrakingDecelerationWalking = 1800.f;
-	Move->GroundFriction = 8.f;
-	Move->bUseSeparateBrakingFriction = false;
 
 	GetMesh()->SetRelativeLocationAndRotation(FVector(0.f, 0.f, -92.f), FRotator(0.f, -90.f, 0.f));
 
@@ -266,6 +263,10 @@ void ABabelCharacter::ApplyAnimSet()
 		WeaponArt.Montage = Set->WeaponArt;
 	}
 	if (Set->Dodge) { DodgeMontage = Set->Dodge; }
+	DodgeForwardMontage = Set->DodgeForward;
+	DodgeBackMontage = Set->DodgeBack;
+	DodgeLeftMontage = Set->DodgeLeft;
+	DodgeRightMontage = Set->DodgeRight;
 	if (Set->Block) { BlockMontage = Set->Block; }
 	if (Set->BlockImpact) { BlockImpactMontage = Set->BlockImpact; }
 	if (Set->Stagger) { StaggerMontage = Set->Stagger; }
@@ -416,6 +417,7 @@ void ABabelCharacter::Tick(float DeltaSeconds)
 	}
 
 	UpdateFacing(DeltaSeconds);
+	TickSprint(DeltaSeconds);
 	RegenerateVitals(DeltaSeconds);
 	TickStatusEffects(DeltaSeconds);
 	if (bIsDead)
@@ -508,6 +510,18 @@ bool ABabelCharacter::TryDodge(FVector WorldDirection)
 	}
 	WorldDirection.Z = 0.f;
 	PendingDodgeDirection = WorldDirection.IsNearlyZero() ? -GetActorForwardVector() : WorldDirection.GetSafeNormal();
+	// Locked on, the body keeps facing the target and the dodge reads as roll, sidestep or backstep.
+	// Free, every dodge is a roll toward the stick (no stick: a backstep).
+	if (IsLockedOn())
+	{
+		const FVector Local = GetActorRotation().UnrotateVector(PendingDodgeDirection);
+		PendingDodgeShape = BabelMovement::DodgeShape(BabelMovement::ClassifyDodge(FMath::RadiansToDegrees(FMath::Atan2(Local.Y, Local.X))));
+	}
+	else
+	{
+		PendingDodgeShape = BabelMovement::DodgeShape(WorldDirection.IsNearlyZero() ? EBabelDodgeKind::Backstep : EBabelDodgeKind::Roll);
+	}
+	SetWantsSprint(false);
 	StopBlocking();
 	const bool bDodged = AbilitySystem->TryActivateAbilityByClass(DodgeAbility);
 	if (bDodged)
@@ -525,6 +539,64 @@ FVector ABabelCharacter::ConsumeDodgeDirection()
 	const FVector Dir = PendingDodgeDirection.IsNearlyZero() ? -GetActorForwardVector() : PendingDodgeDirection;
 	PendingDodgeDirection = FVector::ZeroVector;
 	return Dir;
+}
+
+void ABabelCharacter::SetWantsSprint(bool bWants)
+{
+	bWantsSprint = bWants;
+	if (UBabelMovementComponent* Move = GetBabelMovement())
+	{
+		Move->SetSprinting(bWants && CanMove() && GetStamina() > 1.f);
+	}
+}
+
+bool ABabelCharacter::IsSprinting() const
+{
+	const UBabelMovementComponent* Move = GetBabelMovement();
+	return Move && Move->IsSprinting();
+}
+
+UBabelMovementComponent* ABabelCharacter::GetBabelMovement() const
+{
+	return Cast<UBabelMovementComponent>(GetCharacterMovement());
+}
+
+UAnimMontage* ABabelCharacter::GetDodgeMontageFor(EBabelDodgeKind Kind) const
+{
+	UAnimMontage* Specific = nullptr;
+	switch (Kind)
+	{
+	case EBabelDodgeKind::Roll: Specific = DodgeForwardMontage; break;
+	case EBabelDodgeKind::Backstep: Specific = DodgeBackMontage; break;
+	case EBabelDodgeKind::SidestepLeft: Specific = DodgeLeftMontage; break;
+	case EBabelDodgeKind::SidestepRight: Specific = DodgeRightMontage; break;
+	default: break;
+	}
+	return Specific ? Specific : DodgeMontage.Get();
+}
+
+void ABabelCharacter::TickSprint(float DeltaSeconds)
+{
+	UBabelMovementComponent* Move = GetBabelMovement();
+	if (!Move)
+	{
+		return;
+	}
+	// Re-arm after a dodge or an attack ends while the button is still held (roll into a run).
+	if (bWantsSprint && !Move->IsSprinting() && CanMove() && GetStamina() > 10.f)
+	{
+		Move->SetSprinting(true);
+	}
+	if (!Move->IsSprinting())
+	{
+		return;
+	}
+	if (!CanMove() || IsLockedOn() || GetStamina() <= 0.f)
+	{
+		Move->SetSprinting(false);
+		return;
+	}
+	SpendStamina(Move->SprintStaminaPerSecond * DeltaSeconds);
 }
 
 bool ABabelCharacter::TryBlock()

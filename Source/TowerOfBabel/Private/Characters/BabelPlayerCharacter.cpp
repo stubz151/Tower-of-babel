@@ -164,6 +164,8 @@ void ABabelPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInp
 	Input->BindAction(LightAttackAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnLight);
 	Input->BindAction(HeavyAttackAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnHeavy);
 	Input->BindAction(DodgeAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnDodge);
+	Input->BindAction(DodgeAction, ETriggerEvent::Triggered, this, &ABabelPlayerCharacter::OnDodgeHeld);
+	Input->BindAction(DodgeAction, ETriggerEvent::Completed, this, &ABabelPlayerCharacter::OnDodgeReleased);
 	Input->BindAction(WeaponArtAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnWeaponArt);
 	Input->BindAction(BlockAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnBlockStarted);
 	Input->BindAction(BlockAction, ETriggerEvent::Completed, this, &ABabelPlayerCharacter::OnBlockReleased);
@@ -201,7 +203,27 @@ void ABabelPlayerCharacter::OnMove(const FInputActionValue& Value)
 
 void ABabelPlayerCharacter::OnLight(const FInputActionValue& Value) { if (!TryAction(EBabelBufferedAction::Light)) Buffer(EBabelBufferedAction::Light); }
 void ABabelPlayerCharacter::OnHeavy(const FInputActionValue& Value) { if (!TryAction(EBabelBufferedAction::Heavy)) Buffer(EBabelBufferedAction::Heavy); }
-void ABabelPlayerCharacter::OnDodge(const FInputActionValue& Value) { if (!TryAction(EBabelBufferedAction::Dodge)) Buffer(EBabelBufferedAction::Dodge); }
+void ABabelPlayerCharacter::OnDodge(const FInputActionValue& Value)
+{
+	DodgePressTime = GetWorld()->GetTimeSeconds();
+	if (!TryAction(EBabelBufferedAction::Dodge))
+	{
+		Buffer(EBabelBufferedAction::Dodge);
+	}
+}
+
+void ABabelPlayerCharacter::OnDodgeHeld(const FInputActionValue& Value)
+{
+	if (!IsSprinting() && GetWorld()->GetTimeSeconds() - DodgePressTime >= SprintHoldDelay && !LastMoveInput.IsNearlyZero())
+	{
+		SetWantsSprint(true);
+	}
+}
+
+void ABabelPlayerCharacter::OnDodgeReleased(const FInputActionValue& Value)
+{
+	SetWantsSprint(false);
+}
 
 void ABabelPlayerCharacter::OnWeaponArt(const FInputActionValue& Value)
 {

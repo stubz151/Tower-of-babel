@@ -11,6 +11,7 @@
 #include "Combat/BabelWeaponArt.h"
 #include "Data/BabelSkillTypes.h"
 #include "Data/BabelItemTypes.h"
+#include "Movement/BabelMovementComponent.h"
 #include "BabelCharacter.generated.h"
 
 class UAbilitySystemComponent;
@@ -47,7 +48,7 @@ class TOWEROFBABEL_API ABabelCharacter : public ACharacter, public IAbilitySyste
 	GENERATED_BODY()
 
 public:
-	ABabelCharacter();
+	ABabelCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -61,6 +62,22 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Babel|Actions")
 	bool TryDodge(FVector WorldDirection);
+
+	/** Hold to sprint (not while locked on). Drains stamina; stops when it runs out. */
+	UFUNCTION(BlueprintCallable, Category = "Babel|Actions")
+	void SetWantsSprint(bool bWants);
+
+	UFUNCTION(BlueprintPure, Category = "Babel|Movement")
+	bool IsSprinting() const;
+
+	UFUNCTION(BlueprintPure, Category = "Babel|Movement")
+	UBabelMovementComponent* GetBabelMovement() const;
+
+	/** The dodge the next dodge ability will perform. Set by TryDodge from the direction and lock-on. */
+	const FBabelDodgeShape& GetPendingDodgeShape() const { return PendingDodgeShape; }
+
+	/** The montage for a dodge kind, falling back to the generic dodge. */
+	UAnimMontage* GetDodgeMontageFor(EBabelDodgeKind Kind) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Babel|Actions")
 	bool TryBlock();
@@ -308,6 +325,7 @@ protected:
 	void TickBuffs();
 	void ClearBuffs();
 	void UpdateWalkSpeed();
+	void TickSprint(float DeltaSeconds);
 	/** Camera kick and similar on release. Players override. */
 	virtual void OnSpecialMoveReleased(const FBabelWeaponArt& Move) {}
 	bool TryDeathSave(float& InOutHealth);
@@ -477,6 +495,17 @@ private:
 	TWeakObjectPtr<ABabelCharacter> LockTarget;
 	FGameplayAbilitySpecHandle BlockSpecHandle;
 	FVector PendingDodgeDirection = FVector::ZeroVector;
+	FBabelDodgeShape PendingDodgeShape;
+	bool bWantsSprint = false;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimMontage> DodgeForwardMontage;
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimMontage> DodgeBackMontage;
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimMontage> DodgeLeftMontage;
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimMontage> DodgeRightMontage;
 	FVector LastMoveDirection = FVector::ZeroVector;
 	FRandomStream DamageRng;
 	FTimerHandle HitStopTimer;
