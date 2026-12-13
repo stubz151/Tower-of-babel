@@ -7,6 +7,7 @@
 
 class ABabelCharacter;
 class ABabelArena;
+class ABabelEnemyCharacter;
 
 USTRUCT()
 struct FBabelCombatLogLine
@@ -44,7 +45,8 @@ struct FBabelFloorDef
 UENUM(BlueprintType)
 enum class EBabelRunPhase : uint8
 {
-	Duel,
+	Encounter, // waves of the floor's denizens
+	Duel,      // the floor's rival champion
 	Reward,
 	RunOver,
 	Victory
@@ -114,12 +116,50 @@ public:
 
 	ABabelCharacter* GetCurrentRival() const { return CurrentRival.Get(); }
 
+	// ---- Encounters ----
+	int32 GetWaveIndex() const { return WaveIndex; }
+	int32 GetNumWaves() const { return NumWaves; }
+	int32 GetEnemiesRemaining() const;
+
+	/**
+	 * Enemies take turns: only a few may wind up at once, so the player reads one telegraph at a time.
+	 * Elites always get one. Returns true if the caller may start an attack.
+	 */
+	bool RequestAttackToken(AActor* Attacker, bool bPriority);
+	void ReleaseAttackToken(AActor* Attacker);
+
+	/** Global slow motion for a moment (perfect dodges). Extends rather than stacks. */
+	void TriggerSlowMo(float Dilation, float RealSeconds);
+
 protected:
 	UPROPERTY(EditAnywhere, Category = "Babel")
 	TSubclassOf<ABabelCharacter> RivalClass;
 
 	UPROPERTY(EditAnywhere, Category = "Babel")
 	float RivalSpawnDistance = 700.f;
+
+	UPROPERTY(EditAnywhere, Category = "Babel|Encounters")
+	TSubclassOf<ABabelEnemyCharacter> EnemyClass;
+
+	/** Waves before the rival on floors 1-4; one more from floor 5. */
+	UPROPERTY(EditAnywhere, Category = "Babel|Encounters")
+	int32 WavesPerFloor = 2;
+
+	/** Threat budget of the first wave on floor 1. Grows by one per floor and per wave. */
+	UPROPERTY(EditAnywhere, Category = "Babel|Encounters")
+	int32 BaseWaveThreat = 3;
+
+	/** Enemies winding up at the same time (one more from floor 5). */
+	UPROPERTY(EditAnywhere, Category = "Babel|Encounters")
+	int32 MaxAttackTokens = 2;
+
+	/** The violet spawn circle shows this long before an enemy rises. */
+	UPROPERTY(EditAnywhere, Category = "Babel|Encounters")
+	float SpawnWarningTime = 0.9f;
+
+	/** Health back when the last wave falls, before the rival. */
+	UPROPERTY(EditAnywhere, Category = "Babel|Encounters", meta = (ClampMin = "0", ClampMax = "1"))
+	float WaveClearHealFraction = 0.25f;
 
 	/** Spawn the greybox Kilns arena when the level has no ABabelArena. Turn off once real levels exist. */
 	UPROPERTY(EditAnywhere, Category = "Babel")
@@ -145,6 +185,11 @@ protected:
 private:
 	void BuildDefaultFloors();
 	void PickRivalOrder();
+	void StartFloor();
+	void SpawnWave();
+	void SpawnEnemyAt(FName EnemyId, FVector Location);
+	void OnEnemyDied(ABabelEnemyCharacter* Enemy);
+	FVector PickSpawnPoint();
 	void StartDuel();
 	void SpawnRival();
 	void EndDuelWon();
@@ -164,4 +209,11 @@ private:
 	TWeakObjectPtr<ABabelCharacter> CurrentRival;
 	FRandomStream RunRng;
 	FTimerHandle PhaseTimer;
+	FTimerHandle SlowMoTimer;
+
+	int32 WaveIndex = 0;
+	int32 NumWaves = 0;
+	int32 PendingSpawns = 0;
+	TArray<TWeakObjectPtr<ABabelEnemyCharacter>> AliveEnemies;
+	TArray<TWeakObjectPtr<AActor>> AttackTokens;
 };

@@ -1,0 +1,391 @@
+#include "Data/BabelEnemyCatalog.h"
+
+#define LOCTEXT_NAMESPACE "BabelEnemies"
+
+namespace
+{
+	using M = EBabelEnemyMove;
+	using S = EBabelTelegraphShape;
+	using D = EBabelDamageType;
+
+	FBabelShapeParams Circle(float Radius)
+	{
+		FBabelShapeParams P;
+		P.Shape = S::Circle;
+		P.Radius = Radius;
+		return P;
+	}
+
+	FBabelShapeParams Cone(float Radius, float HalfAngle)
+	{
+		FBabelShapeParams P;
+		P.Shape = S::Cone;
+		P.Radius = Radius;
+		P.ConeHalfAngle = HalfAngle;
+		return P;
+	}
+
+	FBabelShapeParams Lane(float Length, float Width)
+	{
+		FBabelShapeParams P;
+		P.Shape = S::Line;
+		P.Length = Length;
+		P.Width = Width;
+		return P;
+	}
+
+	FBabelShapeParams Ring(float Inner, float Outer)
+	{
+		FBabelShapeParams P;
+		P.Shape = S::Ring;
+		P.InnerRadius = Inner;
+		P.Radius = Outer;
+		return P;
+	}
+
+	/**
+	 * One attack. Damage is base + dice like everything else in the game. Area moves (everything except
+	 * strikes and blinks) can't be parried: you read them and step out. Projectiles can be parried back.
+	 */
+	FBabelEnemyAttackDef Atk(const FText& Name, M Move, const FBabelShapeParams& Shape, float Telegraph, int32 Base, int32 Dice, int32 Sides,
+		D Type, float MinRange, float MaxRange, float Cooldown, float Recovery, float Poise = 20.f, float Knockback = 250.f)
+	{
+		FBabelEnemyAttackDef A;
+		A.Name = Name;
+		A.Move = Move;
+		A.Shape = Shape;
+		A.Telegraph = Telegraph;
+		A.MinRange = MinRange;
+		A.MaxRange = MaxRange;
+		A.Cooldown = Cooldown;
+		A.Recovery = Recovery;
+		A.Hit.DisplayName = Name;
+		A.Hit.BaseDamage = Base;
+		A.Hit.DiceCount = Dice;
+		A.Hit.DiceSides = Sides;
+		A.Hit.DamageType = Type;
+		A.Hit.PoiseDamage = Poise;
+		A.Hit.Knockback = Knockback;
+		A.Hit.StaminaCost = 18.f; // what a block of it drains, times GuardDamage
+		A.Hit.GuardDamage = 1.2f;
+		A.Hit.bUnparryable = Move != M::Strike && Move != M::Blink && Move != M::Projectile;
+		return A;
+	}
+
+	FBabelEnemyDef Enemy(FName Id, const FText& Name, const FText& Lore, EBabelForce Force, EBabelEnemyBody Body, const FLinearColor& Color,
+		float Health, float Poise, float Speed, float PreferredRange, int32 Threat)
+	{
+		FBabelEnemyDef E;
+		E.Id = Id;
+		E.Name = Name;
+		E.Lore = Lore;
+		E.Force = Force;
+		E.Body = Body;
+		E.Color = Color;
+		E.MaxHealth = Health;
+		E.MaxPoise = Poise;
+		E.MoveSpeed = Speed;
+		E.PreferredRange = PreferredRange;
+		E.Threat = Threat;
+		return E;
+	}
+
+	const FLinearColor Mudbrick(0.42f, 0.24f, 0.14f);
+	const FLinearColor Gold(0.95f, 0.75f, 0.3f);
+	const FLinearColor Ember(0.9f, 0.28f, 0.08f);
+	const FLinearColor Teal(0.2f, 0.7f, 0.65f);
+}
+
+namespace BabelEnemyCatalog
+{
+	const TArray<FBabelEnemyDef>& Enemies()
+	{
+		static TArray<FBabelEnemyDef> List = []()
+		{
+			TArray<FBabelEnemyDef> L;
+
+			// =========================================================================================== KILN (neutral)
+			{
+				FBabelEnemyDef E = Enemy("KilnThrall", LOCTEXT("KilnThrall", "Kiln Thrall"),
+					LOCTEXT("KilnThrallL", "Brickmakers who never stopped. They swing their moulds like clubs."),
+					EBabelForce::Neutral, EBabelEnemyBody::Humanoid, Mudbrick, 34.f, 25.f, 340.f, 200.f, 1);
+				E.Stats.Strength = 12;
+				E.Attacks.Add(Atk(LOCTEXT("BrickSwipe", "Brick Swipe"), M::Strike, Cone(230.f, 55.f), 0.7f, 5, 1, 4, D::Physical, 0.f, 260.f, 2.2f, 0.8f));
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("MouldSlam", "Mould Slam"), M::Strike, Lane(300.f, 120.f), 0.95f, 7, 1, 6, D::Crushing, 0.f, 300.f, 4.f, 1.1f, 35.f, 350.f);
+					A.TrackFraction = 0.6f;
+					E.Attacks.Add(A);
+				}
+				L.Add(E);
+			}
+			{
+				FBabelEnemyDef E = Enemy("BrickHurler", LOCTEXT("BrickHurler", "Brick Hurler"),
+					LOCTEXT("BrickHurlerL", "Keeps its distance and lobs fired bricks where you are about to be."),
+					EBabelForce::Neutral, EBabelEnemyBody::Humanoid, Mudbrick * 0.8f, 26.f, 15.f, 300.f, 650.f, 1);
+				E.Scale = 0.9f;
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("LobbedBricks", "Lobbed Bricks"), M::Barrage, Circle(110.f), 0.95f, 5, 1, 4, D::Crushing, 300.f, 1100.f, 3.5f, 0.9f, 15.f, 150.f);
+					A.Count = 3;
+					A.Spread = 170.f;
+					A.Stagger = 0.25f;
+					E.Attacks.Add(A);
+				}
+				E.Attacks.Add(Atk(LOCTEXT("Shove", "Shove"), M::Strike, Cone(170.f, 50.f), 0.55f, 3, 1, 4, D::Physical, 0.f, 200.f, 2.5f, 0.6f, 10.f, 600.f));
+				L.Add(E);
+			}
+			{
+				FBabelEnemyDef E = Enemy("KilnBrute", LOCTEXT("KilnBrute", "Kiln Brute"),
+					LOCTEXT("KilnBruteL", "A foreman of the Kilns, half fused with his furnace. Leaps, then the ground cracks in rings."),
+					EBabelForce::Neutral, EBabelEnemyBody::Brute, Mudbrick * 1.3f, 150.f, 90.f, 260.f, 260.f, 4);
+				E.bElite = true;
+				E.Scale = 1.5f;
+				E.Armor = 40.f;
+				E.PoiseDefense = 30.f;
+				E.Stats.Strength = 16;
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("KilnLeap", "Kiln Leap"), M::Leap, Circle(270.f), 1.0f, 10, 2, 6, D::Crushing, 400.f, 1100.f, 6.f, 1.4f, 60.f, 600.f);
+					A.bHyperArmor = true;
+					A.Speed = 1.f; // leap time scale
+					E.Attacks.Add(A);
+				}
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("Shockwave", "Shockwave"), M::Nova, Ring(190.f, 560.f), 1.1f, 7, 1, 6, D::Crushing, 0.f, 500.f, 7.f, 1.2f, 40.f, 500.f);
+					A.bHyperArmor = true;
+					E.Attacks.Add(A);
+				}
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("FurnaceCleave", "Furnace Cleave"), M::Strike, Cone(320.f, 70.f), 0.85f, 9, 1, 8, D::Physical, 0.f, 320.f, 3.5f, 1.2f, 50.f, 450.f);
+					A.bHyperArmor = true;
+					A.Hit.bUnblockable = true;
+					E.Attacks.Add(A);
+				}
+				L.Add(E);
+			}
+
+			// =========================================================================================== ANGELIC
+			{
+				FBabelEnemyDef E = Enemy("ChoirLancer", LOCTEXT("ChoirLancer", "Choir Lancer"),
+					LOCTEXT("ChoirLancerL", "Sings one note, lowers its spear, and charges down the note's line."),
+					EBabelForce::Angelic, EBabelEnemyBody::Humanoid, Gold, 40.f, 35.f, 330.f, 450.f, 2);
+				E.Scale = 1.1f;
+				E.Armor = 20.f;
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("JudgementCharge", "Judgement Charge"), M::Charge, Lane(950.f, 150.f), 0.9f, 8, 1, 6, D::Physical, 300.f, 950.f, 4.5f, 1.3f, 40.f, 700.f);
+					A.Speed = 2300.f;
+					A.TrackFraction = 0.7f;
+					A.Hit.bUnblockable = true;
+					E.Attacks.Add(A);
+				}
+				E.Attacks.Add(Atk(LOCTEXT("SpearThrust", "Spear Thrust"), M::Strike, Lane(340.f, 90.f), 0.6f, 6, 1, 4, D::Physical, 0.f, 330.f, 2.f, 0.7f));
+				L.Add(E);
+			}
+			{
+				FBabelEnemyDef E = Enemy("HaloWarden", LOCTEXT("HaloWarden", "Halo Warden"),
+					LOCTEXT("HaloWardenL", "Its halo widens into a ring of judgement. The only mercy is at its feet."),
+					EBabelForce::Angelic, EBabelEnemyBody::Floater, Gold * 1.2f, 46.f, 40.f, 240.f, 380.f, 2);
+				E.Ward = 40.f;
+				E.Attacks.Add(Atk(LOCTEXT("HaloNova", "Halo Nova"), M::Nova, Ring(170.f, 500.f), 1.0f, 7, 1, 6, D::Mystical, 150.f, 520.f, 4.f, 1.0f, 25.f, 400.f));
+				// When you hide in the hole, it answers with a burst: the pair teaches spacing.
+				E.Attacks.Add(Atk(LOCTEXT("Sunburst", "Sunburst"), M::Nova, Circle(230.f), 0.75f, 6, 1, 6, D::Mystical, 0.f, 200.f, 3.f, 0.9f, 25.f, 450.f));
+				L.Add(E);
+			}
+			{
+				FBabelEnemyDef E = Enemy("SeraphArcher", LOCTEXT("SeraphArcher", "Seraph Archer"),
+					LOCTEXT("SeraphArcherL", "Draws a bow of light. Its volleys can be parried straight back."),
+					EBabelForce::Angelic, EBabelEnemyBody::Humanoid, Gold * 0.9f, 30.f, 20.f, 320.f, 750.f, 2);
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("VolleyOfLight", "Volley of Light"), M::Projectile, Lane(900.f, 40.f), 0.7f, 5, 1, 4, D::Mystical, 250.f, 1300.f, 2.8f, 0.7f, 10.f, 200.f);
+					A.Count = 3;
+					A.Spread = 28.f;
+					A.Speed = 1400.f;
+					E.Attacks.Add(A);
+				}
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("JudgementBeam", "Judgement Beam"), M::Strike, Lane(1200.f, 80.f), 1.15f, 9, 1, 6, D::Mystical, 300.f, 1200.f, 6.f, 1.2f, 30.f, 300.f);
+					A.TrackFraction = 0.75f;
+					A.Hit.bUnparryable = true;
+					E.Attacks.Add(A);
+				}
+				L.Add(E);
+			}
+
+			// =========================================================================================== DEMONIC
+			{
+				FBabelEnemyDef E = Enemy("EmberImp", LOCTEXT("EmberImp", "Ember Imp"),
+					LOCTEXT("EmberImpL", "Fast, fragile, spiteful. Spits homing cinders and dives into you, leaving fire behind."),
+					EBabelForce::Demonic, EBabelEnemyBody::Floater, Ember, 20.f, 10.f, 430.f, 500.f, 1);
+				E.Scale = 0.7f;
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("SpitCinder", "Spit Cinder"), M::Projectile, Lane(500.f, 30.f), 0.55f, 3, 1, 4, D::Mystical, 200.f, 1000.f, 2.2f, 0.5f, 8.f, 120.f);
+					A.Speed = 850.f;
+					A.HomingRate = 90.f;
+					E.Attacks.Add(A);
+				}
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("CinderDive", "Cinder Dive"), M::Leap, Circle(150.f), 0.75f, 4, 1, 4, D::Mystical, 150.f, 650.f, 5.f, 0.9f, 15.f, 300.f);
+					A.LingerSeconds = 2.5f;
+					A.Speed = 1.3f;
+					E.Attacks.Add(A);
+				}
+				L.Add(E);
+			}
+			{
+				FBabelEnemyDef E = Enemy("BrimstoneHulk", LOCTEXT("BrimstoneHulk", "Brimstone Hulk"),
+					LOCTEXT("BrimstoneHulkL", "Pulls the ceiling down in burning stones. Charges when you hide."),
+					EBabelForce::Demonic, EBabelEnemyBody::Brute, Ember * 0.8f, 170.f, 100.f, 250.f, 400.f, 4);
+				E.bElite = true;
+				E.Scale = 1.55f;
+				E.Armor = 30.f;
+				E.Ward = 30.f;
+				E.Stats.Strength = 16;
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("BrimstoneRain", "Brimstone Rain"), M::Barrage, Circle(135.f), 1.0f, 6, 1, 6, D::Mystical, 0.f, 1200.f, 6.f, 1.0f, 20.f, 250.f);
+					A.Count = 7;
+					A.Spread = 320.f;
+					A.Stagger = 0.16f;
+					A.LingerSeconds = 2.f;
+					A.bHyperArmor = true;
+					E.Attacks.Add(A);
+				}
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("Hellfist", "Hellfist"), M::Strike, Circle(250.f), 0.9f, 11, 1, 8, D::Crushing, 0.f, 260.f, 3.5f, 1.3f, 60.f, 650.f);
+					A.bHyperArmor = true;
+					A.Hit.bUnparryable = true;
+					E.Attacks.Add(A);
+				}
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("MoltenCharge", "Molten Charge"), M::Charge, Lane(750.f, 220.f), 1.0f, 10, 1, 8, D::Crushing, 350.f, 800.f, 6.f, 1.5f, 50.f, 800.f);
+					A.Speed = 1800.f;
+					A.bHyperArmor = true;
+					E.Attacks.Add(A);
+				}
+				L.Add(E);
+			}
+			{
+				FBabelEnemyDef E = Enemy("ChainFiend", LOCTEXT("ChainFiend", "Chain Fiend"),
+					LOCTEXT("ChainFiendL", "Whips a burning chain across the room, then spins it when you close in."),
+					EBabelForce::Demonic, EBabelEnemyBody::Beast, Ember * 0.6f, 48.f, 35.f, 360.f, 420.f, 2);
+				E.Attacks.Add(Atk(LOCTEXT("ChainLash", "Chain Lash"), M::Strike, Lane(620.f, 85.f), 0.75f, 7, 1, 6, D::Physical, 200.f, 620.f, 2.6f, 0.9f, 25.f, 300.f));
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("ChainWhirl", "Chain Whirl"), M::Nova, Circle(290.f), 0.85f, 6, 1, 4, D::Physical, 0.f, 280.f, 4.f, 1.1f, 30.f, 500.f);
+					A.Hit.bUnblockable = true;
+					E.Attacks.Add(A);
+				}
+				L.Add(E);
+			}
+
+			// =========================================================================================== SPIRIT
+			{
+				FBabelEnemyDef E = Enemy("AncestorShade", LOCTEXT("AncestorShade", "Ancestor Shade"),
+					LOCTEXT("AncestorShadeL", "A builder's ghost. Steps through the veil and reappears at your back."),
+					EBabelForce::Spirit, EBabelEnemyBody::Humanoid, Teal * 0.8f, 32.f, 20.f, 360.f, 300.f, 2);
+				E.Ward = 25.f;
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("GraveStep", "Grave Step"), M::Blink, Cone(240.f, 60.f), 0.6f, 7, 1, 6, D::Mystical, 200.f, 900.f, 4.5f, 1.0f, 25.f, 300.f);
+					A.TrackFraction = 0.35f;
+					E.Attacks.Add(A);
+				}
+				E.Attacks.Add(Atk(LOCTEXT("Wail", "Wail"), M::Nova, Ring(130.f, 420.f), 0.9f, 5, 1, 6, D::Mystical, 0.f, 420.f, 5.f, 1.0f, 30.f, 300.f));
+				L.Add(E);
+			}
+			{
+				FBabelEnemyDef E = Enemy("WispMother", LOCTEXT("WispMother", "Wisp Mother"),
+					LOCTEXT("WispMotherL", "Releases slow wisps that follow you. Dodge late and they overshoot."),
+					EBabelForce::Spirit, EBabelEnemyBody::Floater, Teal, 34.f, 20.f, 280.f, 650.f, 2);
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("Wisps", "Wisps"), M::Projectile, Lane(450.f, 30.f), 0.8f, 4, 1, 4, D::Mystical, 200.f, 1300.f, 3.f, 0.8f, 8.f, 120.f);
+					A.Count = 3;
+					A.Spread = 80.f;
+					A.Speed = 620.f;
+					A.HomingRate = 75.f;
+					E.Attacks.Add(A);
+				}
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("LanternBurst", "Lantern Burst"), M::Barrage, Circle(125.f), 0.9f, 5, 1, 4, D::Mystical, 0.f, 1100.f, 4.5f, 0.9f, 15.f, 200.f);
+					A.Count = 4;
+					A.Spread = 220.f;
+					A.Stagger = 0.2f;
+					E.Attacks.Add(A);
+				}
+				L.Add(E);
+			}
+			{
+				FBabelEnemyDef E = Enemy("RootTotem", LOCTEXT("RootTotem", "Root Totem"),
+					LOCTEXT("RootTotemL", "Doesn't move. Doesn't need to. Roots burst where you stand and a thorn ring closes in."),
+					EBabelForce::Spirit, EBabelEnemyBody::Totem, Teal * 0.5f + Mudbrick * 0.5f, 60.f, 999.f, 0.f, 900.f, 2);
+				E.PoiseDefense = 60.f;
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("Rootsnap", "Rootsnap"), M::Barrage, Circle(165.f), 1.0f, 6, 1, 6, D::Crushing, 0.f, 1600.f, 2.6f, 0.6f, 30.f, 200.f);
+					A.Count = 1;
+					A.Spread = 0.f;
+					E.Attacks.Add(A);
+				}
+				E.Attacks.Add(Atk(LOCTEXT("ThornRing", "Thorn Ring"), M::Nova, Ring(320.f, 680.f), 1.2f, 6, 1, 6, D::Physical, 250.f, 700.f, 5.5f, 0.8f, 20.f, 250.f));
+				L.Add(E);
+			}
+
+			return L;
+		}();
+		return List;
+	}
+
+	const FBabelEnemyDef* FindEnemy(FName Id)
+	{
+		return Enemies().FindByPredicate([Id](const FBabelEnemyDef& E) { return E.Id == Id; });
+	}
+
+	TArray<FName> PoolForForce(EBabelForce Force)
+	{
+		TArray<FName> Pool;
+		for (const FBabelEnemyDef& E : Enemies())
+		{
+			// Kiln enemies live everywhere; neutral floors take everything.
+			if (Force == EBabelForce::Neutral || E.Force == Force || E.Force == EBabelForce::Neutral)
+			{
+				Pool.Add(E.Id);
+			}
+		}
+		return Pool;
+	}
+
+	TArray<FName> RollWave(EBabelForce Force, int32 ThreatBudget, FRandomStream& Rng)
+	{
+		const TArray<FName> Pool = PoolForForce(Force);
+		TArray<FName> Wave;
+		bool bHasElite = false;
+		int32 Guard = 0;
+		while (ThreatBudget > 0 && Pool.Num() > 0 && ++Guard < 64)
+		{
+			const FBabelEnemyDef* Def = FindEnemy(Pool[Rng.RandRange(0, Pool.Num() - 1)]);
+			if (!Def || Def->Threat > ThreatBudget)
+			{
+				// Spend the remainder on the cheapest thing in the pool.
+				if (ThreatBudget < 2)
+				{
+					for (const FName& Id : Pool)
+					{
+						const FBabelEnemyDef* Cheap = FindEnemy(Id);
+						if (Cheap && Cheap->Threat <= ThreatBudget)
+						{
+							Wave.Add(Id);
+							ThreatBudget -= Cheap->Threat;
+							break;
+						}
+					}
+					break;
+				}
+				continue;
+			}
+			if (Def->bElite && (bHasElite || ThreatBudget < 4))
+			{
+				continue;
+			}
+			bHasElite |= Def->bElite;
+			Wave.Add(Def->Id);
+			ThreatBudget -= Def->Threat;
+		}
+		return Wave;
+	}
+}
+
+#undef LOCTEXT_NAMESPACE

@@ -66,4 +66,51 @@ void UBabelAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 
 	const float StaminaFrac = Champion->GetStamina() / FMath::Max(1.f, Champion->GetMaxStamina());
 	Fatigue = FMath::FInterpTo(Fatigue, 1.f - FMath::Clamp(StaminaFrac * 2.f, 0.f, 1.f), DeltaSeconds, 3.f);
+
+	WindupAlpha = Champion->GetWindupAlpha();
+	bIsInRecovery = Champion->IsInRecovery();
+
+	// Hit reacts: direction relative to facing, and a weight that decays with an ease-out.
+	const float Now = Champion->GetWorld()->GetTimeSeconds();
+	const float SinceHit = Now - Champion->GetLastHitTime();
+	if (SinceHit >= 0.f && SinceHit < HitReactBlendOut)
+	{
+		const FVector From = -Champion->GetLastHitDirection();
+		const FVector Local = Facing.UnrotateVector(From.GetSafeNormal2D());
+		HitReactDirection = FMath::RadiansToDegrees(FMath::Atan2(Local.Y, Local.X));
+		const float T = SinceHit / HitReactBlendOut;
+		HitReactAlpha = 1.f - T * T;
+		bHitReactHeavy = Champion->GetLastHitStrength() > 1.5f;
+	}
+	else
+	{
+		HitReactAlpha = 0.f;
+	}
+	bPerfectDodge = Now - Champion->GetLastPerfectDodgeTime() < 0.5f;
+
+	// Foot planting: play rate covers 0.8x-1.25x, stride warping covers the rest.
+	if (bIsMoving && AuthoredRunSpeed > 0.f)
+	{
+		const float Ratio = Speed / AuthoredRunSpeed;
+		LocomotionPlayRate = FMath::Clamp(Ratio, 0.8f, 1.25f);
+		StrideScale = FMath::Clamp(Ratio / LocomotionPlayRate, 0.5f, 1.5f);
+	}
+	else
+	{
+		LocomotionPlayRate = 1.f;
+		StrideScale = 1.f;
+	}
+
+	if (bIsLockedOn && bIsMoving)
+	{
+		bBackpedal = FMath::Abs(Direction) > 100.f;
+		// Backpedalling flips the frame: warp relative to straight back.
+		const float Warp = bBackpedal ? FMath::FindDeltaAngleDegrees(180.f, Direction) : Direction;
+		OrientationWarpAngle = FMath::FInterpTo(OrientationWarpAngle, FMath::Clamp(Warp, -90.f, 90.f), DeltaSeconds, 10.f);
+	}
+	else
+	{
+		bBackpedal = false;
+		OrientationWarpAngle = FMath::FInterpTo(OrientationWarpAngle, 0.f, DeltaSeconds, 10.f);
+	}
 }

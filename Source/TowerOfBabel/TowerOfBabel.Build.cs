@@ -18,7 +18,8 @@ public class TowerOfBabel : ModuleRules
 			"GameplayAbilities",
 			"GameplayTags",
 			"GameplayTasks",
-			"AIModule"
+			"AIModule",
+			"ProceduralMeshComponent"
 		});
 	}
 }

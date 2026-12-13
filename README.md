@@ -13,7 +13,7 @@ Target look: [`Docs/ReferenceArt/`](Docs/ReferenceArt).
 3. Double-click `TowerOfBabel.uproject`. Say **Yes** when it asks to rebuild the `TowerOfBabel` module. If the build fails, open `TowerOfBabel.sln`, build `Development Editor | Win64`, and copy the errors from the Output window.
 4. In the editor: **Add → Add Feature or Content Pack → Third Person**. This gives the mannequin and its animations, which the characters load automatically.
 5. **File → New Level → Empty Level**, save it as `Content/Maps/Duel`, set it as the Editor Startup Map and Game Default Map (Project Settings → Maps & Modes).
-6. Press **Play**. The game mode builds the greybox Kilns arena, spawns Brawn and the rival, and starts the duel.
+6. Press **Play**. The game mode builds the greybox Kilns arena, spawns Brawn, and sends in the first wave. The rival comes after the waves.
 
 Command-line build (editor closed):
 
@@ -56,9 +56,9 @@ Presses during recovery are buffered for 0.3 s, so a quick follow-up comes out a
 - **Hit feel.** Hit-stop on contact, knockback, and camera shake scaled by how big the moment is.
 - **The rival** winds up 40% slower and shows a red ring plus a `!`. It reads your wind-ups after a 0.18 s reaction: it may dodge (better with DEX), block, or time a parry. It punishes your recovery, ripostes when you're staggered, strings 1-2 hit combos, mixes in heavies, and backs off when low on stamina. All of these are tunable on `BabelAIController`.
 
-## The run: a duel ladder up the Tower
+## The run: waves, then a rival, up the Tower
 
-Until event-card floors exist, a run is 8 duels, one per floor (Foundations, Kilns, Hanging Terraces, Hall of Scribes, Confusion, Stair of Stars, Unfinished Crown, Summit). Each rival is one of the other six base champions, a level higher each floor, carrying augments from that floor's force and more gear. Their AI also gets sharper: faster reactions, more parries, more punishes.
+Until event-card floors exist, each of the 8 floors (Foundations, Kilns, Hanging Terraces, Hall of Scribes, Confusion, Stair of Stars, Unfinished Crown, Summit) is **2 waves of the floor's denizens** (3 from floor 5), then **a rival duel**. You start each floor at full health. Health carries from the waves into the duel, with 25% back when the last wave falls. The Summit is the rival alone. Each rival is one of the other six base champions, a level higher each floor, carrying augments from that floor's force and more gear. Their AI also gets sharper: faster reactions, more parries, more punishes.
 
 After each win:
 1. **Level up.** Even levels give +1 to your primary stat. Odd levels give a free point you assign (1-4 = STR, DEX, INT, LUCK).
@@ -66,6 +66,47 @@ After each win:
 3. **Take the rival's spoils.** Pick 1 of 2 items, or leave them. Gear you can't equip yet goes to your bag, with the missing stats shown in red on the sheet.
 
 Lose and the run ends (press 1 to climb again). Beat the Summit and the Architect hears your tongue.
+
+## Enemies: telegraphed, heavy, dodgeable
+
+Enemies fight like Hades: every attack shows its shape on the ground first, fills up, flashes, then lands hard, then leaves the enemy open.
+
+**Reading telegraphs**
+- **Red** shape: block, parry (strikes only) or dodge.
+- **Orange** shape: unblockable. Dodge it or step out. (Stonewall lets you block it for triple stamina.)
+- **Gold rim** and gold attack name: hyper armor. You won't interrupt this one.
+- **Ring with a green inner edge:** the hole is safe. Step in, or get out past the edge.
+- **Thin pale lines:** projectiles are about to fly along them.
+- **Violet circle:** something is about to rise there.
+- The enemy crouches and swells during the wind-up and **flashes white just before it lands**. Its attack name shows over its head. After it lands, its bar says **open**: that's the punish window.
+
+**Ways to answer, by build**
+- **Dodge** through anything. Dodging in the first 0.2 s before a hit is a **perfect dodge**: the world slows, you get stamina back, and Slipstream, Afterimage and Perfect Read pay out.
+- **Interrupt.** Break an enemy's poise during its wind-up and the attack is cancelled ("INTERRUPTED"). Heavy and crushing builds do this.
+- **Parry** strikes and projectiles. A parried projectile is destroyed; with **Mirror Ward** it flies back for double damage.
+- **Read.** **Foresight** (INT) makes telegraphs last 20% longer and stacks.
+- **Bait.** Chargers that hit a wall or pillar are stunned. Afterimages burst where you were.
+- **Punish.** **Punisher** adds 1d6 to hits on an enemy in recovery.
+- **Hazard Walker** ignores burning ground.
+
+**The twelve enemies** (`Data/BabelEnemyCatalog.cpp`)
+
+| Force | Enemy | Signature attacks |
+| --- | --- | --- |
+| Kiln | Kiln Thrall | Brick Swipe (cone), Mould Slam (lane, crushing) |
+| Kiln | Brick Hurler | Lobbed Bricks (3 circles that land in sequence), Shove |
+| Kiln | **Kiln Brute** (elite) | Kiln Leap (jumps onto your spot), Shockwave (ring, safe hole), Furnace Cleave (unblockable cone) |
+| Angelic | Choir Lancer | Judgement Charge (unblockable lane charge), Spear Thrust |
+| Angelic | Halo Warden | Halo Nova (ring: stand at its feet), Sunburst (punishes standing at its feet) |
+| Angelic | Seraph Archer | Volley of Light (3-shot fan, parryable), Judgement Beam (long lane) |
+| Demonic | Ember Imp | Spit Cinder (homing), Cinder Dive (leap, leaves fire) |
+| Demonic | **Brimstone Hulk** (elite) | Brimstone Rain (7 circles around you, leaves fire), Hellfist, Molten Charge |
+| Demonic | Chain Fiend | Chain Lash (long lane), Chain Whirl (unblockable spin) |
+| Spirit | Ancestor Shade | Grave Step (vanishes, reappears behind you, cone), Wail (ring) |
+| Spirit | Wisp Mother | Wisps (slow homing fan, overshoots a late dodge), Lantern Burst |
+| Spirit | Root Totem | Doesn't move. Rootsnap (circle under you), Thorn Ring |
+
+Only 2 enemies may wind up at once (3 from floor 5); elites always may. This keeps crowds readable. Every attack has at least a 0.5 s telegraph and a 0.5 s recovery, and a test enforces it.
 
 ## Stats, gear and augments
 
@@ -96,9 +137,16 @@ Lose and the run ends (press 1 to climb again). Beat the Summit and the Architec
 | `Characters/BabelPlayerCharacter` | Brawn: isometric camera, input (built in code), input buffer |
 | `Characters/BabelRivalCharacter` | The AI rival's stats and attacks |
 | `AI/BabelAIController` | Duelist AI, no Behavior Tree or NavMesh needed |
-| `Game/BabelGameMode` | The duel ladder: floors, scaled rivals, level-ups, augment and gear rewards, run end |
+| `Game/BabelGameMode` | The run: floors, enemy waves, attack tokens, slow-mo, scaled rivals, level-ups, rewards, run end |
+| `Combat/BabelTelegraphShapes` | Circle, cone, lane and ring hit tests and indicator meshes (pure, unit tested) |
+| `Combat/BabelTelegraphActor` | Ground telegraph: fill, flash, land, linger as burning ground |
+| `Combat/BabelProjectile` | Readable projectiles: homing, dodge-through, block, parry, Mirror Ward reflect |
+| `Data/BabelEnemyTypes`, `BabelEnemyCatalog` | Enemy and attack data, the 12 enemies, wave rolling by threat budget |
+| `Characters/BabelEnemyCharacter` | Enemy brain (spacing, kiting, attack tokens, wind-up, charge, leap, blink, recovery) and greybox silhouettes |
+| `Animation/BabelProceduralAnimComponent` | Spring-driven lean, bob, anticipation, strike stretch, flinch, stagger wobble, topple |
+| `Animation/BabelAnimNotifyState_GrantTag` | Montage window that grants a tag: hyper armor, i-frames, parry frames on exact frames |
 | `Game/BabelArena` | Greybox Kilns arena from engine shapes, fire lighting and fog |
-| `UI/BabelHUD` | Orbs, rival bar, floating dice damage, reward cards, character sheet |
+| `UI/BabelHUD` | Orbs, rival bar, enemy bars with attack call-outs, wave counter, perfect-dodge flash, low-HP pulse, reward cards, character sheet |
 
 ## Animation plan
 
@@ -107,5 +155,11 @@ Everything runs on timers now, so it plays with no animations at all. To make it
 1. **Animations.** Import attack, dodge, block, hit-react and stagger animations onto the UE5 Mannequin skeleton (Tripo exports use the same skeleton preset). Turn on **Root Motion** for attacks and dodges.
 2. **Montages.** Make a Montage per attack. Add a **Babel Gameplay Event** notify with tag `Event.Attack.Hit` on the impact frame, and one with `Event.Attack.ChainOpen` where the next combo hit may start. With these, the animation decides the timing; without them, the Windup/Recovery numbers do.
 3. **Blueprint child.** Create `BP_Brawn` from `BabelPlayerCharacter`. Set the mesh, then fill in each Light Combo entry's Montage, the Heavy Attack Montage, and the Dodge, Block, Block Impact, Hit React and Stagger montages. Set `BP_Brawn` as Default Pawn in a Blueprint child of `BabelGameMode`.
-4. **Anim Blueprint.** Reparent the anim blueprint to `BabelAnimInstance`. It exposes `Speed`, `Direction`, `Lean`, `bIsLockedOn` (switch to strafe locomotion), `bIsBlocking` (upper-body guard layer), `bIsDead` and `Fatigue`.
-5. **Locomotion.** Bring in Epic's **Game Animation Sample** (Motion Matching) for the base locomotion. This is the step that removes foot sliding. Keep its anim blueprint and feed the Babel variables into it for lock-on strafing and the block layer.
+4. **Anim Blueprint.** Reparent the anim blueprint to `BabelAnimInstance`. It exposes `Speed`, `Direction`, `Lean`, `bIsLockedOn` (switch to strafe locomotion), `bIsBlocking` (upper-body guard layer), `bIsDead` and `Fatigue`, and also:
+   - `WindupAlpha` to blend an additive "coil" pose during wind-ups, and `bIsInRecovery`.
+   - `HitReactDirection`, `HitReactAlpha` and `bHitReactHeavy` to pick a directional additive flinch (front, back, left, right).
+   - `LocomotionPlayRate`, `StrideScale`, `OrientationWarpAngle` and `bBackpedal` for the **Stride Warping** and **Orientation Warping** nodes (the Animation Warping plugin is enabled). Play rate covers 0.8-1.25x and stride warping covers the rest, so feet stay planted at any speed. Set `AuthoredRunSpeed` to your run cycle's speed.
+   - `bPerfectDodge` for a stylish recovery after a perfect dodge.
+5. **Combat windows on frames.** Add the **Babel: Grant Tag Window** notify state to montages: `State.HyperArmor` over a heavy swing's armoured frames, `State.Invulnerable` over a roll's i-frames, `State.Parrying` over a parry's active frames.
+6. **Secondary motion is already on.** `BabelProceduralAnimComponent` adds lean, a spring flinch away from hits, a white hit flash (overlay material) and a stagger wobble to any mesh. Enemies use it at full strength on their greybox bodies (walk bob, crouch, stretch, landing squash, death topple). On skinned champions it's toned down to sit on top of real animation.
+7. **Locomotion.** Bring in Epic's **Game Animation Sample** (Motion Matching) for the base locomotion. This is the step that removes foot sliding. Keep its anim blueprint and feed the Babel variables into it for lock-on strafing and the block layer.

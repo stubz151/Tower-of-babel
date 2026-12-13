@@ -1,7 +1,10 @@
 #include "Game/BabelGameMode.h"
 
 #include "AI/BabelAIController.h"
+#include "Characters/BabelEnemyCharacter.h"
 #include "Characters/BabelPlayerCharacter.h"
+#include "Combat/BabelTelegraphActor.h"
+#include "Data/BabelEnemyCatalog.h"
 #include "Characters/BabelRivalCharacter.h"
 #include "Data/BabelCatalog.h"
 #include "EngineUtils.h"
@@ -21,6 +24,7 @@ ABabelGameMode::ABabelGameMode()
 	DefaultPawnClass = ABabelPlayerCharacter::StaticClass();
 	HUDClass = ABabelHUD::StaticClass();
 	RivalClass = ABabelRivalCharacter::StaticClass();
+	EnemyClass = ABabelEnemyCharacter::StaticClass();
 	ArenaClass = ABabelArena::StaticClass();
 	BuildDefaultFloors();
 }
@@ -101,10 +105,10 @@ void ABabelGameMode::StartPlay()
 	}
 
 	FloorIndex = 0;
-	Phase = EBabelRunPhase::Duel;
+	Phase = EBabelRunPhase::Encounter;
 
 	// Give the player pawn a moment to spawn and initialize its build.
-	GetWorldTimerManager().SetTimer(PhaseTimer, this, &ABabelGameMode::StartDuel, 0.3f, false);
+	GetWorldTimerManager().SetTimer(PhaseTimer, this, &ABabelGameMode::StartFloor, 0.3f, false);
 }
 
 ABabelCharacter* ABabelGameMode::GetPlayerChampion() const
@@ -133,6 +137,224 @@ void ABabelGameMode::PickRivalOrder()
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// Encounters: the floor's denizens come in waves, then the rival steps forward
+
+void ABabelGameMode::StartFloor()
+{
+	AttackTokens.Reset();
+	AliveEnemies.Reset();
+	PendingSpawns = 0;
+	WaveIndex = 0;
+
+	if (ABabelCharacter* Player = GetPlayerChampion())
+	{
+		Player->ResetForDuel(true);
+	}
+
+	const bool bSummit = FloorIndex >= Floors.Num() - 1;
+	if (bSummit || !EnemyClass)
+	{
+		NumWaves = 0;
+		StartDuel();
+		return;
+	}
+
+	Phase = EBabelRunPhase::Encounter;
+	NumWaves = WavesPerFloor + (FloorIndex >= 4 ? 1 : 0);
+	Banner = FString::Printf(TEXT("%s  -  %s"), *GetFloorTitle(), *GetFloor().Rule.ToString());
+	ReportCombat(FString::Printf(TEXT("%s. %d waves, then a rival."), *GetFloorTitle(), NumWaves));
+	GetWorldTimerManager().SetTimer(PhaseTimer, this, &ABabelGameMode::SpawnWave, 1.5f, false);
+}
+
+FVector ABabelGameMode::PickSpawnPoint()
+{
+	const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(this, 0);
+	const FVector PlayerLoc = PlayerPawn ? PlayerPawn->GetActorLocation() : FVector::ZeroVector;
+	FVector Best = FVector(600.f, 0.f, 0.f);
+	for (int32 Try = 0; Try < 12; ++Try)
+	{
+		const float Angle = RunRng.FRandRange(0.f, 2.f * PI);
+		const float Radius = RunRng.FRandRange(400.f, 1050.f);
+		const FVector P(FMath::Cos(Angle) * Radius, FMath::Sin(Angle) * Radius, 0.f);
+		Best = P;
+		// Never on top of the player, never on top of another spawn.
+		if (FVector::Dist2D(P, PlayerLoc) < 450.f)
+		{
+			continue;
+		}
+		bool bCrowded = false;
+		for (const TWeakObjectPtr<ABabelEnemyCharacter>& E : AliveEnemies)
+		{
+			if (E.IsValid() && FVector::Dist2D(E->GetActorLocation(), P) < 200.f)
+			{
+				bCrowded = true;
+				break;
+			}
+		}
+		if (!bCrowded)
+		{
+			break;
+		}
+	}
+	return Best;
+}
+
+void ABabelGameMode::SpawnWave()
+{
+	if (Phase != EBabelRunPhase::Encounter)
+	{
+		return;
+	}
+	const int32 Budget = BaseWaveThreat + FloorIndex + WaveIndex;
+	const TArray<FName> Wave = BabelEnemyCatalog::RollWave(GetFloor().Force, Budget, RunRng);
+
+	Banner = FString::Printf(TEXT("WAVE %d / %d"), WaveIndex + 1, NumWaves);
+	FTimerHandle ClearBanner;
+	GetWorldTimerManager().SetTimer(ClearBanner, FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		if (Phase == EBabelRunPhase::Encounter)
+		{
+			Banner.Reset();
+		}
+	}), 2.f, false);
+
+	for (int32 i = 0; i < Wave.Num(); ++i)
+	{
+		const FName Id = Wave[i];
+		const FVector Spot = PickSpawnPoint();
+		++PendingSpawns;
+
+		// A violet circle warns where it will rise. Spawns ripple in, not all at once.
+		const float Delay = SpawnWarningTime + i * 0.25f;
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (ABabelTelegraphActor* Marker = GetWorld()->SpawnActor<ABabelTelegraphActor>(ABabelTelegraphActor::StaticClass(), Spot + FVector(0.f, 0.f, 2.f), FRotator::ZeroRotator, Params))
+		{
+			FBabelShapeParams Shape;
+			Shape.Shape = EBabelTelegraphShape::Circle;
+			Shape.Radius = 90.f;
+			Marker->Setup(Shape, Delay, FBabelAttack(), nullptr, -1, EBabelTelegraphStyle::Spawn);
+		}
+
+		FTimerHandle SpawnTimer;
+		GetWorldTimerManager().SetTimer(SpawnTimer, FTimerDelegate::CreateWeakLambda(this, [this, Id, Spot]()
+		{
+			SpawnEnemyAt(Id, Spot);
+		}), Delay, false);
+	}
+
+	if (Wave.Num() == 0)
+	{
+		OnEnemyDied(nullptr);
+	}
+}
+
+void ABabelGameMode::SpawnEnemyAt(FName EnemyId, FVector Location)
+{
+	PendingSpawns = FMath::Max(0, PendingSpawns - 1);
+	if (Phase != EBabelRunPhase::Encounter || !EnemyClass)
+	{
+		return;
+	}
+
+	const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(this, 0);
+	const FVector Face = PlayerPawn ? (PlayerPawn->GetActorLocation() - Location).GetSafeNormal2D() : FVector::ForwardVector;
+	const FTransform Xf(Face.Rotation(), Location + FVector(0.f, 0.f, 100.f));
+
+	ABabelEnemyCharacter* Enemy = GetWorld()->SpawnActorDeferred<ABabelEnemyCharacter>(EnemyClass, Xf, nullptr, nullptr,
+		ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
+	if (!Enemy)
+	{
+		return;
+	}
+	Enemy->SetEnemyId(EnemyId);
+	// Each floor: +15% health and +1 damage every two floors.
+	Enemy->SetFloorScale(1.f + 0.15f * FloorIndex, FloorIndex / 2);
+	UGameplayStatics::FinishSpawningActor(Enemy, Xf);
+	AliveEnemies.Add(Enemy);
+}
+
+int32 ABabelGameMode::GetEnemiesRemaining() const
+{
+	int32 Count = PendingSpawns;
+	for (const TWeakObjectPtr<ABabelEnemyCharacter>& E : AliveEnemies)
+	{
+		if (E.IsValid() && !E->IsDead())
+		{
+			++Count;
+		}
+	}
+	return Count;
+}
+
+void ABabelGameMode::OnEnemyDied(ABabelEnemyCharacter* Enemy)
+{
+	if (Enemy)
+	{
+		ReleaseAttackToken(Enemy);
+		Enemy->SetLifeSpan(3.f);
+		ReportCombat(FString::Printf(TEXT("%s is destroyed."), *Enemy->GetChampionName().ToString()));
+	}
+	AliveEnemies.RemoveAll([](const TWeakObjectPtr<ABabelEnemyCharacter>& E) { return !E.IsValid() || E->IsDead(); });
+
+	if (Phase != EBabelRunPhase::Encounter || GetEnemiesRemaining() > 0)
+	{
+		return;
+	}
+
+	if (WaveIndex + 1 < NumWaves)
+	{
+		++WaveIndex;
+		Banner = TEXT("WAVE CLEARED");
+		GetWorldTimerManager().SetTimer(PhaseTimer, this, &ABabelGameMode::SpawnWave, 1.8f, false);
+		return;
+	}
+
+	// Floor cleared: a breather, then the rival.
+	if (ABabelCharacter* Player = GetPlayerChampion())
+	{
+		Player->Heal(Player->GetMaxHealth() * WaveClearHealFraction);
+	}
+	Banner = TEXT("THE FLOOR FALLS SILENT.  A RIVAL STEPS FORWARD.");
+	GetWorldTimerManager().SetTimer(PhaseTimer, this, &ABabelGameMode::StartDuel, 2.2f, false);
+}
+
+bool ABabelGameMode::RequestAttackToken(AActor* Attacker, bool bPriority)
+{
+	AttackTokens.RemoveAll([](const TWeakObjectPtr<AActor>& A)
+	{
+		const ABabelCharacter* C = Cast<ABabelCharacter>(A.Get());
+		return !C || C->IsDead();
+	});
+	if (AttackTokens.Contains(Attacker))
+	{
+		return true;
+	}
+	const int32 Limit = MaxAttackTokens + (FloorIndex >= 4 ? 1 : 0);
+	if (bPriority || AttackTokens.Num() < Limit)
+	{
+		AttackTokens.Add(Attacker);
+		return true;
+	}
+	return false;
+}
+
+void ABabelGameMode::ReleaseAttackToken(AActor* Attacker)
+{
+	AttackTokens.Remove(Attacker);
+}
+
+void ABabelGameMode::TriggerSlowMo(float Dilation, float RealSeconds)
+{
+	UGameplayStatics::SetGlobalTimeDilation(this, Dilation);
+	// Timers run on dilated time, so scale the wait to get real seconds.
+	GetWorldTimerManager().SetTimer(SlowMoTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		UGameplayStatics::SetGlobalTimeDilation(this, 1.f);
+	}), FMath::Max(0.01f, RealSeconds * Dilation), false);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // Duels
 
 void ABabelGameMode::StartDuel()
@@ -146,8 +368,8 @@ void ABabelGameMode::StartDuel()
 
 	if (ABabelCharacter* Player = GetPlayerChampion())
 	{
-		Player->ResetForDuel();
-		// Seraph's Vigil (2): heal 1d4 x5 after a duel is folded into the full heal here; it matters once rest events exist.
+		// Health carries over from the waves; stamina, poise and once-per-duel effects refresh.
+		Player->ResetForDuel(false);
 	}
 
 	if (CurrentRival.IsValid())
@@ -250,10 +472,18 @@ void ABabelGameMode::OnChampionDied(ABabelCharacter* Victim, ABabelCharacter* Ki
 
 	if (Victim->IsPlayerControlled())
 	{
+		GetWorldTimerManager().ClearTimer(PhaseTimer);
+		UGameplayStatics::SetGlobalTimeDilation(this, 1.f);
 		Phase = EBabelRunPhase::RunOver;
 		Banner = FString::Printf(TEXT("%s has fallen on %s.   [1] Climb again"),
 			*Victim->GetChampionName().ToString(), *GetFloor().Name.ToString());
 		ReportCombat(Banner);
+		return;
+	}
+
+	if (ABabelEnemyCharacter* Enemy = Cast<ABabelEnemyCharacter>(Victim))
+	{
+		OnEnemyDied(Enemy);
 		return;
 	}
 
@@ -408,7 +638,7 @@ void ABabelGameMode::FinishRewards()
 	SetPaused(false);
 	RewardQueue.Reset();
 	++FloorIndex;
-	StartDuel();
+	StartFloor();
 }
 
 void ABabelGameMode::SetPaused(bool bPaused)

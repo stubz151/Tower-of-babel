@@ -7,7 +7,11 @@
 #include "Animation/AnimMontage.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Animation/BabelProceduralAnimComponent.h"
+#include "Combat/BabelTelegraphActor.h"
 #include "Core/BabelTags.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 #include "Data/BabelCatalog.h"
 #include "Progression/BabelBuildComponent.h"
 #include "DrawDebugHelpers.h"
@@ -28,6 +32,7 @@ ABabelCharacter::ABabelCharacter()
 	AbilitySystem = CreateDefaultSubobject<UAbilitySystemComponent>(TEXT("AbilitySystem"));
 	Attributes = CreateDefaultSubobject<UBabelAttributeSet>(TEXT("Attributes"));
 	Build = CreateDefaultSubobject<UBabelBuildComponent>(TEXT("Build"));
+	ProceduralAnim = CreateDefaultSubobject<UBabelProceduralAnimComponent>(TEXT("ProceduralAnim"));
 
 	GetCapsuleComponent()->InitCapsuleSize(38.f, 92.f);
 
@@ -71,15 +76,31 @@ void ABabelCharacter::BeginPlay()
 
 	AbilitySystem->InitAbilityActorInfo(this, this);
 
-	// The build drives stats, vitals, defense and the weapon's attacks. Init fires OnBuildChanged -> ApplyBuild.
-	Build->OnBuildChanged.AddDynamic(this, &ABabelCharacter::ApplyBuild);
-	if (!Build->IsInitialized())
+	if (UsesChampionBuild())
 	{
-		Build->InitFromChampion(ChampionId);
+		// The build drives stats, vitals, defense and the weapon's attacks. Init fires OnBuildChanged -> ApplyBuild.
+		Build->OnBuildChanged.AddDynamic(this, &ABabelCharacter::ApplyBuild);
+		if (!Build->IsInitialized())
+		{
+			Build->InitFromChampion(ChampionId);
+		}
+		if (!bBuildApplied)
+		{
+			ApplyBuild();
+		}
+
+		// Skinned champion: subtle secondary motion only; the animation does the walking.
+		ProceduralAnim->bBob = false;
+		ProceduralAnim->SquashAmount = 0.2f;
+		ProceduralAnim->LeanDegrees = 4.f;
+		ProceduralAnim->FlinchDegrees = 7.f;
+		ProceduralAnim->FlinchDistance = 10.f;
+		ProceduralAnim->SetTarget(GetMesh());
 	}
-	if (!bBuildApplied)
+	else
 	{
-		ApplyBuild();
+		InitNonChampion();
+		bBuildApplied = true;
 	}
 	if (LightCombo.Num() == 0)
 	{
@@ -188,7 +209,7 @@ void ABabelCharacter::ApplyBuild()
 	bBuildApplied = true;
 }
 
-void ABabelCharacter::ResetForDuel()
+void ABabelCharacter::ResetForDuel(bool bRestoreHealth)
 {
 	bTowersFavorUsed = false;
 	bDeathSaveUsed = false;
@@ -197,10 +218,58 @@ void ABabelCharacter::ResetForDuel()
 	LandedHitCounter = 0;
 	if (AbilitySystem)
 	{
-		AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetHealthAttribute(), GetMaxHealth());
+		if (bRestoreHealth)
+		{
+			AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetHealthAttribute(), GetMaxHealth());
+		}
 		AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetStaminaAttribute(), GetMaxStamina());
 		AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetPoiseAttribute(), GetMaxPoise());
 	}
+}
+
+float ABabelCharacter::GetTelegraphTimeScale() const
+{
+	return 1.f + (Build ? Build->SumAugment(EBabelAugmentEffect::Foresight) / 100.f : 0.f);
+}
+
+float ABabelCharacter::GetWindupAlpha() const
+{
+	if (!bTelegraphing)
+	{
+		return 0.f;
+	}
+	const float Total = FMath::Max(0.01f, HitExpectedTime - WindupStartTime);
+	return FMath::Clamp((GetWorld()->GetTimeSeconds() - WindupStartTime) / Total, 0.f, 1.f);
+}
+
+void ABabelCharacter::FlashHit(const FLinearColor& Color, float Duration)
+{
+	USkeletalMeshComponent* MeshComp = GetMesh();
+	if (!MeshComp || !MeshComp->GetSkeletalMeshAsset())
+	{
+		return;
+	}
+	if (!HitFlashMaterial)
+	{
+		if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")))
+		{
+			HitFlashMaterial = UMaterialInstanceDynamic::Create(Base, this);
+		}
+	}
+	if (!HitFlashMaterial)
+	{
+		return;
+	}
+	// The overlay draws over the whole mesh for a few frames: the classic white hit flash.
+	HitFlashMaterial->SetVectorParameterValue(TEXT("Color"), Color);
+	MeshComp->SetOverlayMaterial(HitFlashMaterial);
+	GetWorldTimerManager().SetTimer(FlashTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		if (USkeletalMeshComponent* M = GetMesh())
+		{
+			M->SetOverlayMaterial(nullptr);
+		}
+	}), Duration, false);
 }
 
 bool ABabelCharacter::CanHeavyAttack() const
@@ -334,7 +403,14 @@ bool ABabelCharacter::TryDodge(FVector WorldDirection)
 	WorldDirection.Z = 0.f;
 	PendingDodgeDirection = WorldDirection.IsNearlyZero() ? -GetActorForwardVector() : WorldDirection.GetSafeNormal();
 	StopBlocking();
-	return AbilitySystem->TryActivateAbilityByClass(DodgeAbility);
+	const bool bDodged = AbilitySystem->TryActivateAbilityByClass(DodgeAbility);
+	if (bDodged)
+	{
+		LastDodgeStartTime = GetWorld()->GetTimeSeconds();
+		DodgeStartLocation = GetActorLocation();
+		bPerfectDodgeSpent = false;
+	}
+	return bDodged;
 }
 
 FVector ABabelCharacter::ConsumeDodgeDirection()
@@ -494,7 +570,8 @@ void ABabelCharacter::BeginAttack(const FBabelAttack& Attack)
 {
 	++AttackSerial;
 	bAttackInProgress = true;
-	HitExpectedTime = GetWorld()->GetTimeSeconds() + Attack.Windup * WindupMultiplier;
+	WindupStartTime = GetWorld()->GetTimeSeconds();
+	HitExpectedTime = WindupStartTime + Attack.Windup * WindupMultiplier;
 	bTelegraphing = true;
 	GetCharacterMovement()->StopMovementImmediately();
 }
@@ -551,6 +628,7 @@ void ABabelCharacter::PerformAttackHit(const FBabelAttack& Attack)
 	{
 		StartHitStop(Attack.PoiseDamage >= 40.f ? HitStopDuration * 1.6f : HitStopDuration);
 	}
+	ProceduralAnim->Strike(Forward, Attack.bIsHeavy ? 1.2f : 0.6f);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -627,31 +705,91 @@ void ABabelCharacter::Popup(const FString& Headline, const FString& Sub, const F
 	}
 }
 
-bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& Attack)
+void ABabelCharacter::HandleDodgedHit(const FBabelAttack& Attack)
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	const float Window = PerfectDodgeWindow + (Build ? Build->SumAugment(EBabelAugmentEffect::Slipstream) : 0.f);
+	if (bPerfectDodgeSpent || Now - LastDodgeStartTime > Window)
+	{
+		return;
+	}
+	bPerfectDodgeSpent = true;
+	LastPerfectDodgeTime = Now;
+
+	// Perfect dodge: the world slows for a breath, and your build cashes in.
+	RefundStamina(Build && Build->HasAugment(EBabelAugmentEffect::Slipstream) ? 25.f : 12.f);
+	Popup(TEXT("PERFECT DODGE"), FString(), FLinearColor(0.75f, 0.92f, 1.f));
+	if (ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>())
+	{
+		GM->TriggerSlowMo(PerfectDodgeSlowMo, PerfectDodgeSlowMoSeconds);
+	}
+
+	if (Build && Build->HasAugment(EBabelAugmentEffect::PerfectRead) && !bPerfectReadReady)
+	{
+		bPerfectReadReady = true;
+		Popup(TEXT("PERFECT READ"), TEXT("next hit rolls max"), FLinearColor(0.7f, 0.9f, 1.f));
+	}
+
+	if (Build && Build->HasAugment(EBabelAugmentEffect::Afterimage))
+	{
+		// An afterimage where you stood bursts a moment later: bait the enemy into it.
+		FBabelShapeParams Shape;
+		Shape.Shape = EBabelTelegraphShape::Circle;
+		Shape.Radius = 210.f;
+		FBabelAttack Burst;
+		Burst.DisplayName = NSLOCTEXT("Babel", "Afterimage", "Afterimage");
+		Burst.BaseDamage = 0;
+		Burst.DiceCount = 2;
+		Burst.DiceSides = 6;
+		Burst.DamageType = EBabelDamageType::Mystical;
+		Burst.ScalingStat = EBabelStat::Intelligence;
+		Burst.PoiseDamage = 30.f;
+		Burst.Knockback = 200.f;
+		Burst.bUnparryable = true;
+		const FVector Feet = DodgeStartLocation - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (ABabelTelegraphActor* T = GetWorld()->SpawnActor<ABabelTelegraphActor>(ABabelTelegraphActor::StaticClass(), Feet, GetActorRotation(), Params))
+		{
+			T->Setup(Shape, 0.55f, Burst, this, Team, EBabelTelegraphStyle::Ally);
+		}
+	}
+
+	OnPerfectDodge.Broadcast();
+}
+
+bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& Attack, const FVector* SourceLocation)
 {
 	if (bIsDead || !Attacker)
 	{
 		return false;
 	}
 
-	// Dodged through it. With Perfect Read, the next hit rolls max.
+	// Dodged through it. Early in the dodge it's a perfect dodge.
 	if (HasStateTag(BabelTags::State_Invulnerable))
 	{
-		if (Build && Build->HasAugment(EBabelAugmentEffect::PerfectRead) && !bPerfectReadReady)
-		{
-			bPerfectReadReady = true;
-			Popup(TEXT("PERFECT READ"), TEXT("next hit rolls max"), FLinearColor(0.7f, 0.9f, 1.f));
-		}
+		HandleDodgedHit(Attack);
+		return false;
+	}
+	if (Attacker == this)
+	{
 		return false;
 	}
 
 	LastHitTakenTime = GetWorld()->GetTimeSeconds();
 
-	const FVector ToAttacker = (Attacker->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
-	const bool bFrontal = FVector::DotProduct(GetActorForwardVector(), ToAttacker) > 0.25f;
+	const FVector From = SourceLocation ? *SourceLocation : Attacker->GetActorLocation();
+	FVector ToSource = (From - GetActorLocation()).GetSafeNormal2D();
+	if (ToSource.IsNearlyZero())
+	{
+		ToSource = (Attacker->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+	}
+	const bool bFrontal = FVector::DotProduct(GetActorForwardVector(), ToSource) > 0.25f;
+	LastHitDirection = -ToSource;
+	LastHitStrength = Attack.bIsHeavy || Attack.PoiseDamage >= 40.f ? 2.f : 1.f;
 
-	// 1. Parry: no damage, the attacker is wide open.
-	if (bFrontal && HasStateTag(BabelTags::State_Parrying))
+	// 1. Parry: no damage, the attacker is wide open. Area slams can't be parried.
+	if (bFrontal && HasStateTag(BabelTags::State_Parrying) && !Attack.bUnparryable)
 	{
 		FBabelRollResult None;
 		None.Damage.Type = Attack.DamageType;
@@ -667,6 +805,12 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 	const bool bRiposte = HasStateTag(BabelTags::State_Staggered);
 	FBabelRollContext Ctx = Attacker->MakeAttackRollContext(Attack);
 	Ctx.Multiplier = bRiposte ? Attacker->BuildRiposteMultiplier : 1.f;
+	// Punisher: hitting someone stuck in their recovery adds 1d6.
+	if (Attacker->Build && Attacker->Build->HasAugment(EBabelAugmentEffect::Punisher) && IsPunishable())
+	{
+		Ctx.ExtraDiceSides.Add(6);
+		Ctx.ExtraDiceLabels.Add(TEXT("punish"));
+	}
 	Ctx.DefenseRating = GetDefenseRating(Attack.DamageType);
 	FBabelRollResult Roll = BabelDice::RollAttack(Attack, Attacker->GetStats(), Ctx, DamageRng);
 	FBabelDamageResult& Result = Roll.Damage;
@@ -688,13 +832,17 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 		}
 	}
 
-	if (bFrontal && HasStateTag(BabelTags::State_Blocking))
+	// Orange attacks go through a guard, unless you're built for it.
+	const bool bStonewall = Attack.bUnblockable && Build && Build->HasAugment(EBabelAugmentEffect::Stonewall);
+	const bool bCanBlock = !Attack.bUnblockable || bStonewall;
+	if (bFrontal && bCanBlock && HasStateTag(BabelTags::State_Blocking))
 	{
 		// 3. Block: chip damage, stamina drain, maybe guard break.
 		Result.Final = FMath::Max(0, FMath::RoundToInt(Result.Final * (1.f - BlockDamageReduction)));
-		SpendStamina(Attack.StaminaCost * Attack.GuardDamage);
+		SpendStamina(Attack.StaminaCost * Attack.GuardDamage * (bStonewall ? 3.f : 1.f));
 		Outcome = EBabelHitOutcome::Blocked;
-		ApplyKnockback(Attacker->GetActorLocation(), Attack.Knockback * 0.5f);
+		ApplyKnockback(From, Attack.Knockback * 0.5f);
+		ProceduralAnim->Flinch(-ToSource, 0.5f);
 
 		if (GetStamina() < 0.f)
 		{
@@ -717,7 +865,13 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 		const bool bArmored = HasStateTag(BabelTags::State_HyperArmor);
 		if (!bArmored)
 		{
-			ApplyKnockback(Attacker->GetActorLocation(), Attack.Knockback);
+			ApplyKnockback(From, Attack.Knockback);
+		}
+		if (!Attack.bNoHitStop)
+		{
+			// Body reacts even with hyper armor (smaller), so hits always read.
+			ProceduralAnim->Flinch(-ToSource, (bArmored ? 0.4f : 1.f) * LastHitStrength);
+			FlashHit(FLinearColor(1.f, 1.f, 1.f) * 4.f, 0.07f);
 		}
 
 		if (NewPoise <= 0.f && !bArmored)
@@ -729,7 +883,7 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 				Outcome = EBabelHitOutcome::Staggered;
 			}
 		}
-		else if (HitReactMontage && !HasStateTag(BabelTags::State_Attacking) && !bArmored)
+		else if (HitReactMontage && !HasStateTag(BabelTags::State_Attacking) && !bArmored && !Attack.bNoHitStop)
 		{
 			// Light hits flinch but never cancel a committed swing: trading blows is allowed.
 			PlayAnimMontage(HitReactMontage);
@@ -739,10 +893,10 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 	// Bloodthirst: the attacker heals when they break someone.
 	if ((Outcome == EBabelHitOutcome::Staggered || Outcome == EBabelHitOutcome::GuardBroken) && Attacker->Build)
 	{
-		const float Heal = Attacker->Build->SumAugment(EBabelAugmentEffect::Bloodthirst);
-		if (Heal > 0.f)
+		const float HealAmount = Attacker->Build->SumAugment(EBabelAugmentEffect::Bloodthirst);
+		if (HealAmount > 0.f)
 		{
-			Attacker->Heal(Heal);
+			Attacker->Heal(HealAmount);
 		}
 	}
 
@@ -757,7 +911,10 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 		Outcome = EBabelHitOutcome::Killed;
 	}
 
-	StartHitStop(Attack.PoiseDamage >= 40.f || Roll.bCrit ? HitStopDuration * 1.6f : HitStopDuration);
+	if (!Attack.bNoHitStop)
+	{
+		StartHitStop(Attack.PoiseDamage >= 40.f || Roll.bCrit ? HitStopDuration * 1.6f : HitStopDuration);
+	}
 	ReportToGameMode(Attacker, Attack, Roll, Outcome);
 	OnHitTaken.Broadcast(Attacker, Result, Outcome);
 	Attacker->OnHitLanded.Broadcast(this, Result, Outcome);
@@ -859,9 +1016,12 @@ void ABabelCharacter::BeginStagger(float Duration)
 	{
 		PlayAnimMontage(Montage);
 	}
+	ProceduralAnim->SetStaggered(true);
+	OnStaggerBegin(Duration);
 	GetWorldTimerManager().SetTimer(StaggerTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
 	{
 		AbilitySystem->SetLooseGameplayTagCount(BabelTags::State_Staggered, 0);
+		ProceduralAnim->SetStaggered(false);
 	}), Duration, false);
 }
 
@@ -876,10 +1036,13 @@ void ABabelCharacter::Die(ABabelCharacter* Killer)
 	GetCharacterMovement()->StopMovementImmediately();
 	GetCharacterMovement()->DisableMovement();
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	ProceduralAnim->SetStaggered(false);
+	OnDeathBegin(Killer);
 
 	USkeletalMeshComponent* MeshComp = GetMesh();
-	if (MeshComp->GetPhysicsAsset())
+	if (MeshComp->GetSkeletalMeshAsset() && MeshComp->GetPhysicsAsset())
 	{
+		ProceduralAnim->SetTarget(nullptr); // physics owns the body now
 		MeshComp->SetCollisionProfileName(TEXT("Ragdoll"));
 		MeshComp->SetSimulatePhysics(true);
 		MeshComp->AddImpulse((GetActorLocation() - (Killer ? Killer->GetActorLocation() : GetActorLocation())).GetSafeNormal2D() * 600.f, NAME_None, true);

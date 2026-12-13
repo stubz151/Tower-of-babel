@@ -1,0 +1,163 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Characters/BabelCharacter.h"
+#include "Data/BabelEnemyTypes.h"
+#include "Combat/BabelTelegraphActor.h"
+#include "BabelEnemyCharacter.generated.h"
+
+class UStaticMesh;
+class UStaticMeshComponent;
+class UMaterialInterface;
+class UMaterialInstanceDynamic;
+
+UENUM(BlueprintType)
+enum class EBabelEnemyState : uint8
+{
+	Spawning,   // rising out of the floor, untouchable
+	Reposition, // spacing: approach, kite or strafe, waiting for an attack token
+	BlinkOut,   // vanished, about to reappear (Blink moves)
+	Telegraph,  // winding up: the ground shape fills, the body crouches and flashes
+	Active,     // charging or mid-leap
+	Recover,    // the punish window
+	Dead
+};
+
+/**
+ * A Tower denizen: same hit pipeline as champions (poise, stagger, parry, dice), but its attacks are
+ * Hades-style telegraphs from the enemy catalog. Readable first (ground shape, crouch, white flash),
+ * then fast and heavy, then a clear punish window. Enemies take turns through the game mode's attack
+ * tokens, so a crowd never lands five things on the same frame.
+ *
+ * Until art exists, each enemy builds a greybox silhouette from basic shapes, tinted by its force.
+ */
+UCLASS()
+class TOWEROFBABEL_API ABabelEnemyCharacter : public ABabelCharacter
+{
+	GENERATED_BODY()
+
+public:
+	ABabelEnemyCharacter();
+
+	/** Call before BeginPlay (SpawnActorDeferred). */
+	void SetEnemyId(FName InId) { EnemyId = InId; }
+	/** Floor scaling: health multiplier and flat damage bonus. */
+	void SetFloorScale(float InHealthScale, int32 InDamageBonus) { HealthScale = InHealthScale; DamageBonus = InDamageBonus; }
+
+	FName GetEnemyId() const { return EnemyId; }
+	const FBabelEnemyDef* GetDef() const;
+	EBabelEnemyState GetEnemyState() const { return State; }
+	bool IsElite() const;
+
+	/** The attack being wound up or performed, or empty. */
+	FText GetCurrentAttackName() const;
+
+	virtual void Tick(float DeltaSeconds) override;
+	virtual bool IsPunishable() const override;
+
+protected:
+	virtual bool UsesChampionBuild() const override { return false; }
+	virtual void InitNonChampion() override;
+	virtual void ApplyDefaultMeshIfMissing() override;
+	virtual void OnStaggerBegin(float Duration) override;
+	virtual void OnDeathBegin(ABabelCharacter* Killer) override;
+	virtual void FlashHit(const FLinearColor& Color, float Duration) override;
+	virtual FBabelRollContext MakeAttackRollContext(const FBabelAttack& Attack) override;
+
+	// ---- Brain ----
+	ABabelCharacter* FindTarget();
+	void TickReposition(float DeltaSeconds, ABabelCharacter* Target);
+	bool TryStartAttack(ABabelCharacter* Target);
+	void StartAttack(int32 Index, ABabelCharacter* Target);
+	void TickTelegraph(float DeltaSeconds, ABabelCharacter* Target);
+	void Execute(ABabelCharacter* Target);
+	void TickActive(float DeltaSeconds);
+	void EnterRecover(float Duration);
+	void CancelAttack();
+	void FireProjectiles(ABabelCharacter* Target);
+	void Reappear(ABabelCharacter* Target);
+
+	// ---- Helpers ----
+	ABabelTelegraphActor* SpawnTelegraph(const FVector& Feet, const FRotator& Facing, const FBabelShapeParams& Shape, float Duration,
+		bool bAutoDetonate, EBabelTelegraphStyle Style, float Linger, bool bOwned);
+	void UpdateTrackedTelegraphs();
+	FVector GetFeet() const;
+	FVector FeetOf(const ABabelCharacter* Other) const;
+	FVector ClampToArena(const FVector& Point) const;
+	void FaceTowards(const FVector& Point, float DeltaSeconds, float DegreesPerSecond);
+	void SetBodyColor(const FLinearColor& Color, float EyeGlow = 6.f);
+	void BuildBody();
+	UStaticMeshComponent* AddPart(UStaticMesh* ShapeMesh, const FVector& Location, const FVector& Scale, const FRotator& Rotation = FRotator::ZeroRotator, bool bEye = false);
+	const FBabelEnemyAttackDef* GetCurrentAttack() const;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Enemy")
+	FName EnemyId = TEXT("KilnThrall");
+
+	/** Enemies never walk past this square around the arena centre. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Enemy")
+	float ArenaLimit = 1300.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Enemy")
+	float SpawnRiseTime = 0.7f;
+
+	/** Leap peak height, cm. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Enemy")
+	float LeapHeight = 320.f;
+
+	/** Charging into a wall stuns: bait chargers into pillars. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Enemy")
+	float WallStunDuration = 1.6f;
+
+	UPROPERTY(VisibleAnywhere, Category = "Babel|Enemy")
+	TObjectPtr<USceneComponent> BodyRoot;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> BodyParts;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> BodyMaterials;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> EyeMaterials;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMesh> CubeMesh;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMesh> CylinderMesh;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMesh> SphereMesh;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMesh> ConeMesh;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> ShapeMaterial;
+
+private:
+	EBabelEnemyState State = EBabelEnemyState::Spawning;
+	float StateTime = 0.f;
+	float TelegraphDuration = 1.f;
+	float RecoverDuration = 1.f;
+	float NextDecisionTime = 0.f;
+	float NextStrafeFlip = 0.f;
+	float StrafeSign = 1.f;
+	float HealthScale = 1.f;
+	int32 DamageBonus = 0;
+	int32 CurrentAttackIndex = INDEX_NONE;
+	bool bHoldsToken = false;
+	bool bFlashing = false;
+	TArray<float> CooldownUntil;
+	TArray<TWeakObjectPtr<ABabelTelegraphActor>> OwnedTelegraphs;
+	TArray<float> AimOffsets; // projectile fan angles while aiming
+	TSet<TWeakObjectPtr<AActor>> ChargeHits;
+	FVector ActiveDirection = FVector::ForwardVector;
+	FVector LeapStart = FVector::ZeroVector;
+	FVector LeapEnd = FVector::ZeroVector;
+	float ActiveDistanceLeft = 0.f;
+	float LeapDuration = 0.5f;
+	FLinearColor BaseColor = FLinearColor::Gray;
+	FTimerHandle BodyFlashTimer;
+	FRandomStream Rng;
+};

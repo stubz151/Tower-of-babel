@@ -16,9 +16,12 @@ class UAnimMontage;
 class UAnimInstance;
 class USkeletalMesh;
 class UBabelBuildComponent;
+class UBabelProceduralAnimComponent;
+class UMaterialInstanceDynamic;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FBabelHitSignature, ABabelCharacter*, Other, const FBabelDamageResult&, Result, EBabelHitOutcome, Outcome);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FBabelDeathSignature, ABabelCharacter*, Killer);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FBabelPerfectDodgeSignature);
 
 /**
  * Base champion: owns the Ability System Component, stats, attacks and the whole hit pipeline
@@ -119,9 +122,26 @@ public:
 	void RefundStamina(float Amount);
 	void Heal(float Amount);
 
-	/** Full heal and clear once-per-duel effects (Tower's Favor, Seraph's Vigil). */
+	/** Clear once-per-duel effects (Tower's Favor, Seraph's Vigil), refill stamina and poise, and optionally health. */
 	UFUNCTION(BlueprintCallable, Category = "Babel|Build")
-	void ResetForDuel();
+	void ResetForDuel(bool bRestoreHealth = true);
+
+	/** Enemy telegraphs aimed at this character last this much longer (Foresight). 1 = normal. */
+	float GetTelegraphTimeScale() const;
+
+	/** For an enemy's Punisher check: is this character in an attack's recovery right now? */
+	virtual bool IsPunishable() const { return IsInRecovery(); }
+
+	UBabelProceduralAnimComponent* GetProceduralAnim() const { return ProceduralAnim; }
+
+	// ---- Animation-facing state (read by UBabelAnimInstance) ----
+	/** 0..1 through the current wind-up, 0 when not winding up. */
+	float GetWindupAlpha() const;
+	/** World direction the last hit came from (attacker to us) and when. */
+	FVector GetLastHitDirection() const { return LastHitDirection; }
+	float GetLastHitTime() const { return LastHitTakenTime; }
+	float GetLastHitStrength() const { return LastHitStrength; }
+	float GetLastPerfectDodgeTime() const { return LastPerfectDodgeTime; }
 
 	/** Choose the champion before BeginPlay (e.g. with SpawnActorDeferred). */
 	void SetChampionId(FName InId) { ChampionId = InId; }
@@ -157,8 +177,11 @@ public:
 	/** Turn to face the lock target, or the nearest enemy in reach, or the stick direction. */
 	void FaceBestTarget();
 
-	/** Returns true if the attack connected (including blocked and parried). */
-	bool ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& Attack);
+	/**
+	 * Returns true if the attack connected (including blocked and parried). SourceLocation is where the
+	 * hit comes from for facing and knockback (a slam's centre, a projectile); defaults to the attacker.
+	 */
+	bool ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& Attack, const FVector* SourceLocation = nullptr);
 
 	/** Stagger for a duration: cancels everything, opens you to a riposte. */
 	void BeginStagger(float Duration);
@@ -174,16 +197,30 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Babel|Events")
 	FBabelDeathSignature OnDied;
 
+	/** Dodged through a hit right at the start of the dodge. Slow-mo, refunds, afterimages. */
+	UPROPERTY(BlueprintAssignable, Category = "Babel|Events")
+	FBabelPerfectDodgeSignature OnPerfectDodge;
+
 protected:
 	virtual void BeginPlay() override;
 
 	UFUNCTION()
 	void ApplyBuild();
 
-	FBabelRollContext MakeAttackRollContext(const FBabelAttack& Attack);
+	// ---- Hooks for non-champion combatants (enemies) ----
+	/** Champions take stats, gear and attacks from the build component. Enemies return false and set themselves up. */
+	virtual bool UsesChampionBuild() const { return true; }
+	virtual void InitNonChampion() {}
+	virtual void OnStaggerBegin(float Duration) {}
+	virtual void OnDeathBegin(ABabelCharacter* Killer) {}
+	/** White flash on the body when hit. */
+	virtual void FlashHit(const FLinearColor& Color, float Duration);
+
+	virtual FBabelRollContext MakeAttackRollContext(const FBabelAttack& Attack);
 	bool TryDeathSave(float& InOutHealth);
+	void HandleDodgedHit(const FBabelAttack& Attack);
 	void Popup(const FString& Headline, const FString& Sub, const FLinearColor& Color);
-	void ApplyDefaultMeshIfMissing();
+	virtual void ApplyDefaultMeshIfMissing();
 	void StartHitStop(float Duration);
 	void ApplyKnockback(const FVector& From, float Strength);
 	void Die(ABabelCharacter* Killer);
@@ -200,6 +237,22 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Babel|Build")
 	TObjectPtr<UBabelBuildComponent> Build;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Babel|Animation")
+	TObjectPtr<UBabelProceduralAnimComponent> ProceduralAnim;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> HitFlashMaterial;
+
+	/** A dodge that a hit lands on within this many seconds of starting is a perfect dodge. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Combat")
+	float PerfectDodgeWindow = 0.2f;
+
+	/** Global slow motion on a perfect dodge. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Combat")
+	float PerfectDodgeSlowMo = 0.3f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Combat")
+	float PerfectDodgeSlowMoSeconds = 0.4f;
 	/** Which champion from the catalog this is: stats, starting kit and training come from it. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Champion")
 	FName ChampionId = TEXT("Brawn");
@@ -314,6 +367,14 @@ private:
 	FVector LastMoveDirection = FVector::ZeroVector;
 	FRandomStream DamageRng;
 	FTimerHandle HitStopTimer;
+	FTimerHandle FlashTimer;
+	FVector LastHitDirection = FVector::ForwardVector;
+	FVector DodgeStartLocation = FVector::ZeroVector;
+	float LastHitStrength = 0.f;
+	float LastDodgeStartTime = -100.f;
+	float LastPerfectDodgeTime = -100.f;
+	float WindupStartTime = 0.f;
+	bool bPerfectDodgeSpent = true;
 	FTimerHandle StaggerTimer;
 	float LastStaminaSpendTime = -100.f;
 	float LastHitTakenTime = -100.f;

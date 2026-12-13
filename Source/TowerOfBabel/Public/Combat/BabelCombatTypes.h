@@ -121,6 +121,18 @@ struct FBabelAttack
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hit", meta = (ClampMin = "1", ClampMax = "3"))
 	int32 HitsPerSwing = 1;
 
+	/** Can't be blocked (orange telegraph). Dodge it, or take Stonewall. Parries still work unless bUnparryable. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hit")
+	bool bUnblockable = false;
+
+	/** Can't be parried: area slams, novas, ground hazards. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hit")
+	bool bUnparryable = false;
+
+	/** Damage over time and chip hazards: no hit-stop freeze, no flinch. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hit")
+	bool bNoHitStop = false;
+
 	/** During the wind-up this attack cannot be staggered (it still takes damage). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hit")
 	bool bHyperArmor = false;

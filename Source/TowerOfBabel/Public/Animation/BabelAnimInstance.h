@@ -73,6 +73,61 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Babel|Combat")
 	float Fatigue = 0.f;
 
+	/** 0..1 through the current wind-up. Drive an additive "coil" pose so wind-ups read even with placeholder anims. */
+	UPROPERTY(BlueprintReadOnly, Category = "Babel|Combat")
+	float WindupAlpha = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Babel|Combat")
+	bool bIsInRecovery = false;
+
+	/** Direction the last hit came from relative to facing, -180..180 (0 = from the front). Pick a directional hit react. */
+	UPROPERTY(BlueprintReadOnly, Category = "Babel|Hit React")
+	float HitReactDirection = 0.f;
+
+	/** 1 the frame a hit lands, eases to 0 over HitReactBlendOut. Weight of an additive flinch. */
+	UPROPERTY(BlueprintReadOnly, Category = "Babel|Hit React")
+	float HitReactAlpha = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Babel|Hit React")
+	bool bHitReactHeavy = false;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Babel|Hit React")
+	float HitReactBlendOut = 0.4f;
+
+	/** True for a moment after a perfect dodge: a stylish recovery pose. */
+	UPROPERTY(BlueprintReadOnly, Category = "Babel|Combat")
+	bool bPerfectDodge = false;
+
+	// ---- No foot sliding ----
+	/**
+	 * Ground speed the run animation was authored at (the speed at which feet don't slide at play rate 1).
+	 * UE5 mannequin jog is about 400.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Babel|Locomotion")
+	float AuthoredRunSpeed = 400.f;
+
+	/** Play rate for the locomotion cycle: Speed / AuthoredRunSpeed, clamped so it never looks sped up. */
+	UPROPERTY(BlueprintReadOnly, Category = "Babel|Locomotion")
+	float LocomotionPlayRate = 1.f;
+
+	/**
+	 * What the play rate couldn't cover goes to Stride Warping (Animation Warping plugin): feed this into
+	 * the Stride Warping node's Stride Scale. Together they keep feet planted at any speed.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Babel|Locomotion")
+	float StrideScale = 1.f;
+
+	/**
+	 * For the Orientation Warping node while strafing (locked on): the hips twist toward the travel
+	 * direction, the upper body stays on the target. Clamped to +-90, backpedal beyond that.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Babel|Locomotion")
+	float OrientationWarpAngle = 0.f;
+
+	/** Strafing backwards (locked on, moving away from the target). Use a backpedal cycle. */
+	UPROPERTY(BlueprintReadOnly, Category = "Babel|Locomotion")
+	bool bBackpedal = false;
+
 	UPROPERTY(Transient)
 	TObjectPtr<ABabelCharacter> Champion;
 

@@ -69,6 +69,9 @@ protected:
 	UFUNCTION()
 	void HandleHitLanded(ABabelCharacter* Other, const FBabelDamageResult& Result, EBabelHitOutcome Outcome);
 
+	UFUNCTION()
+	void HandlePerfectDodge();
+
 	FVector CameraRelative(const FVector2D& Input) const;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
@@ -133,5 +136,8 @@ private:
 	bool bBlockHeld = false;
 	float Trauma = 0.f;
 	float ShakeTime = 0.f;
+	/** Degrees of zoom-in punch, springs back to 0. Perfect dodges and big hits. */
+	float FovPunch = 0.f;
+	float BaseFov = 35.f;
 	FVector FramingOffset = FVector::ZeroVector;
 };

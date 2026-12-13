@@ -40,7 +40,16 @@ enum class EBabelAugmentEffect : uint8
 	Bloodthirst,        // heal Magnitude on a kill... in a duel, on a stagger
 	Riposteur,          // riposte multiplier +Magnitude/100
 	Unshakable,         // +Magnitude max poise
-	Vigor               // +Magnitude max HP
+	Vigor,              // +Magnitude max HP
+
+	// ---- Reading and answering telegraphs ----
+	Slipstream,         // perfect dodge window +Magnitude seconds, perfect dodges refund more stamina
+	Afterimage,         // perfect dodges leave an afterimage that bursts for 2d6 mystical
+	MirrorWard,         // parried projectiles fly back at the shooter for double damage
+	Foresight,          // enemy telegraphs last +Magnitude% longer
+	Stonewall,          // you can block unblockable attacks, at triple stamina cost
+	Punisher,           // hits on an enemy in its recovery add 1d6
+	HazardWalker        // immune to burning ground
 };
 
 USTRUCT(BlueprintType)

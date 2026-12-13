@@ -403,6 +403,19 @@ namespace BabelCatalog
 			L.Add(Aug("Unshakable", LOCTEXT("Unshakable", "Unshakable"), LOCTEXT("UnshakableD", "+25 max poise."), E::Unshakable, FBabelStatRequirement::Make(14), Fo::Neutral, R::Common, 25.f));
 			L.Add(Aug("Vigor", LOCTEXT("Vigor", "Vigor"), LOCTEXT("VigorD", "+20 max HP."), E::Vigor, FBabelStatRequirement(), Fo::Neutral, R::Common, 20.f));
 
+			// ---- Telegraph augments: builds that answer enemy patterns ----
+			L.Add(Aug("Slipstream", LOCTEXT("Slipstream", "Slipstream"), LOCTEXT("SlipstreamD", "Perfect dodge window +0.1 s. Perfect dodges refund 25 stamina."), E::Slipstream, FBabelStatRequirement::Make(0, 14), Fo::Spirit, R::Common, 0.1f));
+			L.Add(Aug("Afterimage", LOCTEXT("Afterimage", "Afterimage"), LOCTEXT("AfterimageD", "A perfect dodge leaves an afterimage that bursts for 2d6 mystical."), E::Afterimage, FBabelStatRequirement::Make(0, 15, 12), Fo::Spirit, R::Rare));
+			L.Add(Aug("MirrorWard", LOCTEXT("MirrorWard", "Mirror Ward"), LOCTEXT("MirrorWardD", "Parried projectiles fly back at the shooter for double damage."), E::MirrorWard, FBabelStatRequirement::Make(0, 0, 14), Fo::Angelic, R::Rare));
+			{
+				FBabelAugmentDef A = Aug("Foresight", LOCTEXT("Foresight", "Foresight"), LOCTEXT("ForesightD", "Enemy telegraphs last 20% longer. Stacks."), E::Foresight, FBabelStatRequirement::Make(0, 0, 13), Fo::Angelic, R::Common, 20.f);
+				A.bStackable = true;
+				L.Add(A);
+			}
+			L.Add(Aug("Stonewall", LOCTEXT("Stonewall", "Stonewall"), LOCTEXT("StonewallD", "Block unblockable (orange) attacks, at triple stamina cost."), E::Stonewall, FBabelStatRequirement::Make(16), Fo::Neutral, R::Rare));
+			L.Add(Aug("Punisher", LOCTEXT("Punisher", "Punisher"), LOCTEXT("PunisherD", "Hits on an enemy recovering from its attack add 1d6."), E::Punisher, FBabelStatRequirement::Make(13, 13), Fo::Demonic));
+			L.Add(Aug("HazardWalker", LOCTEXT("HazardWalker", "Hazard Walker"), LOCTEXT("HazardWalkerD", "Burning ground doesn't burn you."), E::HazardWalker, FBabelStatRequirement::Make(0, 13, 0, 12), Fo::Demonic));
+
 			// ---- Stat augments (stackable, no requirements) ----
 			L.Add(StatAug("MightOfTheKiln", LOCTEXT("MightKiln", "Might of the Kiln"), EBabelStat::Strength, 2));
 			L.Add(StatAug("LightFeet", LOCTEXT("LightFeet", "Light Feet"), EBabelStat::Dexterity, 2));

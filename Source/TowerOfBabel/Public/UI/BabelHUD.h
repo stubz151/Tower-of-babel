@@ -28,6 +28,8 @@ private:
 	void DrawOrb(float CX, float CY, float Radius, float Fraction, const FLinearColor& Fill, const FString& Label);
 	void DrawBossBar(ABabelCharacter* Rival, float SW);
 	void DrawPopups();
+	/** Small health/poise bars over each enemy, its wind-up's name, and "open" during its punish window. */
+	void DrawEnemyBars();
 	void DrawCombatLog(float SW, float SH);
 	void DrawCentered(const FString& Text, const FLinearColor& Color, float CX, float Y, UFont* Font, float Scale = 1.f);
 	void DrawSheet(ABabelCharacter* Champion, float SW, float SH);

@@ -1,6 +1,8 @@
 #include "Characters/BabelPlayerCharacter.h"
 
 #include "Camera/CameraComponent.h"
+#include "EngineUtils.h"
+#include "Misc/App.h"
 #include "Core/BabelTags.h"
 #include "Game/BabelGameMode.h"
 #include "UI/BabelHUD.h"
@@ -47,6 +49,7 @@ void ABabelPlayerCharacter::BeginPlay()
 	Super::BeginPlay();
 	OnHitTaken.AddDynamic(this, &ABabelPlayerCharacter::HandleHitTaken);
 	OnHitLanded.AddDynamic(this, &ABabelPlayerCharacter::HandleHitLanded);
+	OnPerfectDodge.AddDynamic(this, &ABabelPlayerCharacter::HandlePerfectDodge);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -298,6 +301,30 @@ void ABabelPlayerCharacter::UpdateCamera(float DeltaSeconds)
 		DesiredFraming = (Target->GetActorLocation() - GetActorLocation()) * LockFraming;
 		DesiredFraming.Z = 0.f;
 	}
+	else
+	{
+		// Not locked on in a crowd: lean the frame toward the nearby enemies so their telegraphs stay on screen.
+		FVector Sum = FVector::ZeroVector;
+		int32 Count = 0;
+		for (TActorIterator<ABabelCharacter> It(GetWorld()); It; ++It)
+		{
+			if (*It != this && !It->IsDead() && It->GetTeam() != GetTeam() && FVector::DistSquared2D(It->GetActorLocation(), GetActorLocation()) < FMath::Square(1100.f))
+			{
+				Sum += It->GetActorLocation();
+				++Count;
+			}
+		}
+		if (Count > 0)
+		{
+			DesiredFraming = (Sum / Count - GetActorLocation()) * 0.2f;
+			DesiredFraming.Z = 0.f;
+		}
+	}
+
+	// Zoom punch: in fast, out slow (real time, so it still plays during slow-mo).
+	const float RealDelta = FApp::GetDeltaTime();
+	FovPunch = FMath::FInterpTo(FovPunch, 0.f, RealDelta, 4.f);
+	Camera->SetFieldOfView(BaseFov - FovPunch);
 	FramingOffset = FMath::VInterpTo(FramingOffset, DesiredFraming, DeltaSeconds, 3.f);
 	CameraBoom->TargetOffset = FramingOffset;
 
@@ -326,9 +353,19 @@ void ABabelPlayerCharacter::HandleHitTaken(ABabelCharacter* Other, const FBabelD
 	}
 }
 
+void ABabelPlayerCharacter::HandlePerfectDodge()
+{
+	FovPunch = FMath::Max(FovPunch, 4.f);
+	AddTrauma(0.1f);
+}
+
 void ABabelPlayerCharacter::HandleHitLanded(ABabelCharacter* Other, const FBabelDamageResult& Result, EBabelHitOutcome Outcome)
 {
 	const bool bBig = Outcome == EBabelHitOutcome::Staggered || Outcome == EBabelHitOutcome::Riposte
 		|| Outcome == EBabelHitOutcome::GuardBroken || Outcome == EBabelHitOutcome::Killed;
 	AddTrauma(bBig ? 0.45f : 0.15f);
+	if (bBig)
+	{
+		FovPunch = FMath::Max(FovPunch, 2.f);
+	}
 }

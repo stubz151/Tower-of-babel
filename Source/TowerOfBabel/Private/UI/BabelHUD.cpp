@@ -1,6 +1,7 @@
 #include "UI/BabelHUD.h"
 
 #include "Characters/BabelCharacter.h"
+#include "Characters/BabelEnemyCharacter.h"
 #include "Core/BabelTags.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -126,7 +127,10 @@ void ABabelHUD::DrawCombatLog(float SW, float SH)
 		return;
 	}
 	DrawText(GM->GetFloorTitle(), Bone, SW - 380.f, 18.f, GEngine->GetMediumFont());
-	DrawText(FString::Printf(TEXT("Rival %d of %d"), GM->GetFloorIndex() + 1, GM->GetNumFloors()), Dim, SW - 380.f, 40.f, GEngine->GetSmallFont());
+	const FString Sub = GM->GetPhase() == EBabelRunPhase::Encounter && GM->GetNumWaves() > 0
+		? FString::Printf(TEXT("Wave %d of %d  -  %d left  -  then the rival"), GM->GetWaveIndex() + 1, GM->GetNumWaves(), GM->GetEnemiesRemaining())
+		: FString::Printf(TEXT("Rival %d of %d"), GM->GetFloorIndex() + 1, GM->GetNumFloors());
+	DrawText(Sub, Dim, SW - 380.f, 40.f, GEngine->GetSmallFont());
 
 	float Y = 64.f;
 	for (const FBabelCombatLogLine& Line : GM->GetCombatLog())
@@ -134,7 +138,7 @@ void ABabelHUD::DrawCombatLog(float SW, float SH)
 		DrawText(Line.Text.Left(90), FLinearColor(Bone.R, Bone.G, Bone.B, 0.75f), SW - 620.f, Y, GEngine->GetSmallFont());
 		Y += 16.f;
 	}
-	if (!GM->GetBanner().IsEmpty() && GM->GetPhase() == EBabelRunPhase::Duel)
+	if (!GM->GetBanner().IsEmpty() && (GM->GetPhase() == EBabelRunPhase::Duel || GM->GetPhase() == EBabelRunPhase::Encounter))
 	{
 		DrawCentered(GM->GetBanner(), Gold, SW * 0.5f, SH * 0.24f, GEngine->GetMediumFont());
 	}
@@ -156,7 +160,7 @@ void ABabelHUD::DrawHUD()
 	ABabelCharacter* Rival = nullptr;
 	for (TActorIterator<ABabelCharacter> It(GetWorld()); It; ++It)
 	{
-		if (*It != PlayerChar && It->GetTeam() != 0 && !It->IsDead())
+		if (*It != PlayerChar && It->GetTeam() != 0 && !It->IsDead() && !It->IsA<ABabelEnemyCharacter>())
 		{
 			Rival = *It;
 			break;
@@ -238,8 +242,37 @@ void ABabelHUD::DrawHUD()
 		}
 	}
 
+	DrawEnemyBars();
 	DrawPopups();
 	DrawCombatLog(SW, SH);
+
+	// Perfect dodge: a cold flash at the screen edges while the world slows.
+	if (PlayerChar)
+	{
+		const float Since = GetWorld()->GetTimeSeconds() - PlayerChar->GetLastPerfectDodgeTime();
+		if (Since >= 0.f && Since < 0.35f)
+		{
+			const float A = 0.35f * (1.f - Since / 0.35f);
+			const FLinearColor Frost(0.6f, 0.85f, 1.f, A);
+			const float T = 26.f;
+			DrawRect(Frost, 0.f, 0.f, SW, T);
+			DrawRect(Frost, 0.f, SH - T, SW, T);
+			DrawRect(Frost, 0.f, T, T, SH - 2.f * T);
+			DrawRect(Frost, SW - T, T, T, SH - 2.f * T);
+		}
+
+		// Low health: a red vignette pulse so the player feels danger without reading the orb.
+		const float HpFrac = PlayerChar->GetHealth() / FMath::Max(1.f, PlayerChar->GetMaxHealth());
+		if (HpFrac < 0.3f && !PlayerChar->IsDead())
+		{
+			const float Pulse = (0.5f + 0.5f * FMath::Sin(GetWorld()->GetRealTimeSeconds() * 5.f)) * (0.3f - HpFrac) / 0.3f * 0.3f;
+			const FLinearColor Red(0.6f, 0.f, 0.f, Pulse);
+			DrawRect(Red, 0.f, 0.f, SW, 18.f);
+			DrawRect(Red, 0.f, SH - 18.f, SW, 18.f);
+			DrawRect(Red, 0.f, 18.f, 18.f, SH - 36.f);
+			DrawRect(Red, SW - 18.f, 18.f, 18.f, SH - 36.f);
+		}
+	}
 
 	if (const ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>())
 	{
@@ -288,6 +321,60 @@ namespace
 		const int32 Min = FMath::Max(0, A.BaseDamage + A.DiceCount + Flat);
 		const int32 Max = FMath::Max(0, A.BaseDamage + A.DiceCount * A.DiceSides + Flat);
 		return FString::Printf(TEXT("%d + %dd%d %+d = %d-%d"), A.BaseDamage, A.DiceCount, A.DiceSides, Flat, Min, Max);
+	}
+}
+
+void ABabelHUD::DrawEnemyBars()
+{
+	APlayerController* PC = GetOwningPlayerController();
+	if (!PC)
+	{
+		return;
+	}
+	for (TActorIterator<ABabelEnemyCharacter> It(GetWorld()); It; ++It)
+	{
+		ABabelEnemyCharacter* Enemy = *It;
+		if (Enemy->IsDead() || Enemy->GetEnemyState() == EBabelEnemyState::Spawning)
+		{
+			continue;
+		}
+		const float HalfHeight = 110.f * Enemy->GetActorScale3D().Z;
+		FVector2D Screen;
+		if (!PC->ProjectWorldLocationToScreen(Enemy->GetActorLocation() + FVector(0.f, 0.f, HalfHeight + 40.f), Screen))
+		{
+			continue;
+		}
+
+		const bool bElite = Enemy->IsElite();
+		const float W = bElite ? 120.f : 64.f;
+		const float X = Screen.X - W * 0.5f;
+		const float Y = Screen.Y;
+		const float Hp = FMath::Clamp(Enemy->GetHealth() / FMath::Max(1.f, Enemy->GetMaxHealth()), 0.f, 1.f);
+		const float Po = FMath::Clamp(Enemy->GetPoise() / FMath::Max(1.f, Enemy->GetMaxPoise()), 0.f, 1.f);
+
+		DrawRect(Soot, X - 1.f, Y - 1.f, W + 2.f, 8.f);
+		DrawRect(Blood, X, Y, W * Hp, 5.f);
+		DrawRect(Gold, X, Y + 5.f, W * Po, 1.5f);
+
+		if (bElite)
+		{
+			DrawCentered(Enemy->GetChampionName().ToString().ToUpper(), Gold, Screen.X, Y - 16.f, GEngine->GetSmallFont());
+		}
+
+		// Name the attack being wound up, like a boss callout. Orange if it can't be blocked.
+		const FText AttackName = Enemy->GetCurrentAttackName();
+		if (!AttackName.IsEmpty())
+		{
+			DrawCentered(AttackName.ToString(), Enemy->HasStateTag(BabelTags::State_HyperArmor) ? Gold : Ember, Screen.X, Y - (bElite ? 30.f : 16.f), GEngine->GetSmallFont());
+		}
+		if (Enemy->IsPunishable() && !Enemy->HasStateTag(BabelTags::State_Staggered))
+		{
+			DrawCentered(TEXT("open"), Good, Screen.X, Y + 9.f, GEngine->GetSmallFont(), 0.8f);
+		}
+		else if (Enemy->HasStateTag(BabelTags::State_Staggered))
+		{
+			DrawCentered(TEXT("STAGGERED"), Gold, Screen.X, Y + 9.f, GEngine->GetSmallFont(), 0.8f);
+		}
 	}
 }
 
