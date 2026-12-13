@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Combat/BabelStatusEffects.h"
 #include "BabelCombatTypes.generated.h"
 
 class UAnimMontage;
@@ -128,6 +129,10 @@ struct FBabelAttack
 	/** Can't be parried: area slams, novas, ground hazards. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hit")
 	bool bUnparryable = false;
+
+	/** Status this hit may inflict when it connects (not on a block or parry). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hit")
+	FBabelStatusApplication OnHitStatus;
 
 	/** Damage over time and chip hazards: no hit-stop freeze, no flinch. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hit")

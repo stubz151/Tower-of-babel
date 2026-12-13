@@ -584,6 +584,7 @@ void UBabelBuildComponent::BuildAttacks(TArray<FBabelAttack>& OutLightCombo, FBa
 		A.PoiseDamage = W.PoiseDamage * (bFinisher ? 1.6f : 1.f);
 		A.Knockback = bFinisher ? 260.f : 120.f;
 		A.HitsPerSwing = W.HitsPerSwing;
+		A.OnHitStatus = W.OnHitStatus;
 		OutLightCombo.Add(A);
 	}
 
@@ -607,6 +608,237 @@ void UBabelBuildComponent::BuildAttacks(TArray<FBabelAttack>& OutLightCombo, FBa
 	OutHeavy.bHyperArmor = true;
 	OutHeavy.bIsHeavy = true;
 	OutHeavy.HitsPerSwing = 1;
+	// Heavies always land their weapon's status if it has one, at least half the time.
+	OutHeavy.OnHitStatus = W.OnHitStatus;
+	if (OutHeavy.OnHitStatus.IsSet())
+	{
+		OutHeavy.OnHitStatus.Chance = FMath::Max(0.5f, OutHeavy.OnHitStatus.Chance);
+	}
+}
+
+void UBabelBuildComponent::BuildWeaponArt(FBabelWeaponArt& Out) const
+{
+	Out = FBabelWeaponArt();
+
+	FBabelWeaponProfile W;
+	if (const FBabelItemDef* Item = GetWeaponItem())
+	{
+		W = Item->Weapon;
+	}
+	else
+	{
+		W.Family = EBabelWeaponFamily::None;
+		W.BaseDamage = 2;
+		W.DiceSides = 4;
+	}
+	const EBabelProficiency Rank = GetWeaponProficiency(W.Family);
+	if (Rank == EBabelProficiency::Untrained && W.Family != EBabelWeaponFamily::None)
+	{
+		return; // the design doc's untrained rule: basic attack only
+	}
+
+	// The art hits like a strong heavy of the same weapon, then each kind tunes it.
+	FBabelAttack Hit;
+	Hit.BaseDamage = W.BaseDamage + 3;
+	Hit.DiceCount = FMath::Max(1, W.DiceCount);
+	Hit.DiceSides = W.DiceSides;
+	Hit.DamageType = W.HeavyDamageType;
+	Hit.ScalingStat = W.ScalingStat;
+	Hit.PoiseDamage = W.PoiseDamage * 3.f;
+	Hit.Knockback = 450.f;
+	Hit.bIsHeavy = true;
+	Hit.bUnparryable = true;
+	Hit.OnHitStatus = W.OnHitStatus;
+	if (Hit.OnHitStatus.IsSet())
+	{
+		Hit.OnHitStatus.Chance = 1.f; // arts always land the weapon's status
+	}
+
+	auto Shape = [](EBabelTelegraphShape S, float Radius, float Length = 0.f, float Width = 0.f, float Inner = 0.f, float Cone = 45.f)
+	{
+		FBabelShapeParams P;
+		P.Shape = S;
+		P.Radius = Radius;
+		P.Length = Length;
+		P.Width = Width;
+		P.InnerRadius = Inner;
+		P.ConeHalfAngle = Cone;
+		return P;
+	};
+
+	switch (W.Family)
+	{
+	case EBabelWeaponFamily::Blades:
+		if (W.Shape == EBabelWeaponShape::Quick)
+		{
+			Out.Name = NSLOCTEXT("Babel", "ShadowStep", "Shadow Step");
+			Out.Description = NSLOCTEXT("Babel", "ShadowStepD", "Dash through enemies with i-frames, cutting everything you pass.");
+			Out.Kind = EBabelArtKind::Dash;
+			Out.Shape = Shape(EBabelTelegraphShape::Line, 0.f, 480.f, 150.f);
+			Out.TravelDistance = 480.f;
+			Out.Windup = 0.1f;
+			Out.Recovery = 0.3f;
+			Out.Cooldown = 6.f;
+			Out.StaminaCost = 24.f;
+			Hit.DiceCount += 1;
+			Hit.DamageType = W.DamageType;
+		}
+		else
+		{
+			Out.Name = NSLOCTEXT("Babel", "KilnCleave", "Kiln Cleave");
+			Out.Description = NSLOCTEXT("Babel", "KilnCleaveD", "Wind up, then a full spin that hits everything around you. Hyper armor.");
+			Out.Kind = EBabelArtKind::Burst;
+			Out.Shape = Shape(EBabelTelegraphShape::Circle, 290.f);
+			Out.Windup = 0.55f;
+			Out.Recovery = 0.65f;
+			Out.Cooldown = 8.f;
+			Out.StaminaCost = 34.f;
+			Out.bHyperArmor = true;
+			Hit.DiceCount += 1;
+			Hit.DamageType = W.DamageType;
+		}
+		break;
+
+	case EBabelWeaponFamily::Blunt:
+		Out.Name = NSLOCTEXT("Babel", "Earthsplitter", "Earthsplitter");
+		Out.Description = NSLOCTEXT("Babel", "EarthsplitterD", "Slam the ground: a crushing shockwave races ahead in a line.");
+		Out.Kind = EBabelArtKind::Wave;
+		Out.Shape = Shape(EBabelTelegraphShape::Line, 0.f, 780.f, 170.f);
+		Out.Windup = 0.6f;
+		Out.Recovery = 0.7f;
+		Out.Cooldown = 9.f;
+		Out.StaminaCost = 36.f;
+		Out.bHyperArmor = true;
+		Hit.BaseDamage += 1;
+		Hit.DamageType = EBabelDamageType::Crushing;
+		Hit.PoiseDamage *= 1.3f;
+		break;
+
+	case EBabelWeaponFamily::Polearms:
+		Out.Name = NSLOCTEXT("Babel", "Skewer", "Skewer");
+		Out.Description = NSLOCTEXT("Babel", "SkewerD", "Lunge with a long thrust that pierces a line and sunders armor.");
+		Out.Kind = EBabelArtKind::Thrust;
+		Out.Shape = Shape(EBabelTelegraphShape::Line, 0.f, 460.f, 100.f);
+		Out.TravelDistance = 220.f;
+		Out.Windup = 0.35f;
+		Out.Recovery = 0.55f;
+		Out.Cooldown = 6.f;
+		Out.StaminaCost = 26.f;
+		Hit.BaseDamage += 2;
+		Hit.DamageType = EBabelDamageType::Physical;
+		Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Sunder, 1.f, 2);
+		break;
+
+	case EBabelWeaponFamily::Focus:
+		Out.Name = NSLOCTEXT("Babel", "ArcaneVolley", "Arcane Volley");
+		Out.Description = NSLOCTEXT("Babel", "ArcaneVolleyD", "Three seeking bolts of mystical force.");
+		Out.Kind = EBabelArtKind::Volley;
+		Out.Count = 3;
+		Out.Spread = 26.f;
+		Out.ProjectileSpeed = 1500.f;
+		Out.HomingRate = 120.f;
+		Out.Windup = 0.3f;
+		Out.Recovery = 0.4f;
+		Out.Cooldown = 6.f;
+		Out.StaminaCost = 26.f;
+		Hit.BaseDamage = W.BaseDamage;
+		Hit.DamageType = EBabelDamageType::Mystical;
+		Hit.PoiseDamage = 15.f;
+		Hit.Knockback = 150.f;
+		break;
+
+	case EBabelWeaponFamily::Cards:
+		Out.Name = NSLOCTEXT("Babel", "FiftyTwoPickup", "Fifty-Two Pickup");
+		Out.Description = NSLOCTEXT("Babel", "FiftyTwoPickupD", "Fling five cards in a fan. Each rolls its own dice.");
+		Out.Kind = EBabelArtKind::Volley;
+		Out.Count = 5;
+		Out.Spread = 50.f;
+		Out.ProjectileSpeed = 1700.f;
+		Out.Windup = 0.25f;
+		Out.Recovery = 0.45f;
+		Out.Cooldown = 7.f;
+		Out.StaminaCost = 28.f;
+		Hit.BaseDamage = W.BaseDamage;
+		Hit.DamageType = EBabelDamageType::Mystical;
+		Hit.PoiseDamage = 10.f;
+		Hit.Knockback = 100.f;
+		break;
+
+	case EBabelWeaponFamily::Bows:
+	case EBabelWeaponFamily::Thrown:
+		Out.Name = NSLOCTEXT("Babel", "Barrage", "Barrage");
+		Out.Description = NSLOCTEXT("Babel", "BarrageD", "Four quick shots in a tight spread.");
+		Out.Kind = EBabelArtKind::Volley;
+		Out.Count = 4;
+		Out.Spread = 16.f;
+		Out.ProjectileSpeed = 2000.f;
+		Out.Windup = 0.25f;
+		Out.Recovery = 0.4f;
+		Out.Cooldown = 7.f;
+		Out.StaminaCost = 26.f;
+		Hit.BaseDamage = W.BaseDamage;
+		Hit.DamageType = W.DamageType;
+		Hit.PoiseDamage = 12.f;
+		Hit.Knockback = 120.f;
+		break;
+
+	case EBabelWeaponFamily::Instruments:
+		Out.Name = NSLOCTEXT("Babel", "Discord", "Discord");
+		Out.Description = NSLOCTEXT("Babel", "DiscordD", "A ring of clashing tongues around you that chills everything it touches.");
+		Out.Kind = EBabelArtKind::Nova;
+		Out.Shape = Shape(EBabelTelegraphShape::Ring, 480.f, 0.f, 0.f, 110.f);
+		Out.Windup = 0.45f;
+		Out.Recovery = 0.5f;
+		Out.Cooldown = 9.f;
+		Out.StaminaCost = 30.f;
+		Hit.DamageType = EBabelDamageType::Mystical;
+		Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Chill, 1.f);
+		break;
+
+	case EBabelWeaponFamily::Natural:
+		Out.Name = NSLOCTEXT("Babel", "TailSweep", "Tail Sweep");
+		Out.Description = NSLOCTEXT("Babel", "TailSweepD", "A heavy sweep that hurls everything around you away.");
+		Out.Kind = EBabelArtKind::Burst;
+		Out.Shape = Shape(EBabelTelegraphShape::Circle, 250.f);
+		Out.Windup = 0.4f;
+		Out.Recovery = 0.5f;
+		Out.Cooldown = 6.f;
+		Out.StaminaCost = 26.f;
+		Out.bHyperArmor = true;
+		Hit.DamageType = EBabelDamageType::Crushing;
+		Hit.Knockback = 800.f;
+		break;
+
+	case EBabelWeaponFamily::None:
+	default:
+		Out.Name = NSLOCTEXT("Babel", "ShoulderCharge", "Shoulder Charge");
+		Out.Description = NSLOCTEXT("Babel", "ShoulderChargeD", "Barrel forward through anything in the way.");
+		Out.Kind = EBabelArtKind::Dash;
+		Out.Shape = Shape(EBabelTelegraphShape::Line, 0.f, 320.f, 160.f);
+		Out.TravelDistance = 320.f;
+		Out.Windup = 0.15f;
+		Out.Recovery = 0.4f;
+		Out.Cooldown = 6.f;
+		Out.StaminaCost = 22.f;
+		Hit.DamageType = EBabelDamageType::Crushing;
+		break;
+	}
+
+	Hit.DisplayName = Out.Name;
+	Out.Hit = Hit;
+
+	// Training sharpens the art; Art Mastery stacks on top.
+	float CooldownScale = 1.f;
+	if (Rank == EBabelProficiency::Expert)
+	{
+		CooldownScale = 0.85f;
+	}
+	else if (Rank == EBabelProficiency::Master)
+	{
+		CooldownScale = 0.75f;
+	}
+	CooldownScale *= FMath::Max(0.25f, 1.f - SumAugment(EBabelAugmentEffect::ArtMastery) / 100.f);
+	Out.Cooldown *= CooldownScale;
 }
 
 FBabelRollContext UBabelBuildComponent::MakeRollContext(const FBabelAttack& Attack) const

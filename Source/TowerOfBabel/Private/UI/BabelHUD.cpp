@@ -178,9 +178,15 @@ void ABabelHUD::DrawHUD()
 		// Action bar between the orbs: attacks with their dice, dodge, block, lock-on.
 		const FBabelAttack& L = PlayerChar->GetAttack(false);
 		const FBabelAttack& H = PlayerChar->GetAttack(true);
+		const FBabelWeaponArt& Art = PlayerChar->GetWeaponArt();
+		const float ArtCooldown = PlayerChar->GetWeaponArtCooldownRemaining();
+		const FString ArtSlot = !Art.IsValid() ? FString(TEXT("Q -"))
+			: ArtCooldown > 0.f ? FString::Printf(TEXT("Q %.1fs"), ArtCooldown)
+			: FString::Printf(TEXT("Q %s"), *Art.Name.ToString().Left(10));
 		const FString Slots[] = {
 			FString::Printf(TEXT("LMB %d+%dd%d"), L.BaseDamage, L.DiceCount, L.DiceSides),
 			FString::Printf(TEXT("RMB %d+%dd%d"), H.BaseDamage, H.DiceCount, H.DiceSides),
+			ArtSlot,
 			TEXT("SPACE Dodge"),
 			TEXT("SHIFT Block"),
 			PlayerChar->IsLockedOn() ? TEXT("TAB Unlock") : TEXT("TAB Lock"),
@@ -193,7 +199,9 @@ void ABabelHUD::DrawHUD()
 		DrawRect(Soot, BarX - 6.f, BarY - 6.f, SlotW * NumSlots + 12.f, 46.f);
 		for (int32 i = 0; i < NumSlots; ++i)
 		{
-			const bool bActive = (i == 3 && PlayerChar->HasStateTag(BabelTags::State_Blocking)) || (i == 4 && PlayerChar->IsLockedOn());
+			// Slot 2 is the weapon art: gold when ready.
+			const bool bActive = (i == 2 && Art.IsValid() && ArtCooldown <= 0.f)
+				|| (i == 4 && PlayerChar->HasStateTag(BabelTags::State_Blocking)) || (i == 5 && PlayerChar->IsLockedOn());
 			DrawRect(bActive ? FLinearColor(0.35f, 0.28f, 0.12f, 1.f) : Iron, BarX + i * SlotW + 2.f, BarY, SlotW - 4.f, 34.f);
 			DrawCentered(Slots[i], Bone, BarX + i * SlotW + SlotW * 0.5f, BarY + 8.f, GEngine->GetSmallFont());
 		}
@@ -210,6 +218,13 @@ void ABabelHUD::DrawHUD()
 		const float PFrac = FMath::Clamp(PlayerChar->GetPoise() / FMath::Max(1.f, PlayerChar->GetMaxPoise()), 0.f, 1.f);
 		DrawRect(Iron, SW * 0.5f - 120.f, BarY - 14.f, 240.f, 3.f);
 		DrawRect(Gold, SW * 0.5f - 120.f, BarY - 14.f, 240.f * PFrac, 3.f);
+
+		// Statuses on the player, above the stats line.
+		const FString PlayerStatus = PlayerChar->GetStatusEffects().Describe();
+		if (!PlayerStatus.IsEmpty())
+		{
+			DrawCentered(PlayerStatus, Ember, SW * 0.5f, BarY - 52.f, GEngine->GetSmallFont());
+		}
 
 		const FBabelStats& S = PlayerChar->GetStats();
 		DrawCentered(FString::Printf(TEXT("%s   STR %d  DEX %d  INT %d  LUCK %d"),
@@ -367,6 +382,11 @@ void ABabelHUD::DrawEnemyBars()
 		{
 			DrawCentered(AttackName.ToString(), Enemy->HasStateTag(BabelTags::State_HyperArmor) ? Gold : Ember, Screen.X, Y - (bElite ? 30.f : 16.f), GEngine->GetSmallFont());
 		}
+		const FString EnemyStatus = Enemy->GetStatusEffects().Describe();
+		if (!EnemyStatus.IsEmpty())
+		{
+			DrawCentered(EnemyStatus, FLinearColor(0.75f, 0.85f, 1.f), Screen.X, Y + 20.f, GEngine->GetSmallFont(), 0.75f);
+		}
 		if (Enemy->IsPunishable() && !Enemy->HasStateTag(BabelTags::State_Staggered))
 		{
 			DrawCentered(TEXT("open"), Good, Screen.X, Y + 9.f, GEngine->GetSmallFont(), 0.8f);
@@ -456,6 +476,21 @@ void ABabelHUD::DrawSheet(ABabelCharacter* Champion, float SW, float SH)
 		AttackLine(TEXT("Light"), Combo[0], true);
 	}
 	AttackLine(TEXT("Heavy"), Heavy, Champion->CanHeavyAttack());
+	{
+		const FBabelWeaponArt& Art = Champion->GetWeaponArt();
+		if (Art.IsValid())
+		{
+			const FString Status = Art.Hit.OnHitStatus.IsSet() ? FString::Printf(TEXT(", %s"), *FBabelStatusSet::Name(Art.Hit.OnHitStatus.Status).ToLower()) : FString();
+			Y = DrawLine(FString::Printf(TEXT("Art (Q) %s: %d+%dd%d %s%s, %.0fs cooldown, %.0f stamina"), *Art.Name.ToString(),
+				Art.Hit.BaseDamage, Art.Hit.DiceCount, Art.Hit.DiceSides, *BabelDamage::TypeName(Art.Hit.DamageType), *Status,
+				Art.Cooldown, Art.StaminaCost), Bone, X, Y);
+			Y = DrawLine(FString::Printf(TEXT("   %s"), *Art.Description.ToString()), Dim, X, Y);
+		}
+		else
+		{
+			Y = DrawLine(TEXT("Art (Q): none - untrained with this weapon"), Dim, X, Y);
+		}
+	}
 	const int32 Threshold = Build->GetCritThreshold();
 	Y = DrawLine(FString::Printf(TEXT("Crit on %d-20 (%.0f%%) for 1.5x.   Riposte x%.1f"), Threshold, BabelDice::CritChance(Threshold) * 100.f,
 		Build->GetRiposteMultiplier()), Dim, X, Y);

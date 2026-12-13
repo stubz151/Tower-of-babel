@@ -301,6 +301,77 @@ namespace BabelCatalog
 				L.Add(I);
 			}
 
+			// ---- Status weapons: each one changes how fights play ----
+			using St = EBabelStatus;
+			{
+				FBabelWeaponProfile W = Weapon(F::Blades, Sh::Quick, 4, 1, 4, D::Physical, S::Dexterity);
+				W.OnHitStatus = FBabelStatusApplication::Make(St::Chill, 0.25f);
+				FBabelItemDef I = MakeWeapon("FrostSickle", LOCTEXT("FrostSickle", "Frost sickle"), R::Rare, FBabelStatRequirement::Make(0, 14, 12), W,
+					LOCTEXT("FrostSickleD", "4 + 1d4 physical. 25% to chill: slower enemies, longer wind-ups."));
+				I.Force = EBabelForce::Spirit;
+				L.Add(I);
+			}
+			{
+				FBabelWeaponProfile W = Weapon(F::Blunt, Sh::Swingy, 0, 2, 8, D::Crushing, S::Strength);
+				W.ComboLength = 3;
+				W.SwingTime = 0.8f;
+				W.StaminaPerSwing = 20.f;
+				W.PoiseDamage = 22.f;
+				W.OnHitStatus = FBabelStatusApplication::Make(St::Burn, 0.35f);
+				FBabelItemDef I = MakeWeapon("EmberFlail", LOCTEXT("EmberFlail", "Ember flail"), R::Rare, FBabelStatRequirement::Make(14, 0, 0, 12), W,
+					LOCTEXT("EmberFlailD", "Swingy: 2d8 crushing. 35% to burn."));
+				I.Force = EBabelForce::Demonic;
+				L.Add(I);
+			}
+			{
+				FBabelWeaponProfile W = Weapon(F::Polearms, Sh::Steady, 8, 1, 8, D::Physical, S::Strength);
+				W.Range = 270.f;
+				W.ArcDegrees = 30.f;
+				W.SwingTime = 0.85f;
+				W.PoiseDamage = 20.f;
+				W.OnHitStatus = FBabelStatusApplication::Make(St::Sunder, 0.3f);
+				L.Add(MakeWeapon("ObsidianGlaive", LOCTEXT("ObsidianGlaive", "Obsidian glaive"), R::Rare, FBabelStatRequirement::Make(15, 12), W,
+					LOCTEXT("ObsidianGlaiveD", "8 + 1d8 physical, long reach. 30% to sunder (-15 defense, stacks 3).")));
+			}
+			{
+				FBabelWeaponProfile W = Weapon(F::Blades, Sh::Steady, 6, 1, 6, D::Physical, S::Dexterity);
+				W.SwingTime = 0.6f;
+				W.OnHitStatus = FBabelStatusApplication::Make(St::Bleed, 0.5f);
+				L.Add(MakeWeapon("HookedKhopesh", LOCTEXT("HookedKhopesh", "Hooked khopesh"), R::Rare, FBabelStatRequirement::Make(12, 14), W,
+					LOCTEXT("HookedKhopeshD", "6 + 1d6 physical. 50% to bleed; 5 stacks burst.")));
+			}
+			{
+				FBabelWeaponProfile W = Weapon(F::Focus, Sh::Steady, 6, 1, 6, D::Mystical, S::Intelligence);
+				W.ComboLength = 3;
+				W.OnHitStatus = FBabelStatusApplication::Make(St::Sunder, 0.2f);
+				FBabelItemDef I = MakeWeapon("ScribesTome", LOCTEXT("ScribesTome", "Scribe's tome"), R::Rare, FBabelStatRequirement::Make(0, 0, 15), W,
+					LOCTEXT("ScribesTomeD", "6 + 1d6 mystical at range. Words that unmake armor: 20% to sunder."));
+				I.Force = EBabelForce::Angelic;
+				L.Add(I);
+			}
+			{
+				FBabelWeaponProfile W = Weapon(F::Thrown, Sh::Swingy, 0, 2, 6, D::Crushing, S::Luck);
+				W.ComboLength = 3;
+				W.SwingTime = 0.55f;
+				L.Add(MakeWeapon("BoneDice", LOCTEXT("BoneDice", "Bone dice"), R::Common, FBabelStatRequirement::Make(0, 0, 0, 14), W,
+					LOCTEXT("BoneDiceD", "Thrown, swingy: 2d6 crushing. The gambler's sling.")));
+			}
+			{
+				FBabelWeaponProfile W = Weapon(F::Instruments, Sh::Steady, 4, 1, 8, D::Mystical, S::Luck);
+				W.Range = 320.f;
+				W.ArcDegrees = 50.f;
+				W.OnHitStatus = FBabelStatusApplication::Make(St::Chill, 0.2f);
+				L.Add(MakeWeapon("LyreOfBabel", LOCTEXT("LyreOfBabel", "Lyre of Babel"), R::Epic, FBabelStatRequirement::Make(0, 0, 13, 13), W,
+					LOCTEXT("LyreOfBabelD", "4 + 1d8 mystical in a wide arc. Every tongue at once: 20% to chill.")));
+			}
+			{
+				FBabelWeaponProfile W = Weapon(F::Thrown, Sh::Steady, 5, 1, 6, D::Physical, S::Dexterity);
+				W.SwingTime = 0.6f;
+				W.OnHitStatus = FBabelStatusApplication::Make(St::Bleed, 0.25f);
+				L.Add(MakeWeapon("SlingOfUr", LOCTEXT("SlingOfUr", "Sling of Ur"), R::Common, FBabelStatRequirement::Make(0, 13), W,
+					LOCTEXT("SlingOfUrD", "5 + 1d6 physical at range. Sharp stones: 25% to bleed.")));
+			}
+
 			// ---- Starting armor ----
 			L.Add(MakeArmor("FarmhandJerkin", LOCTEXT("FarmhandJerkin", "Farmhand's jerkin"), EBabelGearSlot::Chest, EBabelArmorWeight::Medium, 20, 15, 0, FBabelStatRequirement()));
 			L.Add(MakeArmor("IronCap", LOCTEXT("IronCap", "Iron cap"), EBabelGearSlot::Head, EBabelArmorWeight::Heavy, 12, 8, 0, FBabelStatRequirement::Make(12)));
@@ -415,6 +486,20 @@ namespace BabelCatalog
 			L.Add(Aug("Stonewall", LOCTEXT("Stonewall", "Stonewall"), LOCTEXT("StonewallD", "Block unblockable (orange) attacks, at triple stamina cost."), E::Stonewall, FBabelStatRequirement::Make(16), Fo::Neutral, R::Rare));
 			L.Add(Aug("Punisher", LOCTEXT("Punisher", "Punisher"), LOCTEXT("PunisherD", "Hits on an enemy recovering from its attack add 1d6."), E::Punisher, FBabelStatRequirement::Make(13, 13), Fo::Demonic));
 			L.Add(Aug("HazardWalker", LOCTEXT("HazardWalker", "Hazard Walker"), LOCTEXT("HazardWalkerD", "Burning ground doesn't burn you."), E::HazardWalker, FBabelStatRequirement::Make(0, 13, 0, 12), Fo::Demonic));
+
+			// ---- Statuses, combos and weapon arts ----
+			L.Add(Aug("Kindling", LOCTEXT("Kindling", "Kindling"), LOCTEXT("KindlingD", "Hits have a 20% chance to burn."), E::Kindling, FBabelStatRequirement::Make(0, 0, 13), Fo::Demonic, R::Common, 20.f));
+			L.Add(Aug("Frostbite", LOCTEXT("Frostbite", "Frostbite"), LOCTEXT("FrostbiteD", "Hits have a 15% chance to chill."), E::Frostbite, FBabelStatRequirement::Make(0, 12, 13), Fo::Spirit, R::Common, 15.f));
+			L.Add(Aug("Hemorrhage", LOCTEXT("Hemorrhage", "Hemorrhage"), LOCTEXT("HemorrhageD", "Hits have a 30% chance to add a bleed stack. Five stacks burst."), E::Hemorrhage, FBabelStatRequirement::Make(0, 14), Fo::Demonic, R::Common, 30.f));
+			L.Add(Aug("Shatter", LOCTEXT("Shatter", "Shatter"), LOCTEXT("ShatterD", "Heavy hits on a chilled target add 1d8 crushing and break the chill."), E::Shatter, FBabelStatRequirement::Make(15, 0, 12), Fo::Spirit, R::Rare));
+			L.Add(Aug("Executioner", LOCTEXT("Executioner", "Executioner"), LOCTEXT("ExecutionerD", "Hits on targets under 25% health add 1d8."), E::Executioner, FBabelStatRequirement::Make(14, 0, 0, 12), Fo::Neutral, R::Rare));
+			L.Add(Aug("Momentum", LOCTEXT("Momentum", "Momentum"), LOCTEXT("MomentumD", "Each hit of a light chain deals +1 more than the last, up to +3."), E::Momentum, FBabelStatRequirement::Make(0, 13), Fo::Neutral, R::Common));
+			{
+				FBabelAugmentDef A = Aug("ArtMastery", LOCTEXT("ArtMastery", "Art Mastery"), LOCTEXT("ArtMasteryD", "Weapon art cooldown -25%. Stacks."), E::ArtMastery, FBabelStatRequirement::Make(12, 12), Fo::Angelic, R::Common, 25.f);
+				A.bStackable = true;
+				L.Add(A);
+			}
+			L.Add(Aug("Opportunist", LOCTEXT("Opportunist", "Opportunist"), LOCTEXT("OpportunistD", "+1d4 for each different status on the target."), E::Opportunist, FBabelStatRequirement::Make(0, 12, 0, 14), Fo::Spirit, R::Rare));
 
 			// ---- Stat augments (stackable, no requirements) ----
 			L.Add(StatAug("MightOfTheKiln", LOCTEXT("MightKiln", "Might of the Kiln"), EBabelStat::Strength, 2));

@@ -16,7 +16,8 @@ enum class EBabelBufferedAction : uint8
 	None,
 	Light,
 	Heavy,
-	Dodge
+	Dodge,
+	WeaponArt
 };
 
 /**
@@ -49,6 +50,7 @@ protected:
 	void OnLight(const FInputActionValue& Value);
 	void OnHeavy(const FInputActionValue& Value);
 	void OnDodge(const FInputActionValue& Value);
+	void OnWeaponArt(const FInputActionValue& Value);
 	void OnBlockStarted(const FInputActionValue& Value);
 	void OnBlockReleased(const FInputActionValue& Value);
 	void OnToggleLock(const FInputActionValue& Value);
@@ -107,6 +109,9 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category = "Input")
 	TObjectPtr<UInputAction> HeavyAttackAction;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+	TObjectPtr<UInputAction> WeaponArtAction;
 
 	UPROPERTY(EditAnywhere, Category = "Input")
 	TObjectPtr<UInputAction> DodgeAction;

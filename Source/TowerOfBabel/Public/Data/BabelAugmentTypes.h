@@ -49,7 +49,17 @@ enum class EBabelAugmentEffect : uint8
 	Foresight,          // enemy telegraphs last +Magnitude% longer
 	Stonewall,          // you can block unblockable attacks, at triple stamina cost
 	Punisher,           // hits on an enemy in its recovery add 1d6
-	HazardWalker        // immune to burning ground
+	HazardWalker,       // immune to burning ground
+
+	// ---- Statuses, combos and weapon arts ----
+	Kindling,           // hits have a Magnitude% chance to burn
+	Frostbite,          // hits have a Magnitude% chance to chill
+	Hemorrhage,         // hits have a Magnitude% chance to add a bleed stack
+	Shatter,            // heavy hits on a chilled target add 1d8 crushing and break the chill
+	Executioner,        // hits on targets under 25% HP add 1d8
+	Momentum,           // each hit of a light chain adds +1 more than the last (up to +3)
+	ArtMastery,         // weapon art cooldown -Magnitude%
+	Opportunist         // +1d4 per different status on the target
 };
 
 USTRUCT(BlueprintType)

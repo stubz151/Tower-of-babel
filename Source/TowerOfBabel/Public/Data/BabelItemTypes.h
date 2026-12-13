@@ -199,6 +199,10 @@ struct FBabelWeaponProfile
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon")
 	EBabelDamageType FlatBonusType = EBabelDamageType::Mystical;
 
+	/** Status the weapon's hits may inflict (Frost Sickle chills, Ember Flail burns). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon")
+	FBabelStatusApplication OnHitStatus;
+
 	/** "Card deck", "Greatsword". Used in attack log lines. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weapon")
 	FText Verb;

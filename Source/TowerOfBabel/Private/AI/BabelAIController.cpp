@@ -55,6 +55,34 @@ void ABabelAIController::StartAttack(bool bHeavy, float Now, int32 ComboLength)
 	bSwingStarted = false;
 }
 
+namespace
+{
+	/** How far the art reaches, for deciding when it's worth using. */
+	float ArtReach(const FBabelWeaponArt& Art)
+	{
+		switch (Art.Kind)
+		{
+		case EBabelArtKind::Volley: return 1200.f;
+		case EBabelArtKind::Dash:   return Art.TravelDistance;
+		case EBabelArtKind::Wave:
+		case EBabelArtKind::Thrust: return Art.Shape.Length + Art.TravelDistance * 0.5f;
+		case EBabelArtKind::Nova:
+		case EBabelArtKind::Burst:
+		default:                    return Art.Shape.Radius;
+		}
+	}
+}
+
+bool ABabelAIController::TryArt(ABabelCharacter* Self, float Dist)
+{
+	if (!Self->IsWeaponArtReady() || Dist > ArtReach(Self->GetWeaponArt()) * 0.9f)
+	{
+		return false;
+	}
+	Self->StopBlocking();
+	return Self->TryWeaponArt();
+}
+
 bool ABabelAIController::TrySwing(ABabelCharacter* Self)
 {
 	return bPendingHeavy ? Self->TryHeavyAttack() : Self->TryLightAttack();
@@ -197,7 +225,11 @@ void ABabelAIController::Tick(float DeltaSeconds)
 		if ((bStaggered || (bRecovering && FMath::FRand() < PunishChance * DeltaSeconds * 8.f))
 			&& Dist < Self->GetAttack(bStaggered).Range + 150.f && Self->GetStamina() > 10.f)
 		{
-			StartAttack(/*bHeavy*/ bStaggered, Now, bStaggered ? 1 : 2);
+			// A staggered foe is the best moment for the weapon art.
+			if (!(bStaggered && TryArt(Self, Dist)))
+			{
+				StartAttack(/*bHeavy*/ bStaggered, Now, bStaggered ? 1 : 2);
+			}
 		}
 	}
 
@@ -230,6 +262,10 @@ void ABabelAIController::Tick(float DeltaSeconds)
 		if (Dist > CircleDistance * 1.8f)
 		{
 			State = EBabelAIState::Approach;
+		}
+		else if (Now >= NextThinkTime && FMath::FRand() < WeaponArtChance && TryArt(Self, Dist))
+		{
+			ScheduleNextThink(1.2f);
 		}
 		else if (Now >= NextThinkTime)
 		{

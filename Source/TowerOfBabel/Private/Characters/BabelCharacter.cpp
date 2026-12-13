@@ -7,7 +7,10 @@
 #include "Animation/AnimMontage.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Animation/BabelAnimSet.h"
 #include "Animation/BabelProceduralAnimComponent.h"
+#include "Combat/BabelProjectile.h"
+#include "GAS/BabelGA_WeaponArt.h"
 #include "Combat/BabelTelegraphActor.h"
 #include "Core/BabelTags.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -59,6 +62,7 @@ ABabelCharacter::ABabelCharacter()
 	HeavyAttackAbility = UBabelGA_HeavyAttack::StaticClass();
 	DodgeAbility = UBabelGA_Dodge::StaticClass();
 	BlockAbility = UBabelGA_Block::StaticClass();
+	WeaponArtAbility = UBabelGA_WeaponArt::StaticClass();
 
 	DamageRng.GenerateNewSeed();
 }
@@ -109,7 +113,7 @@ void ABabelCharacter::BeginPlay()
 
 	if (HasAuthority())
 	{
-		for (const TSubclassOf<UGameplayAbility>& AbilityClass : { LightAttackAbility, HeavyAttackAbility, DodgeAbility })
+		for (const TSubclassOf<UGameplayAbility>& AbilityClass : { LightAttackAbility, HeavyAttackAbility, DodgeAbility, WeaponArtAbility })
 		{
 			if (AbilityClass)
 			{
@@ -204,13 +208,68 @@ void ABabelCharacter::ApplyBuild()
 	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetPoiseDefenseAttribute(), Build->GetDefenseRating(EBabelDamageType::Crushing));
 	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetWardAttribute(), Build->GetDefenseRating(EBabelDamageType::Mystical));
 
+	// The weapon's special move; keep a Blueprint-assigned montage.
+	{
+		UAnimMontage* ArtMontage = WeaponArt.Montage;
+		Build->BuildWeaponArt(WeaponArt);
+		if (!WeaponArt.Montage)
+		{
+			WeaponArt.Montage = ArtMontage;
+		}
+	}
+	ApplyAnimSet();
+
 	BuildStaminaRegenScale = Build->GetStaminaRegenScale();
 	BuildRiposteMultiplier = Build->GetRiposteMultiplier();
 	bBuildApplied = true;
 }
 
+void ABabelCharacter::ApplyAnimSet()
+{
+	const EBabelWeaponFamily Family = GetWeaponFamily();
+	const TObjectPtr<UBabelAnimSet>* Found = AnimSets.Find(Family);
+	ActiveAnimSet = Found && *Found ? Found->Get() : DefaultAnimSet.Get();
+	const UBabelAnimSet* Set = ActiveAnimSet;
+	if (!Set)
+	{
+		return;
+	}
+
+	// Only fill what the set provides; anything else keeps its current montage (or the timer-driven swing).
+	for (int32 i = 0; i < LightCombo.Num(); ++i)
+	{
+		if (Set->LightCombo.IsValidIndex(i) && Set->LightCombo[i])
+		{
+			LightCombo[i].Montage = Set->LightCombo[i];
+			LightCombo[i].bMontageDrivesTiming = Set->bMontagesDriveTiming;
+		}
+	}
+	if (Set->HeavyAttack)
+	{
+		HeavyAttack.Montage = Set->HeavyAttack;
+		HeavyAttack.bMontageDrivesTiming = Set->bMontagesDriveTiming;
+	}
+	if (Set->WeaponArt)
+	{
+		WeaponArt.Montage = Set->WeaponArt;
+	}
+	if (Set->Dodge) { DodgeMontage = Set->Dodge; }
+	if (Set->Block) { BlockMontage = Set->Block; }
+	if (Set->BlockImpact) { BlockImpactMontage = Set->BlockImpact; }
+	if (Set->Stagger) { StaggerMontage = Set->Stagger; }
+	if (Set->HitReactFront) { HitReactMontage = Set->HitReactFront; }
+}
+
+EBabelWeaponFamily ABabelCharacter::GetWeaponFamily() const
+{
+	const FBabelWeaponProfile* W = Build && UsesChampionBuild() ? Build->GetWeapon() : nullptr;
+	return W ? W->Family : EBabelWeaponFamily::None;
+}
+
 void ABabelCharacter::ResetForDuel(bool bRestoreHealth)
 {
+	StatusEffects.ClearAll();
+	WeaponArtReadyTime = 0.f;
 	bTowersFavorUsed = false;
 	bDeathSaveUsed = false;
 	bPerfectReadReady = false;
@@ -323,6 +382,17 @@ void ABabelCharacter::Tick(float DeltaSeconds)
 
 	UpdateFacing(DeltaSeconds);
 	RegenerateVitals(DeltaSeconds);
+	TickStatusEffects(DeltaSeconds);
+	if (bIsDead)
+	{
+		return; // a burn tick can kill
+	}
+
+	// Champions coil into their wind-ups a little; enemies drive their own anticipation.
+	if (UsesChampionBuild())
+	{
+		ProceduralAnim->SetAnticipation(GetWindupAlpha() * 0.6f);
+	}
 
 #if ENABLE_DRAW_DEBUG
 	if (bDrawCombatDebug)
@@ -409,6 +479,7 @@ bool ABabelCharacter::TryDodge(FVector WorldDirection)
 		LastDodgeStartTime = GetWorld()->GetTimeSeconds();
 		DodgeStartLocation = GetActorLocation();
 		bPerfectDodgeSpent = false;
+		ProceduralAnim->Strike(PendingDodgeDirection.IsNearlyZero() ? GetActorForwardVector() : PendingDodgeDirection, 0.35f);
 	}
 	return bDodged;
 }
@@ -436,6 +507,262 @@ void ABabelCharacter::StopBlocking()
 void ABabelCharacter::SetLockTarget(ABabelCharacter* NewTarget)
 {
 	LockTarget = (NewTarget && NewTarget != this && !NewTarget->IsDead()) ? NewTarget : nullptr;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Weapon art
+
+bool ABabelCharacter::TryWeaponArt()
+{
+	return !bIsDead && WeaponArt.IsValid() && WeaponArtAbility && AbilitySystem->TryActivateAbilityByClass(WeaponArtAbility);
+}
+
+bool ABabelCharacter::IsWeaponArtReady() const
+{
+	return WeaponArt.IsValid() && GetWorld()->GetTimeSeconds() >= WeaponArtReadyTime;
+}
+
+float ABabelCharacter::GetWeaponArtCooldownRemaining() const
+{
+	return FMath::Max(0.f, WeaponArtReadyTime - GetWorld()->GetTimeSeconds());
+}
+
+FBabelWeaponArt ABabelCharacter::BeginWeaponArt()
+{
+	StopBlocking();
+	SpendStamina(WeaponArt.StaminaCost);
+	WeaponArtReadyTime = GetWorld()->GetTimeSeconds() + WeaponArt.Cooldown;
+	FaceBestTarget();
+	GetCharacterMovement()->StopMovementImmediately();
+	bAttackInProgress = true;
+	if (WeaponArt.Montage)
+	{
+		PlayAnimMontage(WeaponArt.Montage, 1.f / FMath::Max(0.1f, GetWindupMultiplier()));
+	}
+	return WeaponArt;
+}
+
+void ABabelCharacter::ReleaseWeaponArt(const FBabelWeaponArt& Art)
+{
+	const FVector Forward = GetActorForwardVector();
+	const FVector Feet = GetActorLocation() - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - 2.f);
+
+	auto SpawnArea = [this, &Art, &Feet](float Duration)
+	{
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Params.Owner = this;
+		if (ABabelTelegraphActor* T = GetWorld()->SpawnActor<ABabelTelegraphActor>(ABabelTelegraphActor::StaticClass(), Feet, FRotator(0.f, GetActorRotation().Yaw, 0.f), Params))
+		{
+			T->Setup(Art.Shape, Duration, Art.Hit, this, Team, EBabelTelegraphStyle::Ally);
+			// Landing a big art freezes the frame like a heavy hit.
+			TWeakObjectPtr<ABabelCharacter> WeakThis(this);
+			T->OnLanded.AddLambda([WeakThis](int32 NumHit)
+			{
+				if (WeakThis.IsValid() && NumHit > 0)
+				{
+					WeakThis->StartHitStop(WeakThis->HitStopDuration * 1.8f);
+				}
+			});
+		}
+	};
+
+	switch (Art.Kind)
+	{
+	case EBabelArtKind::Burst:
+	case EBabelArtKind::Nova:
+		SpawnArea(0.06f);
+		ProceduralAnim->Strike(Forward, 1.2f);
+		ProceduralAnim->Land(1.f);
+		break;
+
+	case EBabelArtKind::Wave:
+		// The fill racing down the lane is the shockwave.
+		SpawnArea(0.15f);
+		ProceduralAnim->Strike(Forward, 1.4f);
+		ProceduralAnim->Land(1.4f);
+		break;
+
+	case EBabelArtKind::Thrust:
+		LaunchCharacter(Forward * Art.TravelDistance * 6.f, true, false);
+		SpawnArea(0.1f);
+		ProceduralAnim->Strike(Forward, 1.5f);
+		break;
+
+	case EBabelArtKind::Dash:
+		// Lands as the dash ends, along the whole path.
+		SpawnArea(0.22f);
+		ProceduralAnim->Strike(Forward, 1.f);
+		break;
+
+	case EBabelArtKind::Volley:
+	{
+		ABabelCharacter* Target = GetLockTarget() ? GetLockTarget() : FindNearestEnemy(1500.f);
+		const FVector Muzzle = GetActorLocation() + Forward * 60.f + FVector(0.f, 0.f, 30.f);
+		const int32 N = FMath::Max(1, Art.Count);
+		for (int32 i = 0; i < N; ++i)
+		{
+			const float Offset = N == 1 ? 0.f : FMath::Lerp(-Art.Spread * 0.5f, Art.Spread * 0.5f, float(i) / (N - 1));
+			const FVector Dir = (GetActorRotation() + FRotator(0.f, Offset, 0.f)).Vector();
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			Params.Owner = this;
+			if (ABabelProjectile* P = GetWorld()->SpawnActor<ABabelProjectile>(ABabelProjectile::StaticClass(), Muzzle, Dir.Rotation(), Params))
+			{
+				P->Launch(Art.Hit, this, Team, Dir, Art.ProjectileSpeed, Art.HomingRate, Target, 18.f);
+			}
+		}
+		ProceduralAnim->Strike(-Forward, 0.5f);
+		break;
+	}
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Status effects
+
+void ABabelCharacter::AddMovementInput(FVector WorldDirection, float ScaleValue, bool bForce)
+{
+	Super::AddMovementInput(WorldDirection, ScaleValue * StatusEffects.MoveSpeedScale(), bForce);
+}
+
+void ABabelCharacter::ApplyStatus(EBabelStatus Status, int32 Stacks, ABabelCharacter* Source)
+{
+	if (bIsDead || Status == EBabelStatus::None)
+	{
+		return;
+	}
+	const bool bWasActive = StatusEffects.Has(Status);
+	LastStatusSource = Source;
+	const bool bBurst = StatusEffects.Apply(Status, Stacks);
+
+	if (bBurst)
+	{
+		// Bleed's payoff: a burst that ignores defense.
+		int32 Damage = BleedBurstBase;
+		for (int32 i = 0; i < BleedBurstDice; ++i)
+		{
+			Damage += DamageRng.RandRange(1, 6);
+		}
+		ApplyDirectDamage(Damage, Source, FString::Printf(TEXT("BLEED BURST %d"), Damage), FLinearColor(0.85f, 0.05f, 0.08f));
+		ProceduralAnim->Flinch(-GetActorForwardVector(), 1.5f);
+		return;
+	}
+	if (!bWasActive)
+	{
+		static const FLinearColor Colors[] = {
+			FLinearColor::White, FLinearColor(1.f, 0.45f, 0.1f), FLinearColor(0.55f, 0.85f, 1.f), FLinearColor(0.75f, 0.7f, 0.6f), FLinearColor(0.85f, 0.1f, 0.12f)
+		};
+		const int32 Index = FMath::Clamp(static_cast<int32>(Status), 0, int32(UE_ARRAY_COUNT(Colors)) - 1);
+		Popup(FBabelStatusSet::Name(Status), FString(), Colors[Index]);
+	}
+}
+
+void ABabelCharacter::TickStatusEffects(float DeltaSeconds)
+{
+	if (StatusEffects.NumActive() == 0)
+	{
+		return;
+	}
+	const FBabelStatusTickResult Tick = StatusEffects.Tick(DeltaSeconds);
+	if (Tick.BurnDamage > 0)
+	{
+		ApplyDirectDamage(Tick.BurnDamage, LastStatusSource.Get(), FString::Printf(TEXT("%d BURN"), Tick.BurnDamage), FLinearColor(1.f, 0.5f, 0.15f));
+	}
+}
+
+void ABabelCharacter::ApplyDirectDamage(int32 Amount, ABabelCharacter* Source, const FString& Label, const FLinearColor& Color)
+{
+	if (bIsDead || Amount <= 0)
+	{
+		return;
+	}
+	float NewHealth = FMath::Max(0.f, GetHealth() - Amount);
+	if (NewHealth <= 0.f)
+	{
+		TryDeathSave(NewHealth);
+	}
+	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetHealthAttribute(), NewHealth);
+	if (ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>())
+	{
+		GM->ReportHit(GetActorLocation() + FVector(0.f, 0.f, 90.f), Label, FString(), Color);
+	}
+	if (NewHealth <= 0.f)
+	{
+		Die(Source);
+	}
+}
+
+void ABabelCharacter::AddVictimDice(ABabelCharacter* Attacker, const FBabelAttack& Attack, FBabelRollContext& Ctx, bool& bOutShatter) const
+{
+	bOutShatter = false;
+	const UBabelBuildComponent* AB = Attacker ? Attacker->Build.Get() : nullptr;
+	if (!AB)
+	{
+		return;
+	}
+	// Punisher: hitting someone stuck in their recovery.
+	if (AB->HasAugment(EBabelAugmentEffect::Punisher) && IsPunishable())
+	{
+		Ctx.ExtraDiceSides.Add(6);
+		Ctx.ExtraDiceLabels.Add(TEXT("punish"));
+	}
+	// Shatter: heavy on a chilled target.
+	if (Attack.bIsHeavy && AB->HasAugment(EBabelAugmentEffect::Shatter) && StatusEffects.Has(EBabelStatus::Chill))
+	{
+		Ctx.ExtraDiceSides.Add(8);
+		Ctx.ExtraDiceLabels.Add(TEXT("shatter"));
+		bOutShatter = true;
+	}
+	// Executioner: finishing blows come easier.
+	if (AB->HasAugment(EBabelAugmentEffect::Executioner) && GetHealth() < GetMaxHealth() * 0.25f)
+	{
+		Ctx.ExtraDiceSides.Add(8);
+		Ctx.ExtraDiceLabels.Add(TEXT("execute"));
+	}
+	// Opportunist: a die per different affliction.
+	if (AB->HasAugment(EBabelAugmentEffect::Opportunist))
+	{
+		for (int32 i = 0; i < StatusEffects.NumActive(); ++i)
+		{
+			Ctx.ExtraDiceSides.Add(4);
+			Ctx.ExtraDiceLabels.Add(TEXT("opportunist"));
+		}
+	}
+}
+
+void ABabelCharacter::ApplyOnHitStatuses(ABabelCharacter* Attacker, const FBabelAttack& Attack)
+{
+	if (bIsDead)
+	{
+		return;
+	}
+	TArray<FBabelStatusApplication, TInlineAllocator<4>> Rolls;
+	if (Attack.OnHitStatus.IsSet())
+	{
+		Rolls.Add(Attack.OnHitStatus);
+	}
+	if (const UBabelBuildComponent* AB = Attacker ? Attacker->Build.Get() : nullptr)
+	{
+		const auto AddAug = [&Rolls, AB](EBabelAugmentEffect Effect, EBabelStatus Status)
+		{
+			const float Chance = AB->SumAugment(Effect) / 100.f;
+			if (Chance > 0.f)
+			{
+				Rolls.Add(FBabelStatusApplication::Make(Status, Chance));
+			}
+		};
+		AddAug(EBabelAugmentEffect::Kindling, EBabelStatus::Burn);
+		AddAug(EBabelAugmentEffect::Frostbite, EBabelStatus::Chill);
+		AddAug(EBabelAugmentEffect::Hemorrhage, EBabelStatus::Bleed);
+	}
+	for (const FBabelStatusApplication& R : Rolls)
+	{
+		if (DamageRng.FRand() < R.Chance)
+		{
+			ApplyStatus(R.Status, R.Stacks, Attacker);
+		}
+	}
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -477,13 +804,15 @@ float ABabelCharacter::GetDefenseRating(EBabelDamageType Type) const
 	{
 		return 0.f;
 	}
+	float Rating = 0.f;
 	switch (Type)
 	{
-	case EBabelDamageType::Physical: return Attributes->GetArmor();
-	case EBabelDamageType::Crushing: return Attributes->GetPoiseDefense();
-	case EBabelDamageType::Mystical: return Attributes->GetWard();
+	case EBabelDamageType::Physical: Rating = Attributes->GetArmor(); break;
+	case EBabelDamageType::Crushing: Rating = Attributes->GetPoiseDefense(); break;
+	case EBabelDamageType::Mystical: Rating = Attributes->GetWard(); break;
 	}
-	return 0.f;
+	// Sunder strips every defense.
+	return FMath::Max(0.f, Rating - StatusEffects.DefensePenalty());
 }
 
 const FBabelAttack& ABabelCharacter::GetAttack(bool bHeavy) const
@@ -659,6 +988,13 @@ FBabelRollContext ABabelCharacter::MakeAttackRollContext(const FBabelAttack& Att
 			bTowersFavorUsed = true;
 		}
 	}
+	// Momentum: the light chain builds, +1 per step up to +3.
+	if (Build && !Attack.bIsHeavy && Build->HasAugment(EBabelAugmentEffect::Momentum) && LightCombo.Num() > 1)
+	{
+		const int32 Step = (ComboIndex + LightCombo.Num() - 1) % LightCombo.Num();
+		Ctx.FlatBonus += FMath::Min(3, Step);
+	}
+
 	// Perfect Read: primed by dodging through a hit.
 	if (bPerfectReadReady)
 	{
@@ -805,12 +1141,8 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 	const bool bRiposte = HasStateTag(BabelTags::State_Staggered);
 	FBabelRollContext Ctx = Attacker->MakeAttackRollContext(Attack);
 	Ctx.Multiplier = bRiposte ? Attacker->BuildRiposteMultiplier : 1.f;
-	// Punisher: hitting someone stuck in their recovery adds 1d6.
-	if (Attacker->Build && Attacker->Build->HasAugment(EBabelAugmentEffect::Punisher) && IsPunishable())
-	{
-		Ctx.ExtraDiceSides.Add(6);
-		Ctx.ExtraDiceLabels.Add(TEXT("punish"));
-	}
+	bool bShatter = false;
+	AddVictimDice(Attacker, Attack, Ctx, bShatter);
 	Ctx.DefenseRating = GetDefenseRating(Attack.DamageType);
 	FBabelRollResult Roll = BabelDice::RollAttack(Attack, Attacker->GetStats(), Ctx, DamageRng);
 	FBabelDamageResult& Result = Roll.Damage;
@@ -883,10 +1215,23 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 				Outcome = EBabelHitOutcome::Staggered;
 			}
 		}
-		else if (HitReactMontage && !HasStateTag(BabelTags::State_Attacking) && !bArmored && !Attack.bNoHitStop)
+		else if (!HasStateTag(BabelTags::State_Attacking) && !bArmored && !Attack.bNoHitStop)
 		{
 			// Light hits flinch but never cancel a committed swing: trading blows is allowed.
-			PlayAnimMontage(HitReactMontage);
+			// With an anim set, the react matches the side the hit came from.
+			UAnimMontage* React = HitReactMontage;
+			if (ActiveAnimSet)
+			{
+				const FVector Local = GetActorRotation().UnrotateVector(ToSource);
+				if (UAnimMontage* Directional = ActiveAnimSet->PickHitReact(FMath::RadiansToDegrees(FMath::Atan2(Local.Y, Local.X))))
+				{
+					React = Directional;
+				}
+			}
+			if (React)
+			{
+				PlayAnimMontage(React);
+			}
 		}
 	}
 
@@ -909,6 +1254,15 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 	if (NewHealth <= 0.f)
 	{
 		Outcome = EBabelHitOutcome::Killed;
+	}
+	else if (Outcome != EBabelHitOutcome::Blocked && Outcome != EBabelHitOutcome::GuardBroken)
+	{
+		if (bShatter)
+		{
+			StatusEffects.Clear(EBabelStatus::Chill);
+			Roll.Notes.Add(TEXT("shattered"));
+		}
+		ApplyOnHitStatuses(Attacker, Attack);
 	}
 
 	if (!Attack.bNoHitStop)
@@ -1025,6 +1379,13 @@ void ABabelCharacter::BeginStagger(float Duration)
 	}), Duration, false);
 }
 
+void ABabelCharacter::Landed(const FHitResult& Hit)
+{
+	Super::Landed(Hit);
+	// Heavier landings squash more.
+	ProceduralAnim->Land(FMath::Clamp(-GetVelocity().Z / 900.f, 0.2f, 1.5f));
+}
+
 void ABabelCharacter::Die(ABabelCharacter* Killer)
 {
 	bIsDead = true;
@@ -1037,6 +1398,7 @@ void ABabelCharacter::Die(ABabelCharacter* Killer)
 	GetCharacterMovement()->DisableMovement();
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	ProceduralAnim->SetStaggered(false);
+	StatusEffects.ClearAll();
 	OnDeathBegin(Killer);
 
 	USkeletalMeshComponent* MeshComp = GetMesh();

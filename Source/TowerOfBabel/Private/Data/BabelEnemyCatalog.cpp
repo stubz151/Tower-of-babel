@@ -146,6 +146,7 @@ namespace BabelEnemyCatalog
 					FBabelEnemyAttackDef A = Atk(LOCTEXT("KilnLeap", "Kiln Leap"), M::Leap, Circle(270.f), 1.0f, 10, 2, 6, D::Crushing, 400.f, 1100.f, 6.f, 1.4f, 60.f, 600.f);
 					A.bHyperArmor = true;
 					A.Speed = 1.f; // leap time scale
+					A.Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Sunder, 1.f, 2);
 					E.Attacks.Add(A);
 				}
 				{
@@ -174,6 +175,7 @@ namespace BabelEnemyCatalog
 					A.Speed = 2300.f;
 					A.TrackFraction = 0.7f;
 					A.Hit.bUnblockable = true;
+					A.Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Sunder, 1.f);
 					E.Attacks.Add(A);
 				}
 				E.Attacks.Add(Atk(LOCTEXT("SpearThrust", "Spear Thrust"), M::Strike, Lane(340.f, 90.f), 0.6f, 6, 1, 4, D::Physical, 0.f, 330.f, 2.f, 0.7f));
@@ -219,6 +221,7 @@ namespace BabelEnemyCatalog
 					FBabelEnemyAttackDef A = Atk(LOCTEXT("SpitCinder", "Spit Cinder"), M::Projectile, Lane(500.f, 30.f), 0.55f, 3, 1, 4, D::Mystical, 200.f, 1000.f, 2.2f, 0.5f, 8.f, 120.f);
 					A.Speed = 850.f;
 					A.HomingRate = 90.f;
+					A.Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Burn, 0.6f);
 					E.Attacks.Add(A);
 				}
 				{
@@ -244,6 +247,7 @@ namespace BabelEnemyCatalog
 					A.Spread = 320.f;
 					A.Stagger = 0.16f;
 					A.LingerSeconds = 2.f;
+					A.Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Burn, 1.f);
 					A.bHyperArmor = true;
 					E.Attacks.Add(A);
 				}
@@ -265,7 +269,11 @@ namespace BabelEnemyCatalog
 				FBabelEnemyDef E = Enemy("ChainFiend", LOCTEXT("ChainFiend", "Chain Fiend"),
 					LOCTEXT("ChainFiendL", "Whips a burning chain across the room, then spins it when you close in."),
 					EBabelForce::Demonic, EBabelEnemyBody::Beast, Ember * 0.6f, 48.f, 35.f, 360.f, 420.f, 2);
-				E.Attacks.Add(Atk(LOCTEXT("ChainLash", "Chain Lash"), M::Strike, Lane(620.f, 85.f), 0.75f, 7, 1, 6, D::Physical, 200.f, 620.f, 2.6f, 0.9f, 25.f, 300.f));
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("ChainLash", "Chain Lash"), M::Strike, Lane(620.f, 85.f), 0.75f, 7, 1, 6, D::Physical, 200.f, 620.f, 2.6f, 0.9f, 25.f, 300.f);
+					A.Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Bleed, 1.f, 2);
+					E.Attacks.Add(A);
+				}
 				{
 					FBabelEnemyAttackDef A = Atk(LOCTEXT("ChainWhirl", "Chain Whirl"), M::Nova, Circle(290.f), 0.85f, 6, 1, 4, D::Physical, 0.f, 280.f, 4.f, 1.1f, 30.f, 500.f);
 					A.Hit.bUnblockable = true;
@@ -285,7 +293,11 @@ namespace BabelEnemyCatalog
 					A.TrackFraction = 0.35f;
 					E.Attacks.Add(A);
 				}
-				E.Attacks.Add(Atk(LOCTEXT("Wail", "Wail"), M::Nova, Ring(130.f, 420.f), 0.9f, 5, 1, 6, D::Mystical, 0.f, 420.f, 5.f, 1.0f, 30.f, 300.f));
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("Wail", "Wail"), M::Nova, Ring(130.f, 420.f), 0.9f, 5, 1, 6, D::Mystical, 0.f, 420.f, 5.f, 1.0f, 30.f, 300.f);
+					A.Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Chill, 1.f);
+					E.Attacks.Add(A);
+				}
 				L.Add(E);
 			}
 			{
@@ -298,6 +310,7 @@ namespace BabelEnemyCatalog
 					A.Spread = 80.f;
 					A.Speed = 620.f;
 					A.HomingRate = 75.f;
+					A.Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Chill, 0.5f);
 					E.Attacks.Add(A);
 				}
 				{

@@ -68,6 +68,12 @@ void UBabelAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	Fatigue = FMath::FInterpTo(Fatigue, 1.f - FMath::Clamp(StaminaFrac * 2.f, 0.f, 1.f), DeltaSeconds, 3.f);
 
 	WindupAlpha = Champion->GetWindupAlpha();
+
+	WeaponFamily = Champion->GetWeaponFamily();
+	bTwoHanded = WeaponFamily == EBabelWeaponFamily::Blunt || WeaponFamily == EBabelWeaponFamily::Polearms
+		|| (WeaponFamily == EBabelWeaponFamily::Blades && Champion->GetLightCombo().Num() <= 3 && Champion->GetAttack(false).HitsPerSwing == 1);
+	bIsChilled = Champion->GetStatusEffects().Has(EBabelStatus::Chill);
+	bIsBurning = Champion->GetStatusEffects().Has(EBabelStatus::Burn);
 	bIsInRecovery = Champion->IsInRecovery();
 
 	// Hit reacts: direction relative to facing, and a weight that decays with an ease-out.

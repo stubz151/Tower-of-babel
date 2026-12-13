@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Animation/AnimInstance.h"
+#include "Data/BabelItemTypes.h"
 #include "BabelAnimInstance.generated.h"
 
 class ABabelCharacter;
@@ -93,6 +94,21 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Babel|Hit React")
 	float HitReactBlendOut = 0.4f;
+
+	/** Equipped weapon family: pick the idle stance and locomotion set (two-handed greatsword vs daggers vs staff). */
+	UPROPERTY(BlueprintReadOnly, Category = "Babel|Weapon")
+	EBabelWeaponFamily WeaponFamily = EBabelWeaponFamily::None;
+
+	/** Greatswords, mauls and polearms: heavier, two-handed stance. */
+	UPROPERTY(BlueprintReadOnly, Category = "Babel|Weapon")
+	bool bTwoHanded = false;
+
+	/** Chilled: blend a stiff, hunched additive. Burning: flicker a pained additive. */
+	UPROPERTY(BlueprintReadOnly, Category = "Babel|Status")
+	bool bIsChilled = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Babel|Status")
+	bool bIsBurning = false;
 
 	/** True for a moment after a perfect dodge: a stylish recovery pose. */
 	UPROPERTY(BlueprintReadOnly, Category = "Babel|Combat")

@@ -37,6 +37,7 @@ Run the tests (damage, dice augments, defense curve, catalog integrity, builds a
 | Dodge (i-frames) | Space | B |
 | Block, tap to parry | Hold Left Shift | Hold LB |
 | Lock on / off | Tab or middle mouse | Right stick click |
+| Weapon art (special) | Q | Y / Triangle |
 | Character sheet | C | View / Select |
 | Pick a reward | 1, 2, 3, 4 | D-pad |
 
@@ -108,6 +109,34 @@ Enemies fight like Hades: every attack shows its shape on the ground first, fill
 
 Only 2 enemies may wind up at once (3 from floor 5); elites always may. This keeps crowds readable. Every attack has at least a 0.5 s telegraph and a 0.5 s recovery, and a test enforces it.
 
+## Weapon arts
+
+Every weapon family has a special move on **Q** (gamepad **Y**). It's big, committed and on a cooldown, and it answers a situation: a crowd, a charger, an enemy that turtles. You need at least Trained in the weapon to use it. Expert training cuts the cooldown by 15% and Master by 25%, and Art Mastery stacks on top. The rival uses its art too, especially on a staggered target.
+
+| Weapon | Art | What it does |
+| --- | --- | --- |
+| Greatsword, khopesh (steady blades) | Kiln Cleave | Wind up with hyper armor, then a full spin |
+| Daggers, sickle (quick blades) | Shadow Step | Dash with i-frames, cutting everything you pass |
+| Maul, flail (blunt) | Earthsplitter | A crushing shockwave races down a lane |
+| Spear, glaive (polearms) | Skewer | A lunging thrust that applies 2 sunder |
+| Staves, wands, tome (focus) | Arcane Volley | Three seeking bolts |
+| Card decks | Fifty-Two Pickup | A fan of five cards, each rolling its own dice |
+| Bows, thrown | Barrage | Four quick shots |
+| Lyre (instruments) | Discord | A chilling ring around you, with a safe hole |
+| Claws (natural) | Tail Sweep | A heavy sweep that throws everything back |
+| Unarmed | Shoulder Charge | Barrel forward |
+
+## Status effects
+
+| Status | Effect | Sources |
+| --- | --- | --- |
+| **Burn** | 1 damage per stack every 0.5 s for 3 s, up to 3 stacks | Ember Flail, Kindling, Ember Imp, Brimstone Rain |
+| **Chill** | 35% slower, wind-ups 25% longer (easier to read and interrupt) | Frost Sickle, Lyre, Frostbite, Discord, Wisps, Wail |
+| **Sunder** | -15 to every defense per stack, up to 3 | Obsidian Glaive, Scribe's Tome, Skewer, Choir Lancer, Kiln Leap |
+| **Bleed** | Stacks; the 5th stack bursts for 4 + 2d6, ignoring defense | Hooked Khopesh, Sling of Ur, Hemorrhage, Chain Lash |
+
+Statuses land on clean hits only (not blocks or parries). Burn and bleed kills are credited to whoever applied them.
+
 ## Stats, gear and augments
 
 - **Champions** (`Data/BabelCatalog.cpp`): all seven base champions from the design doc, with their stat spreads, starting kits and weapon training. Brawn is STR 17 / DEX 14 / INT 10 / LUCK 12 with a greatsword (9 + 1d6) at Blades: Expert.
@@ -118,6 +147,8 @@ Only 2 enemies may wind up at once (3 from floor 5); elites always may. This kee
 - **Crits:** a hidden d20 per hit crits on 20 for 1.5x. LUCK 16+ and Keen Edge widen it.
 - **Gear:** 9 slots (main hand, off hand, head, chest, hands, feet, relic, 2 trinkets), every piece with stat requirements. Armor heavier than you're trained for costs 25% stamina regen.
 - **Sets:** Seraph's Vigil, Infernal Contract, Ancestor's Breath and Ziggurat Bronze, each with 2-piece and 4-piece bonuses.
+- **Status weapons:** Frost Sickle, Ember Flail, Obsidian Glaive, Hooked Khopesh, Scribe's Tome, Bone Dice, Lyre of Babel, Sling of Ur.
+- **Combo and status augments:** Kindling, Frostbite, Hemorrhage, Shatter (heavies on chilled targets add 1d8 and break the chill), Executioner (+1d8 under 25% HP), Momentum (+1/+2/+3 through a light chain), Art Mastery, Opportunist (+1d4 per status on the target).
 - **Augments:** every dice augment from the design doc (Loaded Die, Second Chance, Weighted Dice, Sixes Explode, Snake Eyes, Heavy Hand, Brutal Rolls, Quick Hands, Perfect Read, Spellblade, Gambler's Edge, Juggernaut's Fortune, Tower's Favor), plus combat and stat augments. The spell-only ones (Arcane Dice, Echo Cast, Trickshot Scholar) are listed but not offered until spells exist.
 - **Readable power:** the character sheet (C) shows hit range, average and DPS per attack, crit chance, each defense with its % and effective HP, all gear and set progress, augments, and the modifier stack that explains every number. Every hit's popup shows its dice, e.g. `CRIT 24 PHYSICAL (9 + [6] + 4) x1.5  6! +1`.
 
@@ -138,6 +169,9 @@ Only 2 enemies may wind up at once (3 from floor 5); elites always may. This kee
 | `Characters/BabelRivalCharacter` | The AI rival's stats and attacks |
 | `AI/BabelAIController` | Duelist AI, no Behavior Tree or NavMesh needed |
 | `Game/BabelGameMode` | The run: floors, enemy waves, attack tokens, slow-mo, scaled rivals, level-ups, rewards, run end |
+| `Combat/BabelStatusEffects` | Burn, chill, sunder, bleed rules (pure, unit tested) |
+| `Combat/BabelWeaponArt`, `GAS/BabelGA_WeaponArt` | Weapon arts: data, and the ability that winds up, releases and dashes |
+| `Animation/BabelAnimSet` | One data asset per weapon family holding its whole moveset and directional hit reacts |
 | `Combat/BabelTelegraphShapes` | Circle, cone, lane and ring hit tests and indicator meshes (pure, unit tested) |
 | `Combat/BabelTelegraphActor` | Ground telegraph: fill, flash, land, linger as burning ground |
 | `Combat/BabelProjectile` | Readable projectiles: homing, dodge-through, block, parry, Mirror Ward reflect |
@@ -160,6 +194,7 @@ Everything runs on timers now, so it plays with no animations at all. To make it
    - `HitReactDirection`, `HitReactAlpha` and `bHitReactHeavy` to pick a directional additive flinch (front, back, left, right).
    - `LocomotionPlayRate`, `StrideScale`, `OrientationWarpAngle` and `bBackpedal` for the **Stride Warping** and **Orientation Warping** nodes (the Animation Warping plugin is enabled). Play rate covers 0.8-1.25x and stride warping covers the rest, so feet stay planted at any speed. Set `AuthoredRunSpeed` to your run cycle's speed.
    - `bPerfectDodge` for a stylish recovery after a perfect dodge.
-5. **Combat windows on frames.** Add the **Babel: Grant Tag Window** notify state to montages: `State.HyperArmor` over a heavy swing's armoured frames, `State.Invulnerable` over a roll's i-frames, `State.Parrying` over a parry's active frames.
-6. **Secondary motion is already on.** `BabelProceduralAnimComponent` adds lean, a spring flinch away from hits, a white hit flash (overlay material) and a stagger wobble to any mesh. Enemies use it at full strength on their greybox bodies (walk bob, crouch, stretch, landing squash, death topple). On skinned champions it's toned down to sit on top of real animation.
-7. **Locomotion.** Bring in Epic's **Game Animation Sample** (Motion Matching) for the base locomotion. This is the step that removes foot sliding. Keep its anim blueprint and feed the Babel variables into it for lock-on strafing and the block layer.
+5. **Movesets per weapon.** Create a **BabelAnimSet** data asset per weapon family (light combo, heavy, weapon art, dodge, block, front/back/left/right hit reacts, stagger), and fill the character's **Anim Sets** map. Equipping a weapon swaps the whole moveset. Hit reacts play from the side the hit came from. The anim instance also exposes `WeaponFamily` and `bTwoHanded` for stance and idle selection, and `bIsChilled` and `bIsBurning` for status additives.
+6. **Combat windows on frames.** Add the **Babel: Grant Tag Window** notify state to montages: `State.HyperArmor` over a heavy swing's armoured frames, `State.Invulnerable` over a roll's i-frames, `State.Parrying` over a parry's active frames.
+7. **Secondary motion is already on.** `BabelProceduralAnimComponent` adds lean, a spring flinch away from hits, a white hit flash (overlay material) and a stagger wobble to any mesh. Enemies use it at full strength on their greybox bodies (walk bob, crouch, stretch, landing squash, death topple). On skinned champions it's toned down to sit on top of real animation.
+8. **Locomotion.** Bring in Epic's **Game Animation Sample** (Motion Matching) for the base locomotion. This is the step that removes foot sliding. Keep its anim blueprint and feed the Babel variables into it for lock-on strafing and the block layer.

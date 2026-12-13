@@ -7,6 +7,9 @@
 #include "GameplayTagContainer.h"
 #include "Combat/BabelCombatTypes.h"
 #include "Combat/BabelDice.h"
+#include "Combat/BabelStatusEffects.h"
+#include "Combat/BabelWeaponArt.h"
+#include "Data/BabelItemTypes.h"
 #include "BabelCharacter.generated.h"
 
 class UAbilitySystemComponent;
@@ -17,6 +20,7 @@ class UAnimInstance;
 class USkeletalMesh;
 class UBabelBuildComponent;
 class UBabelProceduralAnimComponent;
+class UBabelAnimSet;
 class UMaterialInstanceDynamic;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FBabelHitSignature, ABabelCharacter*, Other, const FBabelDamageResult&, Result, EBabelHitOutcome, Outcome);
@@ -54,6 +58,33 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Babel|Actions")
 	void StopBlocking();
+
+	/** The equipped weapon's special move (Q / gamepad Y). */
+	UFUNCTION(BlueprintCallable, Category = "Babel|Actions")
+	bool TryWeaponArt();
+
+	// ---- Weapon art ----
+	bool IsWeaponArtReady() const;
+	float GetWeaponArtCooldownRemaining() const;
+	const FBabelWeaponArt& GetWeaponArt() const { return WeaponArt; }
+	/** Called by the ability: spend stamina, start the cooldown, face the target, play the montage. Returns the art to perform. */
+	FBabelWeaponArt BeginWeaponArt();
+	/** Called by the ability at the end of the wind-up: the hit itself. */
+	void ReleaseWeaponArt(const FBabelWeaponArt& Art);
+
+	// ---- Status effects ----
+	/** Add stacks of a status. Source gets credit for burn and bleed kills. */
+	void ApplyStatus(EBabelStatus Status, int32 Stacks, ABabelCharacter* Source);
+	const FBabelStatusSet& GetStatusEffects() const { return StatusEffects; }
+
+	/** Damage that skips the hit pipeline (burn ticks, bleed bursts): no defense, no flinch. */
+	void ApplyDirectDamage(int32 Amount, ABabelCharacter* Source, const FString& Label, const FLinearColor& Color);
+
+	/** Chill slows movement through here. */
+	virtual void AddMovementInput(FVector WorldDirection, float ScaleValue = 1.0f, bool bForce = false) override;
+
+	/** Weapon family of the equipped main hand (None when unarmed or not a champion). */
+	EBabelWeaponFamily GetWeaponFamily() const;
 
 	// ---- Lock-on ----
 	UFUNCTION(BlueprintCallable, Category = "Babel|Lock On")
@@ -151,7 +182,8 @@ public:
 	const FBabelAttack& GetAttack(bool bHeavy) const;
 	const TArray<FBabelAttack>& GetLightCombo() const { return LightCombo; }
 	int32 GetComboIndex() const { return ComboIndex; }
-	float GetWindupMultiplier() const { return WindupMultiplier; }
+	/** Wind-ups are multiplied by this: the base multiplier, slowed further while chilled. */
+	float GetWindupMultiplier() const { return WindupMultiplier * StatusEffects.WindupScale(); }
 	void SetWindupMultiplier(float Value) { WindupMultiplier = FMath::Max(0.5f, Value); }
 	int32 GetAttackSerial() const { return AttackSerial; }
 	int32 GetTeam() const { return Team; }
@@ -217,6 +249,15 @@ protected:
 	virtual void FlashHit(const FLinearColor& Color, float Duration);
 
 	virtual FBabelRollContext MakeAttackRollContext(const FBabelAttack& Attack);
+	virtual void Landed(const FHitResult& Hit) override;
+
+	/** Victim-side dice: Punisher, Shatter, Executioner, Opportunist. Adds to the attacker's context. */
+	void AddVictimDice(ABabelCharacter* Attacker, const FBabelAttack& Attack, FBabelRollContext& Ctx, bool& bOutShatter) const;
+	/** After a clean hit: the attack's status and the attacker's status augments. */
+	void ApplyOnHitStatuses(ABabelCharacter* Attacker, const FBabelAttack& Attack);
+	void TickStatusEffects(float DeltaSeconds);
+	/** Pick montages for the equipped weapon family from AnimSets. */
+	void ApplyAnimSet();
 	bool TryDeathSave(float& InOutHealth);
 	void HandleDodgedHit(const FBabelAttack& Attack);
 	void Popup(const FString& Headline, const FString& Sub, const FLinearColor& Color);
@@ -335,6 +376,26 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Babel|Abilities")
 	TSubclassOf<UGameplayAbility> BlockAbility;
 
+	UPROPERTY(EditAnywhere, Category = "Babel|Abilities")
+	TSubclassOf<UGameplayAbility> WeaponArtAbility;
+
+	/** Movesets by weapon family. The equipped weapon picks its set; DefaultAnimSet covers the rest. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Animation")
+	TMap<EBabelWeaponFamily, TObjectPtr<UBabelAnimSet>> AnimSets;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Animation")
+	TObjectPtr<UBabelAnimSet> DefaultAnimSet;
+
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Babel|Animation")
+	TObjectPtr<UBabelAnimSet> ActiveAnimSet;
+
+	/** Bleed burst: base + dice, physical, ignores defense. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Combat")
+	int32 BleedBurstBase = 4;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Combat")
+	int32 BleedBurstDice = 2;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Animation")
 	TObjectPtr<UAnimMontage> DodgeMontage;
 
@@ -368,6 +429,10 @@ private:
 	FRandomStream DamageRng;
 	FTimerHandle HitStopTimer;
 	FTimerHandle FlashTimer;
+	FBabelStatusSet StatusEffects;
+	TWeakObjectPtr<ABabelCharacter> LastStatusSource;
+	FBabelWeaponArt WeaponArt;
+	float WeaponArtReadyTime = 0.f;
 	FVector LastHitDirection = FVector::ForwardVector;
 	FVector DodgeStartLocation = FVector::ZeroVector;
 	float LastHitStrength = 0.f;

@@ -57,7 +57,7 @@ void ABabelPlayerCharacter::BeginPlay()
 
 void ABabelPlayerCharacter::BuildDefaultInput()
 {
-	if (MappingContext && MoveAction && LightAttackAction && HeavyAttackAction && DodgeAction && BlockAction && LockOnAction && SheetAction && OptionActions.Num() == 4)
+	if (MappingContext && MoveAction && LightAttackAction && HeavyAttackAction && WeaponArtAction && DodgeAction && BlockAction && LockOnAction && SheetAction && OptionActions.Num() == 4)
 	{
 		return;
 	}
@@ -66,6 +66,7 @@ void ABabelPlayerCharacter::BuildDefaultInput()
 	MoveAction->ValueType = EInputActionValueType::Axis2D;
 	LightAttackAction = NewObject<UInputAction>(this, TEXT("IA_LightAttack"));
 	HeavyAttackAction = NewObject<UInputAction>(this, TEXT("IA_HeavyAttack"));
+	WeaponArtAction = NewObject<UInputAction>(this, TEXT("IA_WeaponArt"));
 	DodgeAction = NewObject<UInputAction>(this, TEXT("IA_Dodge"));
 	BlockAction = NewObject<UInputAction>(this, TEXT("IA_Block"));
 	LockOnAction = NewObject<UInputAction>(this, TEXT("IA_LockOn"));
@@ -110,6 +111,8 @@ void ABabelPlayerCharacter::BuildDefaultInput()
 	MappingContext->MapKey(LightAttackAction, EKeys::Gamepad_RightShoulder);
 	MappingContext->MapKey(HeavyAttackAction, EKeys::RightMouseButton);
 	MappingContext->MapKey(HeavyAttackAction, EKeys::Gamepad_RightTrigger);
+	MappingContext->MapKey(WeaponArtAction, EKeys::Q);
+	MappingContext->MapKey(WeaponArtAction, EKeys::Gamepad_FaceButton_Top);
 	MappingContext->MapKey(DodgeAction, EKeys::SpaceBar);
 	MappingContext->MapKey(DodgeAction, EKeys::Gamepad_FaceButton_Right);
 	MappingContext->MapKey(BlockAction, EKeys::LeftShift);
@@ -157,6 +160,7 @@ void ABabelPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInp
 	Input->BindAction(LightAttackAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnLight);
 	Input->BindAction(HeavyAttackAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnHeavy);
 	Input->BindAction(DodgeAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnDodge);
+	Input->BindAction(WeaponArtAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnWeaponArt);
 	Input->BindAction(BlockAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnBlockStarted);
 	Input->BindAction(BlockAction, ETriggerEvent::Completed, this, &ABabelPlayerCharacter::OnBlockReleased);
 	Input->BindAction(LockOnAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnToggleLock);
@@ -193,6 +197,15 @@ void ABabelPlayerCharacter::OnMove(const FInputActionValue& Value)
 void ABabelPlayerCharacter::OnLight(const FInputActionValue& Value) { if (!TryAction(EBabelBufferedAction::Light)) Buffer(EBabelBufferedAction::Light); }
 void ABabelPlayerCharacter::OnHeavy(const FInputActionValue& Value) { if (!TryAction(EBabelBufferedAction::Heavy)) Buffer(EBabelBufferedAction::Heavy); }
 void ABabelPlayerCharacter::OnDodge(const FInputActionValue& Value) { if (!TryAction(EBabelBufferedAction::Dodge)) Buffer(EBabelBufferedAction::Dodge); }
+
+void ABabelPlayerCharacter::OnWeaponArt(const FInputActionValue& Value)
+{
+	// Only buffer when the art is off cooldown: a press during cooldown shouldn't fire seconds later.
+	if (!TryAction(EBabelBufferedAction::WeaponArt) && IsWeaponArtReady())
+	{
+		Buffer(EBabelBufferedAction::WeaponArt);
+	}
+}
 
 void ABabelPlayerCharacter::OnBlockStarted(const FInputActionValue& Value)
 {
@@ -244,6 +257,7 @@ bool ABabelPlayerCharacter::TryAction(EBabelBufferedAction Action)
 	case EBabelBufferedAction::Light: return TryLightAttack();
 	case EBabelBufferedAction::Heavy: return TryHeavyAttack();
 	case EBabelBufferedAction::Dodge: return TryDodge(CameraRelative(LastMoveInput));
+	case EBabelBufferedAction::WeaponArt: return TryWeaponArt();
 	default: return false;
 	}
 }

@@ -4,6 +4,7 @@
 #include "Components/ActorComponent.h"
 #include "Combat/BabelDice.h"
 #include "Data/BabelAugmentTypes.h"
+#include "Combat/BabelWeaponArt.h"
 #include "Data/BabelItemTypes.h"
 #include "BabelBuildComponent.generated.h"
 
@@ -138,6 +139,9 @@ public:
 	int32 GetCritThreshold() const { return CritThreshold; }
 
 	/** Light chain and heavy attack from the equipped weapon and training. */
+	/** The equipped weapon's special move. Expert and Master training shorten its cooldown. */
+	void BuildWeaponArt(FBabelWeaponArt& OutArt) const;
+
 	void BuildAttacks(TArray<FBabelAttack>& OutLightCombo, FBabelAttack& OutHeavy) const;
 
 	/** Everything this champion brings to one roll. The target's defense is filled in by the target. */
