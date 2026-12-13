@@ -22,7 +22,7 @@ bool UBabelGA_WeaponArt::CanActivateAbility(const FGameplayAbilitySpecHandle Han
 		return false;
 	}
 	const ABabelCharacter* Character = ActorInfo ? Cast<ABabelCharacter>(ActorInfo->AvatarActor.Get()) : nullptr;
-	return Character && Character->IsWeaponArtReady();
+	return Character && Character->IsPendingMoveReady();
 }
 
 void UBabelGA_WeaponArt::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -39,8 +39,8 @@ void UBabelGA_WeaponArt::ActivateAbility(const FGameplayAbilitySpecHandle Handle
 	ASC->AddLooseGameplayTag(BabelTags::State_Attacking);
 	bHoldsAttacking = true;
 
-	// Spends stamina, starts the cooldown, faces the target, plays the montage.
-	Art = Character->BeginWeaponArt();
+	// Spends stamina, starts the cooldown (the art's or the skill slot's), faces the target, plays the montage.
+	Art = Character->BeginSpecialMove(MoveSlot);
 	if (Art.bHyperArmor)
 	{
 		ASC->AddLooseGameplayTag(BabelTags::State_HyperArmor);
@@ -62,7 +62,19 @@ void UBabelGA_WeaponArt::OnWindupDone()
 	}
 
 	ReleaseTag(BabelTags::State_HyperArmor, bHoldsHyperArmor);
-	Character->ReleaseWeaponArt(Art);
+	Character->ReleaseSpecialMove(Art, MoveSlot);
+
+	// Leaps: untouchable in the air, land, then recover.
+	const float TravelTime = ABabelCharacter::GetMoveTravelTime(Art);
+	if (TravelTime > 0.f)
+	{
+		GetAbilitySystemComponentFromActorInfo()->AddLooseGameplayTag(BabelTags::State_Invulnerable);
+		bHoldsInvulnerable = true;
+		UAbilityTask_WaitDelay* Air = UAbilityTask_WaitDelay::WaitDelay(this, TravelTime);
+		Air->OnFinish.AddDynamic(this, &UBabelGA_WeaponArt::OnTravelDone);
+		Air->ReadyForActivation();
+		return;
+	}
 
 	if (Art.Kind == EBabelArtKind::Dash && Art.TravelDistance > 0.f)
 	{
@@ -121,6 +133,7 @@ void UBabelGA_WeaponArt::EndAbility(const FGameplayAbilitySpecHandle Handle, con
 	ReleaseTag(BabelTags::State_Attacking, bHoldsAttacking);
 	if (ABabelCharacter* Character = GetBabelCharacter())
 	{
+		Character->NotifySpecialMoveEnded();
 		Character->NotifyAttackFinished(bWasCancelled);
 	}
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);

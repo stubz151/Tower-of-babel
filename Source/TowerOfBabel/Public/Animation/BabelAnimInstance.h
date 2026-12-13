@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Animation/AnimInstance.h"
 #include "Data/BabelItemTypes.h"
+#include "Combat/BabelWeaponArt.h"
 #include "BabelAnimInstance.generated.h"
 
 class ABabelCharacter;
@@ -109,6 +110,22 @@ protected:
 
 	UPROPERTY(BlueprintReadOnly, Category = "Babel|Status")
 	bool bIsBurning = false;
+
+	/** A special move (weapon art or skill) is running: blend out locomotion, drive the cast pose. */
+	UPROPERTY(BlueprintReadOnly, Category = "Babel|Skills")
+	bool bInSpecialMove = false;
+
+	/** Which kind, for picking a procedural or layered pose when there's no montage yet. */
+	UPROPERTY(BlueprintReadOnly, Category = "Babel|Skills")
+	EBabelArtKind SpecialMoveKind = EBabelArtKind::Burst;
+
+	/** In the air on a leap: tuck the legs, raise the weapon overhead. */
+	UPROPERTY(BlueprintReadOnly, Category = "Babel|Skills")
+	bool bLeaping = false;
+
+	/** A war cry, smoke or fortune buff is up: drive an aura additive or a prouder stance. */
+	UPROPERTY(BlueprintReadOnly, Category = "Babel|Skills")
+	bool bEmpowered = false;
 
 	/** True for a moment after a perfect dodge: a stylish recovery pose. */
 	UPROPERTY(BlueprintReadOnly, Category = "Babel|Combat")

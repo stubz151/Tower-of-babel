@@ -8,6 +8,7 @@
 class ABabelCharacter;
 class ABabelArena;
 class ABabelEnemyCharacter;
+class UBabelBuildComponent;
 
 USTRUCT()
 struct FBabelCombatLogLine
@@ -57,7 +58,9 @@ enum class EBabelRewardKind : uint8
 {
 	StatPoint,
 	Augment,
-	Gear
+	Gear,
+	Skill, // learn a new skill or rank one up
+	Rune   // a skill reached rank 3: pick how it changes
 };
 
 /** One choice screen after a duel: "Assign a stat point", "Choose an augment", "Take gear". */
@@ -68,6 +71,9 @@ struct FBabelRewardStep
 
 	UPROPERTY(BlueprintReadOnly, Category = "Reward") EBabelRewardKind Kind = EBabelRewardKind::Augment;
 	UPROPERTY(BlueprintReadOnly, Category = "Reward") TArray<FName> Options;
+
+	/** Rune steps: the skill whose runes are on offer (the options are its rune ids). */
+	UPROPERTY(BlueprintReadOnly, Category = "Reward") FName Subject;
 };
 
 /**
@@ -157,6 +163,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Babel|Encounters")
 	float SpawnWarningTime = 0.9f;
 
+	/** Skills offered at the shrine when a floor's waves fall. */
+	UPROPERTY(EditAnywhere, Category = "Babel|Skills")
+	int32 SkillChoices = 3;
+
 	/** Health back when the last wave falls, before the rival. */
 	UPROPERTY(EditAnywhere, Category = "Babel|Encounters", meta = (ClampMin = "0", ClampMax = "1"))
 	float WaveClearHealFraction = 0.25f;
@@ -194,6 +204,10 @@ private:
 	void SpawnRival();
 	void EndDuelWon();
 	void BeginRewards();
+	/** Between the last wave and the rival: the Tower teaches you a move (or deepens one). */
+	void BeginSkillShrine();
+	/** If a skill is waiting for its rune, put the rune choice at the front of the queue. */
+	void QueueRuneIfPending(UBabelBuildComponent* Build, int32 InsertAt);
 	void FinishRewards();
 	void SetPaused(bool bPaused);
 	ABabelCharacter* GetPlayerChampion() const;
@@ -206,6 +220,8 @@ private:
 	int32 FloorIndex = 0;
 	TArray<FName> RivalOrder;
 	TArray<FBabelRewardStep> RewardQueue;
+	/** The current reward screen is the skill shrine: the rival follows it, not the next floor. */
+	bool bDuelAfterRewards = false;
 	TWeakObjectPtr<ABabelCharacter> CurrentRival;
 	FRandomStream RunRng;
 	FTimerHandle PhaseTimer;

@@ -39,7 +39,8 @@ Run the tests (damage, dice augments, defense curve, catalog integrity, builds a
 | Lock on / off | Tab or middle mouse | Right stick click |
 | Weapon art (special) | Q | Y / Triangle |
 | Character sheet | C | View / Select |
-| Pick a reward | 1, 2, 3, 4 | D-pad |
+| Skills 1-4 (in a fight) | 1, 2, 3, 4 | D-pad left, up, right, down |
+| Pick a reward (between fights) | 1, 2, 3, 4 | D-pad |
 
 Presses during recovery are buffered for 0.3 s, so a quick follow-up comes out as soon as it can.
 
@@ -61,7 +62,9 @@ Presses during recovery are buffered for 0.3 s, so a quick follow-up comes out a
 
 Until event-card floors exist, each of the 8 floors (Foundations, Kilns, Hanging Terraces, Hall of Scribes, Confusion, Stair of Stars, Unfinished Crown, Summit) is **2 waves of the floor's denizens** (3 from floor 5), then **a rival duel**. You start each floor at full health. Health carries from the waves into the duel, with 25% back when the last wave falls. The Summit is the rival alone. Each rival is one of the other six base champions, a level higher each floor, carrying augments from that floor's force and more gear. Their AI also gets sharper: faster reactions, more parries, more punishes.
 
-After each win:
+**When a floor's last wave falls, the Tower teaches you.** Pick 1 of 3: a new skill for an empty slot on your bar, or another rank in a skill you already have. At least one new skill is offered while you have room. See "Skills" below.
+
+After each rival win:
 1. **Level up.** Even levels give +1 to your primary stat. Odd levels give a free point you assign (1-4 = STR, DEX, INT, LUCK).
 2. **Choose 1 of 3 augments.** You are only offered augments you meet the stat requirements for. The floor's force (angelic, demonic, spirit) is favoured.
 3. **Take the rival's spoils.** Pick 1 of 2 items, or leave them. Gear you can't equip yet goes to your bag, with the missing stats shown in red on the sheet.
@@ -108,6 +111,37 @@ Enemies fight like Hades: every attack shows its shape on the ground first, fill
 | Spirit | Root Totem | Doesn't move. Rootsnap (circle under you), Thorn Ring |
 
 Only 2 enemies may wind up at once (3 from floor 5); elites always may. This keeps crowds readable. Every attack has at least a 0.5 s telegraph and a 0.5 s recovery, and a test enforces it.
+
+## Skills: start with one, learn the rest on the climb
+
+Every run starts with **one weapon and one skill**: Brawn has Ground Slam, the Bard has Loaded Toss, Silhouette has Fan of Knives, Aurene has Glyph of Babel, Prong has Ember Lance, the Fizz has Frost Nova, and Lizard has Leap Strike. Everything else is learned on the way up, Diablo style:
+
+- **Skill bar:** 4 slots on 1-4. Slot 1 is your starting skill, and each floor's shrine can fill another.
+- **Requirements:** you're only offered skills your stats qualify for, so where you put stat points decides which moves you can learn. Cross-school skills (Chain Hook, Blink, Caltrops, Gambler's Gambit) ask for two stats.
+- **Ranks 1-5:** each rank adds damage, shortens the cooldown and widens the area (or lengthens a buff).
+- **Runes:** at rank 3 you pick one of the skill's two runes, and it's locked in. A rune changes how the skill plays, not just its numbers (Aftershock echoes, Molten Ground leaves fire, Split Lance fans out, Chain Hook's Iron Grip sunders).
+- **Rivals climb too.** Each rival has taken one skill pick per floor behind them, runes included, and its AI uses them: buffs before engaging, leaps and blinks to close distance, big hits on a staggered target.
+
+| School (stat) | Skill | Kind | What it does | Runes |
+| --- | --- | --- | --- | --- |
+| Might (STR) | Ground Slam | Burst | Crushing slam around you, big poise damage | Aftershock (hits again for half), Molten Ground (burns 2.5 s) |
+| Might | War Cry | Buff | +2 to every hit and +20 defense for 6 s | Battle Trance (no stagger), Rallying Cry (heal 15, +2 s) |
+| Might | Leap Strike | Leap | Untouchable arc onto your target, slam on landing | Meteor (bigger, burns), Spring Heel (+200 range, -3 s) |
+| Might + DEX | Chain Hook | Lane | Drags everything it catches to your feet | Iron Grip (2 sunder), Gutting Hook (+2, 2 bleed) |
+| Arcane (INT) | Ember Lance | Projectile | Hard-hitting fire bolt that burns | Split Lance (3 in a fan), Seeking Flame (homing, -1 s) |
+| Arcane | Frost Nova | Burst | Chills everything around you | Deep Freeze (bigger, -2 s), Shatterpoint (+4, poise break) |
+| Arcane | Glyph of Babel | Zone | A word on the floor under your target that hurts for 3 s | Unstable Glyph (twice), Warding Glyph (heal per enemy) |
+| Arcane + DEX | Blink | Blink | Reappear behind your target with a small burst | Displacement (big chilling burst), Phase Step (-2 s, stamina) |
+| Shadow (DEX) | Fan of Knives | Burst | A ring of knives that bleeds | Razor Storm (second fan), Serrated (2 bleed) |
+| Shadow | Smoke Bomb | Buff + burst | Chilling smoke; 25% faster and crit on 17+ for 4 s | Vanish (+40 defense), Choking Smoke (lingers) |
+| Shadow + LUCK | Caltrops | Zone | Spikes around you, bleeding anyone who walks in for 4 s | Barbed (always bleeds), Wide Scatter (bigger, longer) |
+| Shadow | Piercing Lunge | Thrust | Hyper-armored coil, then a 2d6 lunge | Hamstring (chill), Heartseeker (+4, poise) |
+| Fortune (LUCK) | Loaded Toss | Projectile | Three bone dice, each rolling a d12 | Double Sixes (five dice), Weighted Bones (+3, d8: steadier) |
+| Fortune | Wheel of Fortune | Buff | Crit on 16+ for 6 s | Jackpot (+2 per hit), Lucky Streak (+3 s, heal 10) |
+| Fortune | Wild Card | Ring | A ring of cards rolling a d20; the middle is safe | Stacked Deck (+4, d12), The House Always Wins (cooldown and stamina per hit) |
+| Fortune + DEX | Gambler's Gambit | Blink | Appear behind your target and cut for 2d8 | Double or Nothing (second cut), Pickpocket (stamina per hit) |
+
+Skills hit like heavies and can't be parried: you dodge them. Art Mastery shortens skill cooldowns too. War cries, smoke and the wheel show on the HUD above your stats with their time left.
 
 ## Weapon arts
 
@@ -170,8 +204,9 @@ Statuses land on clean hits only (not blocks or parries). Burn and bleed kills a
 | `AI/BabelAIController` | Duelist AI, no Behavior Tree or NavMesh needed |
 | `Game/BabelGameMode` | The run: floors, enemy waves, attack tokens, slow-mo, scaled rivals, level-ups, rewards, run end |
 | `Combat/BabelStatusEffects` | Burn, chill, sunder, bleed rules (pure, unit tested) |
-| `Combat/BabelWeaponArt`, `GAS/BabelGA_WeaponArt` | Weapon arts: data, and the ability that winds up, releases and dashes |
-| `Animation/BabelAnimSet` | One data asset per weapon family holding its whole moveset and directional hit reacts |
+| `Combat/BabelWeaponArt`, `GAS/BabelGA_WeaponArt` | Special moves (weapon arts and skills): data, and the one ability that winds up, releases, dashes and leaps |
+| `Animation/BabelAnimSet` | One data asset per weapon family holding its whole moveset, skill montages by kind or by skill, and directional hit reacts |
+| `Data/BabelSkillTypes`, `BabelSkillCatalog` | Learnable skills, ranks and runes (rank and rune math is pure and unit tested) |
 | `Combat/BabelTelegraphShapes` | Circle, cone, lane and ring hit tests and indicator meshes (pure, unit tested) |
 | `Combat/BabelTelegraphActor` | Ground telegraph: fill, flash, land, linger as burning ground |
 | `Combat/BabelProjectile` | Readable projectiles: homing, dodge-through, block, parry, Mirror Ward reflect |
@@ -194,7 +229,7 @@ Everything runs on timers now, so it plays with no animations at all. To make it
    - `HitReactDirection`, `HitReactAlpha` and `bHitReactHeavy` to pick a directional additive flinch (front, back, left, right).
    - `LocomotionPlayRate`, `StrideScale`, `OrientationWarpAngle` and `bBackpedal` for the **Stride Warping** and **Orientation Warping** nodes (the Animation Warping plugin is enabled). Play rate covers 0.8-1.25x and stride warping covers the rest, so feet stay planted at any speed. Set `AuthoredRunSpeed` to your run cycle's speed.
    - `bPerfectDodge` for a stylish recovery after a perfect dodge.
-5. **Movesets per weapon.** Create a **BabelAnimSet** data asset per weapon family (light combo, heavy, weapon art, dodge, block, front/back/left/right hit reacts, stagger), and fill the character's **Anim Sets** map. Equipping a weapon swaps the whole moveset. Hit reacts play from the side the hit came from. The anim instance also exposes `WeaponFamily` and `bTwoHanded` for stance and idle selection, and `bIsChilled` and `bIsBurning` for status additives.
+5. **Movesets per weapon.** Create a **BabelAnimSet** data asset per weapon family (light combo, heavy, weapon art, dodge, block, front/back/left/right hit reacts, stagger), and fill the character's **Anim Sets** map. Equipping a weapon swaps the whole moveset. Hit reacts play from the side the hit came from. The anim instance also exposes `WeaponFamily` and `bTwoHanded` for stance and idle selection, and `bIsChilled` and `bIsBurning` for status additives. For skills, fill **Skill By Kind** (one slam, one throw, one leap, one blink, one cry covers all 16) and use **Skill Overrides** for signature skills. Until then skills play procedurally: a crouch into slams and leaps, a rear-back into throws and cries. `bInSpecialMove`, `SpecialMoveKind`, `bLeaping` and `bEmpowered` drive cast poses, the airborne tuck and a buff aura.
 6. **Combat windows on frames.** Add the **Babel: Grant Tag Window** notify state to montages: `State.HyperArmor` over a heavy swing's armoured frames, `State.Invulnerable` over a roll's i-frames, `State.Parrying` over a parry's active frames.
 7. **Secondary motion is already on.** `BabelProceduralAnimComponent` adds lean, a spring flinch away from hits, a white hit flash (overlay material) and a stagger wobble to any mesh. Enemies use it at full strength on their greybox bodies (walk bob, crouch, stretch, landing squash, death topple). On skinned champions it's toned down to sit on top of real animation.
 8. **Locomotion.** Bring in Epic's **Game Animation Sample** (Motion Matching) for the base locomotion. This is the step that removes foot sliding. Keep its anim blueprint and feed the Babel variables into it for lock-on strafing and the block layer.

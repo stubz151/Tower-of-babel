@@ -274,7 +274,9 @@ void ABabelTelegraphActor::TickLinger(float DeltaSeconds)
 	const float Pulse = 0.45f + 0.15f * FMath::Sin(LingerElapsed * 8.f);
 	if (FMath::RoundToInt(LingerElapsed * 10.f) % 2 == 0)
 	{
-		RebuildMesh(Fill, 1.f, FLinearColor(0.9f, 0.25f, 0.02f) * Pulse, 0);
+		// Enemy hazards burn ember; a player's zone keeps its own colour.
+		const FLinearColor Base = Style == EBabelTelegraphStyle::Ally ? StyleColor() : FLinearColor(0.9f, 0.25f, 0.02f);
+		RebuildMesh(Fill, 1.f, Base * Pulse, 0);
 	}
 
 	if (LingerElapsed < NextLingerTick)
@@ -291,14 +293,22 @@ void ABabelTelegraphActor::TickLinger(float DeltaSeconds)
 
 	// Burn: a third of the hit, no poise, no push, can't be blocked or parried. Hazard Walker is immune.
 	FBabelAttack Burn = Hit;
-	Burn.DisplayName = NSLOCTEXT("Babel", "Burning", "Burning ground");
-	Burn.BaseDamage = FMath::Max(1, Hit.BaseDamage / 3);
-	Burn.DiceCount = 0;
-	Burn.PoiseDamage = 0.f;
-	Burn.Knockback = 0.f;
-	Burn.bUnblockable = true;
-	Burn.bUnparryable = true;
+	if (bCustomLingerHit)
+	{
+		Burn = LingerHit;
+	}
+	else
+	{
+		Burn.DisplayName = NSLOCTEXT("Babel", "Burning", "Burning ground");
+		Burn.BaseDamage = FMath::Max(1, Hit.BaseDamage / 3);
+		Burn.DiceCount = 0;
+		Burn.PoiseDamage = 0.f;
+		Burn.Knockback = 0.f;
+		Burn.bUnblockable = true;
+		Burn.bUnparryable = true;
+	}
 	Burn.bNoHitStop = true;
+	int32 NumHit = 0;
 
 	const FVector Origin = GetActorLocation();
 	for (TActorIterator<ABabelCharacter> It(GetWorld()); It; ++It)
@@ -314,9 +324,22 @@ void ABabelTelegraphActor::TickLinger(float DeltaSeconds)
 		}
 		if (BabelShapes::IsInside(Shape, Origin, GetActorForwardVector(), Victim->GetActorLocation(), 0.f))
 		{
-			Victim->ReceiveHit(Attacker, Burn, &Origin);
+			if (Victim->ReceiveHit(Attacker, Burn, &Origin))
+			{
+				++NumHit;
+			}
 		}
 	}
+	if (NumHit > 0)
+	{
+		OnLingerTick.Broadcast(NumHit);
+	}
+}
+
+void ABabelTelegraphActor::SetLingerHit(const FBabelAttack& InLingerHit)
+{
+	LingerHit = InLingerHit;
+	bCustomLingerHit = true;
 }
 
 void ABabelTelegraphActor::Cancel()

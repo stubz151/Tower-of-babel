@@ -203,6 +203,17 @@ namespace BabelCatalog
 				{ { EBabelWeaponFamily::Natural, EBabelProficiency::Master } },
 				EBabelArmorWeight::Heavy, 115.f, FLinearColor(0.25f, 0.45f, 0.2f));
 
+			// Each champion starts the climb with one skill; everything else is learned on the way up.
+			const TPair<FName, FName> StartingSkills[] = {
+				{ "Brawn", "GroundSlam" }, { "Bard", "LoadedToss" }, { "Silhouette", "FanOfKnives" }, { "Aurene", "GlyphOfBabel" },
+				{ "Prong", "EmberLance" }, { "Fizz", "FrostNova" }, { "Lizard", "LeapStrike" } };
+			for (const TPair<FName, FName>& Pair : StartingSkills)
+			{
+				if (FBabelChampionDef* C = L.FindByPredicate([&Pair](const FBabelChampionDef& Def) { return Def.Id == Pair.Key; }))
+				{
+					C->StartingSkill = Pair.Value;
+				}
+			}
 			return L;
 		}();
 		return List;

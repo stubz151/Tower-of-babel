@@ -74,6 +74,15 @@ void UBabelAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 		|| (WeaponFamily == EBabelWeaponFamily::Blades && Champion->GetLightCombo().Num() <= 3 && Champion->GetAttack(false).HitsPerSwing == 1);
 	bIsChilled = Champion->GetStatusEffects().Has(EBabelStatus::Chill);
 	bIsBurning = Champion->GetStatusEffects().Has(EBabelStatus::Burn);
+
+	const FBabelWeaponArt* Move = Champion->GetActiveMove();
+	bInSpecialMove = Move != nullptr;
+	if (Move)
+	{
+		SpecialMoveKind = Move->Kind;
+	}
+	bLeaping = Move && Move->Kind == EBabelArtKind::Leap && Champion->GetCharacterMovement() && Champion->GetCharacterMovement()->IsFalling();
+	bEmpowered = Champion->GetActiveBuffs().Num() > 0;
 	bIsInRecovery = Champion->IsInRecovery();
 
 	// Hit reacts: direction relative to facing, and a weight that decays with an ease-out.

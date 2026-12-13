@@ -307,6 +307,10 @@ struct FBabelChampionDef
 	/** Tint for the greybox mannequin until real models exist. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Champion")
 	FLinearColor Tint = FLinearColor::White;
+
+	/** The one skill a run starts with (slot 1). The rest are learned on the climb. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Champion")
+	FName StartingSkill;
 };
 
 namespace BabelText

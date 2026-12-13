@@ -55,32 +55,47 @@ void ABabelAIController::StartAttack(bool bHeavy, float Now, int32 ComboLength)
 	bSwingStarted = false;
 }
 
-namespace
-{
-	/** How far the art reaches, for deciding when it's worth using. */
-	float ArtReach(const FBabelWeaponArt& Art)
-	{
-		switch (Art.Kind)
-		{
-		case EBabelArtKind::Volley: return 1200.f;
-		case EBabelArtKind::Dash:   return Art.TravelDistance;
-		case EBabelArtKind::Wave:
-		case EBabelArtKind::Thrust: return Art.Shape.Length + Art.TravelDistance * 0.5f;
-		case EBabelArtKind::Nova:
-		case EBabelArtKind::Burst:
-		default:                    return Art.Shape.Radius;
-		}
-	}
-}
-
 bool ABabelAIController::TryArt(ABabelCharacter* Self, float Dist)
 {
-	if (!Self->IsWeaponArtReady() || Dist > ArtReach(Self->GetWeaponArt()) * 0.9f)
+	if (!Self->IsWeaponArtReady() || Dist > Self->GetWeaponArt().Reach() * 0.9f)
 	{
 		return false;
 	}
 	Self->StopBlocking();
 	return Self->TryWeaponArt();
+}
+
+bool ABabelAIController::TrySkill(ABabelCharacter* Self, float Dist, bool bFoeStaggered)
+{
+	TArray<int32, TInlineAllocator<4>> Fits;
+	for (int32 Slot = 0; Slot < Self->GetNumSkills(); ++Slot)
+	{
+		const FBabelWeaponArt* Move = Self->GetSkill(Slot);
+		if (!Move || !Self->IsSkillReady(Slot) || Self->GetStamina() < Move->StaminaCost * 0.6f)
+		{
+			continue;
+		}
+		const bool bPureBuff = Move->Kind == EBabelArtKind::Warcry && !Move->UsesArea();
+		const bool bGapCloser = Move->Kind == EBabelArtKind::Leap || Move->Kind == EBabelArtKind::Blink;
+		if (bPureBuff)
+		{
+			// Cry when about to fight, not mid-chase.
+			if (Dist < CircleDistance * 1.3f && !bFoeStaggered)
+			{
+				Fits.Add(Slot);
+			}
+		}
+		else if (Dist <= Move->Reach() * 0.9f && (!bGapCloser || Dist > CircleDistance * 0.8f || bFoeStaggered))
+		{
+			Fits.Add(Slot);
+		}
+	}
+	if (Fits.Num() == 0)
+	{
+		return false;
+	}
+	Self->StopBlocking();
+	return Self->TrySkill(Fits[FMath::RandRange(0, Fits.Num() - 1)]);
 }
 
 bool ABabelAIController::TrySwing(ABabelCharacter* Self)
@@ -226,7 +241,7 @@ void ABabelAIController::Tick(float DeltaSeconds)
 			&& Dist < Self->GetAttack(bStaggered).Range + 150.f && Self->GetStamina() > 10.f)
 		{
 			// A staggered foe is the best moment for the weapon art.
-			if (!(bStaggered && TryArt(Self, Dist)))
+			if (!(bStaggered && (TryArt(Self, Dist) || TrySkill(Self, Dist, true))))
 			{
 				StartAttack(/*bHeavy*/ bStaggered, Now, bStaggered ? 1 : 2);
 			}
@@ -244,6 +259,11 @@ void ABabelAIController::Tick(float DeltaSeconds)
 		if (Dist > CircleDistance)
 		{
 			Self->AddMovementInput(Dir, 1.f);
+			// Far away with a leap or blink ready: close the gap the fast way.
+			if (Dist > CircleDistance * 1.6f && Now >= NextThinkTime && FMath::FRand() < SkillChance && TrySkill(Self, Dist, false))
+			{
+				ScheduleNextThink(1.2f);
+			}
 		}
 		else
 		{
@@ -264,6 +284,10 @@ void ABabelAIController::Tick(float DeltaSeconds)
 			State = EBabelAIState::Approach;
 		}
 		else if (Now >= NextThinkTime && FMath::FRand() < WeaponArtChance && TryArt(Self, Dist))
+		{
+			ScheduleNextThink(1.2f);
+		}
+		else if (Now >= NextThinkTime && FMath::FRand() < SkillChance && TrySkill(Self, Dist, false))
 		{
 			ScheduleNextThink(1.2f);
 		}

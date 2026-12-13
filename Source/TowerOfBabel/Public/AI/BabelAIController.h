@@ -79,6 +79,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Babel|AI", meta = (ClampMin = "0", ClampMax = "1"))
 	float WeaponArtChance = 0.35f;
 
+	/** Chance per decision to use a learned skill that's ready and in reach. */
+	UPROPERTY(EditAnywhere, Category = "Babel|AI", meta = (ClampMin = "0", ClampMax = "1"))
+	float SkillChance = 0.3f;
+
 	/** Chance to continue a light combo after each hit. */
 	UPROPERTY(EditAnywhere, Category = "Babel|AI", meta = (ClampMin = "0", ClampMax = "1"))
 	float ComboContinueChance = 0.55f;
@@ -93,6 +97,11 @@ private:
 	void ScheduleNextThink(float Scale = 1.f);
 	/** Use the weapon art if it's ready and the foe is in its reach. */
 	bool TryArt(ABabelCharacter* Self, float Dist);
+	/**
+	 * Use a ready skill that fits the moment: buffs before engaging, damage skills when the foe is in reach,
+	 * gap closers (leaps, blinks) when the foe is far. Random among the ones that fit.
+	 */
+	bool TrySkill(ABabelCharacter* Self, float Dist, bool bFoeStaggered);
 	void ReactToThreat(ABabelCharacter* Self, ABabelCharacter* Foe, float Now);
 	void StartAttack(bool bHeavy, float Now, int32 ComboLength);
 	bool TrySwing(ABabelCharacter* Self);

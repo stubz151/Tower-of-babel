@@ -64,6 +64,15 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnTelegraphLanded, int32 /*NumHit*/);
 	FOnTelegraphLanded OnLanded;
 
+	/** Fired on every lingering tick that hit someone. */
+	FOnTelegraphLanded OnLingerTick;
+
+	/**
+	 * Replace the default lingering burn (a third of the hit, unblockable) with this hit. Player zones
+	 * (glyphs, caltrops) use it so the ground is the whole point of the move, not an afterthought.
+	 */
+	void SetLingerHit(const FBabelAttack& InLingerHit);
+
 	virtual void Tick(float DeltaSeconds) override;
 
 	/** Every active telegraph in the world. Cheap list for the HUD and the AI. */
@@ -108,6 +117,8 @@ protected:
 private:
 	FBabelShapeParams Shape;
 	FBabelAttack Hit;
+	FBabelAttack LingerHit;
+	bool bCustomLingerHit = false;
 	TWeakObjectPtr<ABabelCharacter> Source;
 	int32 OwnerTeam = 1;
 	EBabelTelegraphStyle Style = EBabelTelegraphStyle::Danger;

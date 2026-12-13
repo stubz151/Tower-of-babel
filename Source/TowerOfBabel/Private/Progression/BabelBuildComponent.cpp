@@ -1,6 +1,7 @@
 #include "Progression/BabelBuildComponent.h"
 
 #include "Data/BabelCatalog.h"
+#include "Data/BabelSkillCatalog.h"
 #include "TowerOfBabel.h"
 
 UBabelBuildComponent::UBabelBuildComponent()
@@ -29,6 +30,7 @@ void UBabelBuildComponent::InitFromChampion(FName InChampionId)
 	Equipped.Reset();
 	Bag.Reset();
 	Augments.Reset();
+	Skills.Reset();
 	WeaponTraining = Def->WeaponTraining;
 	ArmorWeightTrained = Def->ArmorWeightTrained;
 
@@ -43,6 +45,11 @@ void UBabelBuildComponent::InitFromChampion(FName InChampionId)
 				Equipped.Add(Slot, ItemId);
 			}
 		}
+	}
+	// One weapon, one skill: the rest of the moveset is earned on the climb.
+	if (!Def->StartingSkill.IsNone())
+	{
+		LearnSkill(Def->StartingSkill, /*bIgnoreRequirement*/ true);
 	}
 	Recalculate();
 }
@@ -880,4 +887,188 @@ float UBabelBuildComponent::AverageHit(const FBabelAttack& Attack) const
 		Extra += (Sides + 1) * 0.5f;
 	}
 	return BabelDice::AverageHit(Attack, FinalStats, Ctx.ProficiencyBonus, Ctx.FlatBonus, BabelDice::CritChance(CritThreshold)) + Extra;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Skills
+
+const FBabelLearnedSkill* UBabelBuildComponent::FindLearnedSkill(FName SkillId) const
+{
+	return Skills.FindByPredicate([SkillId](const FBabelLearnedSkill& S) { return S.Id == SkillId; });
+}
+
+bool UBabelBuildComponent::QualifiesForSkill(FName SkillId) const
+{
+	const FBabelSkillDef* Def = BabelSkillCatalog::FindSkill(SkillId);
+	return Def && Def->Requirement.IsMetBy(FinalStats);
+}
+
+bool UBabelBuildComponent::LearnSkill(FName SkillId, bool bIgnoreRequirement)
+{
+	if (!BabelSkillCatalog::FindSkill(SkillId) || FindLearnedSkill(SkillId) || !HasFreeSkillSlot())
+	{
+		return false;
+	}
+	if (!bIgnoreRequirement && !QualifiesForSkill(SkillId))
+	{
+		return false;
+	}
+	FBabelLearnedSkill& New = Skills.AddDefaulted_GetRef();
+	New.Id = SkillId;
+	Recalculate();
+	return true;
+}
+
+bool UBabelBuildComponent::RankUpSkill(FName SkillId)
+{
+	FBabelLearnedSkill* Learned = Skills.FindByPredicate([SkillId](const FBabelLearnedSkill& S) { return S.Id == SkillId; });
+	if (!Learned || Learned->Rank >= BabelSkills::MaxRank || BabelSkills::NeedsRune(*Learned))
+	{
+		return false;
+	}
+	++Learned->Rank;
+	Recalculate();
+	return true;
+}
+
+bool UBabelBuildComponent::AdvanceSkill(FName SkillId)
+{
+	return FindLearnedSkill(SkillId) ? RankUpSkill(SkillId) : LearnSkill(SkillId);
+}
+
+bool UBabelBuildComponent::ChooseRune(FName SkillId, int32 RuneIndex)
+{
+	FBabelLearnedSkill* Learned = Skills.FindByPredicate([SkillId](const FBabelLearnedSkill& S) { return S.Id == SkillId; });
+	const FBabelSkillDef* Def = BabelSkillCatalog::FindSkill(SkillId);
+	if (!Learned || !Def || !BabelSkills::NeedsRune(*Learned) || !Def->Runes.IsValidIndex(RuneIndex))
+	{
+		return false;
+	}
+	Learned->Rune = RuneIndex;
+	Recalculate();
+	return true;
+}
+
+FName UBabelBuildComponent::GetSkillAwaitingRune() const
+{
+	for (const FBabelLearnedSkill& S : Skills)
+	{
+		if (BabelSkills::NeedsRune(S))
+		{
+			return S.Id;
+		}
+	}
+	return NAME_None;
+}
+
+TArray<FName> UBabelBuildComponent::RollSkillChoices(int32 Count, EBabelForce FloorForce, FRandomStream& Rng) const
+{
+	struct FCandidate { FName Id; float Weight; };
+	TArray<FCandidate> NewPool;
+	TArray<FCandidate> RankPool;
+
+	const FBabelChampionDef* Champ = GetChampion();
+	for (const FBabelSkillDef& Def : BabelSkillCatalog::Skills())
+	{
+		if (const FBabelLearnedSkill* Learned = FindLearnedSkill(Def.Id))
+		{
+			if (Learned->Rank < BabelSkills::MaxRank && !BabelSkills::NeedsRune(*Learned))
+			{
+				// Your first skill grows a little more often: it's the run's signature.
+				RankPool.Add({ Def.Id, Learned == &Skills[0] ? 1.4f : 1.f });
+			}
+			continue;
+		}
+		if (!HasFreeSkillSlot() || !Def.Requirement.IsMetBy(FinalStats))
+		{
+			continue;
+		}
+		float Weight = Def.Force == FloorForce ? 2.5f : (Def.Force == EBabelForce::Neutral ? 1.f : 0.6f);
+		if (Champ && BabelSkills::SchoolStat(Def.School) == Champ->PrimaryStat)
+		{
+			Weight *= 1.5f;
+		}
+		if (Def.Requirement.NumStatsRequired() >= 2)
+		{
+			Weight *= 1.3f; // cross-school skills reward a split build
+		}
+		NewPool.Add({ Def.Id, Weight });
+	}
+
+	auto Draw = [&Rng](TArray<FCandidate>& Pool) -> FName
+	{
+		float Total = 0.f;
+		for (const FCandidate& C : Pool) { Total += C.Weight; }
+		float Roll = Rng.FRandRange(0.f, Total);
+		int32 Chosen = Pool.Num() - 1;
+		for (int32 i = 0; i < Pool.Num(); ++i)
+		{
+			Roll -= Pool[i].Weight;
+			if (Roll <= 0.f)
+			{
+				Chosen = i;
+				break;
+			}
+		}
+		const FName Id = Pool[Chosen].Id;
+		Pool.RemoveAtSwap(Chosen);
+		return Id;
+	};
+
+	TArray<FName> Picks;
+	// While there's room on the bar, always offer at least one new move.
+	if (Count > 0 && NewPool.Num() > 0)
+	{
+		Picks.Add(Draw(NewPool));
+	}
+	TArray<FCandidate> Rest = MoveTemp(NewPool);
+	Rest.Append(RankPool);
+	while (Picks.Num() < Count && Rest.Num() > 0)
+	{
+		Picks.Add(Draw(Rest));
+	}
+	return Picks;
+}
+
+bool UBabelBuildComponent::BuildSkillMove(int32 Slot, FBabelWeaponArt& OutMove) const
+{
+	if (!Skills.IsValidIndex(Slot) || !BabelSkills::BuildMove(Skills[Slot], OutMove))
+	{
+		OutMove = FBabelWeaponArt();
+		return false;
+	}
+	// Art Mastery shortens every special move, learned ones included.
+	const float Mastery = SumAugment(EBabelAugmentEffect::ArtMastery);
+	if (Mastery > 0.f)
+	{
+		OutMove.Cooldown *= FMath::Max(0.25f, 1.f - Mastery / 100.f);
+	}
+	return true;
+}
+
+void UBabelBuildComponent::AutoAdvanceSkills(int32 Picks, EBabelForce FloorForce, FRandomStream& Rng)
+{
+	for (int32 i = 0; i < Picks; ++i)
+	{
+		const FName Pending = GetSkillAwaitingRune();
+		if (!Pending.IsNone())
+		{
+			const FBabelSkillDef* Def = BabelSkillCatalog::FindSkill(Pending);
+			ChooseRune(Pending, Def ? Rng.RandRange(0, Def->Runes.Num() - 1) : 0);
+		}
+		const TArray<FName> Choices = RollSkillChoices(1, FloorForce, Rng);
+		if (Choices.Num() == 0 || !AdvanceSkill(Choices[0]))
+		{
+			break;
+		}
+	}
+	for (int32 Guard = 0; Guard < BabelSkills::MaxSlots; ++Guard)
+	{
+		const FName Pending = GetSkillAwaitingRune();
+		const FBabelSkillDef* Def = BabelSkillCatalog::FindSkill(Pending);
+		if (!Def || !ChooseRune(Pending, Rng.RandRange(0, Def->Runes.Num() - 1)))
+		{
+			break;
+		}
+	}
 }

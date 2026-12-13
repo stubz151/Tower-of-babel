@@ -233,9 +233,23 @@ void ABabelPlayerCharacter::OnToggleLock(const FInputActionValue& Value)
 
 void ABabelPlayerCharacter::ChooseOption(int32 Index)
 {
-	if (ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>())
+	ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>();
+	const bool bChoosing = GM && (GM->GetPhase() == EBabelRunPhase::Reward || GM->GetPhase() == EBabelRunPhase::RunOver
+		|| GM->GetPhase() == EBabelRunPhase::Victory);
+	if (bChoosing || !GM)
 	{
-		GM->ChooseOption(Index);
+		if (GM)
+		{
+			GM->ChooseOption(Index);
+		}
+		return;
+	}
+
+	// In a fight the same keys are the skill bar. Buffer only skills that are off cooldown.
+	const EBabelBufferedAction Action = static_cast<EBabelBufferedAction>(static_cast<uint8>(EBabelBufferedAction::Skill1) + FMath::Clamp(Index, 0, 3));
+	if (!TryAction(Action) && IsSkillReady(Index))
+	{
+		Buffer(Action);
 	}
 }
 
@@ -258,6 +272,10 @@ bool ABabelPlayerCharacter::TryAction(EBabelBufferedAction Action)
 	case EBabelBufferedAction::Heavy: return TryHeavyAttack();
 	case EBabelBufferedAction::Dodge: return TryDodge(CameraRelative(LastMoveInput));
 	case EBabelBufferedAction::WeaponArt: return TryWeaponArt();
+	case EBabelBufferedAction::Skill1: return TrySkill(0);
+	case EBabelBufferedAction::Skill2: return TrySkill(1);
+	case EBabelBufferedAction::Skill3: return TrySkill(2);
+	case EBabelBufferedAction::Skill4: return TrySkill(3);
 	default: return false;
 	}
 }
@@ -294,6 +312,21 @@ void ABabelPlayerCharacter::Tick(float DeltaSeconds)
 	}
 
 	UpdateCamera(DeltaSeconds);
+}
+
+void ABabelPlayerCharacter::OnSpecialMoveReleased(const FBabelWeaponArt& Move)
+{
+	switch (Move.Kind)
+	{
+	case EBabelArtKind::Leap:   AddTrauma(0.25f); break; // the big one comes on landing
+	case EBabelArtKind::Burst:
+	case EBabelArtKind::Wave:   AddTrauma(0.35f); break;
+	case EBabelArtKind::Nova:
+	case EBabelArtKind::Zone:   AddTrauma(0.2f); break;
+	case EBabelArtKind::Warcry: AddTrauma(0.3f); break;
+	case EBabelArtKind::Blink:  AddTrauma(0.15f); break;
+	default:                    AddTrauma(0.1f); break;
+	}
 }
 
 void ABabelPlayerCharacter::AddTrauma(float Amount)

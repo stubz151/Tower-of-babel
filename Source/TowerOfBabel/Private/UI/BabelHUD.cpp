@@ -8,6 +8,7 @@
 #include "Engine/Font.h"
 #include "EngineUtils.h"
 #include "Data/BabelCatalog.h"
+#include "Data/BabelSkillCatalog.h"
 #include "Game/BabelGameMode.h"
 #include "Progression/BabelBuildComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -219,8 +220,50 @@ void ABabelHUD::DrawHUD()
 		DrawRect(Iron, SW * 0.5f - 120.f, BarY - 14.f, 240.f, 3.f);
 		DrawRect(Gold, SW * 0.5f - 120.f, BarY - 14.f, 240.f * PFrac, 3.f);
 
-		// Statuses on the player, above the stats line.
-		const FString PlayerStatus = PlayerChar->GetStatusEffects().Describe();
+		// Skill bar above it: the moves learned on this climb. Empty slots say the Tower has more to teach.
+		{
+			const UBabelBuildComponent* PlayerBuild = PlayerChar->GetBuild();
+			const float SkillW = 150.f;
+			const float SkillX = SW * 0.5f - SkillW * BabelSkills::MaxSlots * 0.5f;
+			const float SkillY = BarY - 100.f;
+			for (int32 i = 0; i < BabelSkills::MaxSlots; ++i)
+			{
+				const float X = SkillX + i * SkillW + 2.f;
+				const FBabelWeaponArt* Move = PlayerChar->GetSkill(i);
+				if (!Move)
+				{
+					DrawRect(FLinearColor(0.08f, 0.075f, 0.07f, 0.7f), X, SkillY, SkillW - 4.f, 30.f);
+					DrawCentered(FString::Printf(TEXT("%d  -"), i + 1), Dim, X + SkillW * 0.5f - 2.f, SkillY + 7.f, GEngine->GetSmallFont());
+					continue;
+				}
+				const float Cooldown = PlayerChar->GetSkillCooldownRemaining(i);
+				const bool bReady = Cooldown <= 0.f && PlayerChar->GetStamina() >= 10.f;
+				DrawRect(bReady ? FLinearColor(0.12f, 0.16f, 0.3f, 1.f) : Iron, X, SkillY, SkillW - 4.f, 30.f);
+				if (Cooldown > 0.f && Move->Cooldown > 0.f)
+				{
+					// The cooldown drains left to right like a sundial shadow.
+					DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), X, SkillY, (SkillW - 4.f) * FMath::Clamp(Cooldown / Move->Cooldown, 0.f, 1.f), 30.f);
+				}
+				const FBabelLearnedSkill* Learned = PlayerBuild && PlayerBuild->GetSkills().IsValidIndex(i) ? &PlayerBuild->GetSkills()[i] : nullptr;
+				const FString Rank = Learned ? FString::Printf(TEXT(" r%d"), Learned->Rank) : FString();
+				const FString Label = Cooldown > 0.f
+					? FString::Printf(TEXT("%d  %.1fs"), i + 1, Cooldown)
+					: FString::Printf(TEXT("%d  %s%s"), i + 1, *Move->Name.ToString().Left(14), *Rank);
+				DrawCentered(Label, bReady ? Bone : Dim, X + SkillW * 0.5f - 2.f, SkillY + 7.f, GEngine->GetSmallFont());
+				if (Learned && Learned->Rune != INDEX_NONE)
+				{
+					DrawRect(Gold, X, SkillY + 27.f, SkillW - 4.f, 3.f); // runed skills get a gold underline
+				}
+			}
+		}
+
+		// Statuses and buffs on the player, above the stats line.
+		FString PlayerStatus = PlayerChar->GetStatusEffects().Describe();
+		for (const FBabelActiveBuff& Buff : PlayerChar->GetActiveBuffs())
+		{
+			PlayerStatus += FString::Printf(TEXT("%s%s %.0fs"), PlayerStatus.IsEmpty() ? TEXT("") : TEXT("   "), *Buff.Buff.Label.ToString(),
+				FMath::Max(0.f, Buff.EndTime - GetWorld()->GetTimeSeconds()));
+		}
 		if (!PlayerStatus.IsEmpty())
 		{
 			DrawCentered(PlayerStatus, Ember, SW * 0.5f, BarY - 52.f, GEngine->GetSmallFont());
@@ -491,6 +534,26 @@ void ABabelHUD::DrawSheet(ABabelCharacter* Champion, float SW, float SH)
 			Y = DrawLine(TEXT("Art (Q): none - untrained with this weapon"), Dim, X, Y);
 		}
 	}
+	// Learned skills with rank and rune.
+	for (int32 i = 0; i < Build->GetSkills().Num(); ++i)
+	{
+		const FBabelLearnedSkill& Learned = Build->GetSkills()[i];
+		const FBabelSkillDef* Def = BabelSkillCatalog::FindSkill(Learned.Id);
+		const FBabelWeaponArt* Move = Champion->GetSkill(i);
+		if (!Def || !Move)
+		{
+			continue;
+		}
+		const FString Rune = Def->Runes.IsValidIndex(Learned.Rune) ? FString::Printf(TEXT(" [%s]"), *Def->Runes[Learned.Rune].Name.ToString()) : FString();
+		Y = DrawLine(FString::Printf(TEXT("Skill %d  %s rank %d%s: %s"), i + 1, *Def->GetName().ToString(), Learned.Rank, *Rune,
+			*BabelSkills::Summarize(*Move)), Learned.Rune != INDEX_NONE ? Gold : Bone, X, Y);
+	}
+	if (Build->HasFreeSkillSlot())
+	{
+		Y = DrawLine(FString::Printf(TEXT("%d skill slot(s) still empty: the Tower teaches after each floor's waves."),
+			BabelSkills::MaxSlots - Build->GetSkills().Num()), Dim, X, Y);
+	}
+
 	const int32 Threshold = Build->GetCritThreshold();
 	Y = DrawLine(FString::Printf(TEXT("Crit on %d-20 (%.0f%%) for 1.5x.   Riposte x%.1f"), Threshold, BabelDice::CritChance(Threshold) * 100.f,
 		Build->GetRiposteMultiplier()), Dim, X, Y);
@@ -654,6 +717,58 @@ void ABabelHUD::DrawReward(ABabelCharacter* Champion, float SW, float SH)
 		Lines2.Add(FString());
 		Colors.Add(Dim);
 		break;
+
+	case EBabelRewardKind::Skill:
+		Title = TEXT("THE TOWER TEACHES YOU  -  LEARN OR DEEPEN A SKILL");
+		for (const FName& Id : Step->Options)
+		{
+			const FBabelSkillDef* Def = BabelSkillCatalog::FindSkill(Id);
+			if (!Def)
+			{
+				continue;
+			}
+			const FBabelLearnedSkill* Known = Build->FindLearnedSkill(Id);
+			FBabelLearnedSkill Next;
+			Next.Id = Id;
+			Next.Rank = Known ? Known->Rank + 1 : 1;
+			Next.Rune = Known ? Known->Rune : INDEX_NONE;
+			FBabelWeaponArt Preview;
+			BabelSkills::BuildMove(Next, Preview);
+
+			Names.Add(Known ? FString::Printf(TEXT("%s  %d > %d"), *Def->GetName().ToString(), Known->Rank, Next.Rank) : Def->GetName().ToString());
+			Lines1.Add(Def->Move.Description.ToString());
+			FString Footer = FString::Printf(TEXT("%s  -  %s"), *BabelSkills::SchoolName(Def->School), *BabelSkills::Summarize(Preview));
+			if (Known && Next.Rank == BabelSkills::RuneRank && Next.Rune == INDEX_NONE)
+			{
+				Footer += TEXT("  -  unlocks a rune");
+			}
+			Lines2.Add(Known ? Footer : FString::Printf(TEXT("NEW  %s"), *Footer));
+			Colors.Add(Known ? Bone : ForceColor(Def->Force));
+		}
+		break;
+
+	case EBabelRewardKind::Rune:
+	{
+		const FBabelSkillDef* Def = BabelSkillCatalog::FindSkill(Step->Subject);
+		Title = FString::Printf(TEXT("%s REACHED RANK %d  -  CHOOSE A RUNE"), Def ? *Def->GetName().ToString().ToUpper() : TEXT("A SKILL"), BabelSkills::RuneRank);
+		if (Def)
+		{
+			const FBabelLearnedSkill* Known = Build->FindLearnedSkill(Def->Id);
+			for (int32 r = 0; r < Def->Runes.Num(); ++r)
+			{
+				FBabelLearnedSkill WithRune = Known ? *Known : FBabelLearnedSkill();
+				WithRune.Id = Def->Id;
+				WithRune.Rune = r;
+				FBabelWeaponArt Preview;
+				BabelSkills::BuildMove(WithRune, Preview);
+				Names.Add(Def->Runes[r].Name.ToString());
+				Lines1.Add(Def->Runes[r].Description.ToString());
+				Lines2.Add(BabelSkills::Summarize(Preview));
+				Colors.Add(Gold);
+			}
+		}
+		break;
+	}
 	}
 
 	DrawCentered(Title, Gold, SW * 0.5f, SH * 0.2f, GEngine->GetLargeFont());

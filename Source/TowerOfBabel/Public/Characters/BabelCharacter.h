@@ -9,6 +9,7 @@
 #include "Combat/BabelDice.h"
 #include "Combat/BabelStatusEffects.h"
 #include "Combat/BabelWeaponArt.h"
+#include "Data/BabelSkillTypes.h"
 #include "Data/BabelItemTypes.h"
 #include "BabelCharacter.generated.h"
 
@@ -26,6 +27,14 @@ class UMaterialInstanceDynamic;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FBabelHitSignature, ABabelCharacter*, Other, const FBabelDamageResult&, Result, EBabelHitOutcome, Outcome);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FBabelDeathSignature, ABabelCharacter*, Killer);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FBabelPerfectDodgeSignature);
+
+/** A move's buff while it runs. Not reflected: it lives and dies within a duel. */
+struct FBabelActiveBuff
+{
+	FBabelMoveBuff Buff;
+	float EndTime = 0.f;
+	bool bHoldsHyperArmor = false;
+};
 
 /**
  * Base champion: owns the Ability System Component, stats, attacks and the whole hit pipeline
@@ -63,14 +72,43 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Babel|Actions")
 	bool TryWeaponArt();
 
+	/** A learned skill from the bar (keys 1-4, gamepad d-pad). Slot from 0. */
+	UFUNCTION(BlueprintCallable, Category = "Babel|Actions")
+	bool TrySkill(int32 Slot);
+
 	// ---- Weapon art ----
 	bool IsWeaponArtReady() const;
 	float GetWeaponArtCooldownRemaining() const;
 	const FBabelWeaponArt& GetWeaponArt() const { return WeaponArt; }
-	/** Called by the ability: spend stamina, start the cooldown, face the target, play the montage. Returns the art to perform. */
-	FBabelWeaponArt BeginWeaponArt();
-	/** Called by the ability at the end of the wind-up: the hit itself. */
-	void ReleaseWeaponArt(const FBabelWeaponArt& Art);
+
+	// ---- Learned skills ----
+	int32 GetNumSkills() const { return Skills.Num(); }
+	/** Null for an empty slot. */
+	const FBabelWeaponArt* GetSkill(int32 Slot) const { return Skills.IsValidIndex(Slot) ? &Skills[Slot] : nullptr; }
+	bool IsSkillReady(int32 Slot) const;
+	float GetSkillCooldownRemaining(int32 Slot) const;
+
+	// ---- Special moves: the weapon art and every skill run through one ability ----
+	/** Slot value meaning "the weapon art" rather than a skill. */
+	static constexpr int32 WeaponArtSlot = -1;
+	/** The ability asks: is the move that was just requested off cooldown? */
+	bool IsPendingMoveReady() const;
+	/** Called by the ability: spend stamina, start the cooldown, face the target, play the montage. Returns the move and its slot. */
+	FBabelWeaponArt BeginSpecialMove(int32& OutSlot);
+	/** Called by the ability at the end of the wind-up: movement, buffs and the hit itself. */
+	void ReleaseSpecialMove(const FBabelWeaponArt& Move, int32 Slot);
+	/** Seconds the release keeps the user busy and untouchable (a leap's air time). 0 for most moves. */
+	static float GetMoveTravelTime(const FBabelWeaponArt& Move);
+	/** The move being performed right now, if any (anim instance, HUD). */
+	const FBabelWeaponArt* GetActiveMove() const { return bMoveActive ? &ActiveMove : nullptr; }
+	void NotifySpecialMoveEnded();
+
+	// ---- Buffs from moves ----
+	void AddBuff(const FBabelMoveBuff& Buff);
+	const TArray<FBabelActiveBuff>& GetActiveBuffs() const { return ActiveBuffs; }
+	int32 GetBuffFlatDamage() const;
+	float GetBuffDefense() const;
+	int32 GetBuffCritDrop() const;
 
 	// ---- Status effects ----
 	/** Add stacks of a status. Source gets credit for burn and bleed kills. */
@@ -258,6 +296,17 @@ protected:
 	void TickStatusEffects(float DeltaSeconds);
 	/** Pick montages for the equipped weapon family from AnimSets. */
 	void ApplyAnimSet();
+	/** Skills: per-skill montage from the anim set, else one for the move's kind. */
+	void ApplySkillMontages();
+	/** Where a placed move lands: on the target (up to TravelDistance away) or straight ahead. */
+	FVector PickMovePoint(const FBabelWeaponArt& Move);
+	/** The damaging part of a move at a place: the area, or the volley. Echoes call it again. */
+	void FireMoveHit(const FBabelWeaponArt& Move, const FVector& At, float Yaw, float FillTime, int32 Slot);
+	void TickBuffs();
+	void ClearBuffs();
+	void UpdateWalkSpeed();
+	/** Camera kick and similar on release. Players override. */
+	virtual void OnSpecialMoveReleased(const FBabelWeaponArt& Move) {}
 	bool TryDeathSave(float& InOutHealth);
 	void HandleDodgedHit(const FBabelAttack& Attack);
 	void Popup(const FString& Headline, const FString& Sub, const FLinearColor& Color);
@@ -433,6 +482,13 @@ private:
 	TWeakObjectPtr<ABabelCharacter> LastStatusSource;
 	FBabelWeaponArt WeaponArt;
 	float WeaponArtReadyTime = 0.f;
+	TArray<FBabelWeaponArt> Skills;
+	float SkillReadyTimes[BabelSkills::MaxSlots] = { 0.f, 0.f, 0.f, 0.f };
+	int32 PendingMoveSlot = WeaponArtSlot;
+	FBabelWeaponArt ActiveMove;
+	bool bMoveActive = false;
+	TArray<FBabelActiveBuff> ActiveBuffs;
+	float BaseWalkSpeed = 0.f;
 	FVector LastHitDirection = FVector::ForwardVector;
 	FVector DodgeStartLocation = FVector::ZeroVector;
 	float LastHitStrength = 0.f;

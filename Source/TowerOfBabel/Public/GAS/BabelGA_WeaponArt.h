@@ -6,8 +6,9 @@
 #include "BabelGA_WeaponArt.generated.h"
 
 /**
- * The weapon's special move: wind-up (optionally hyper armored), release, recovery. Dashes travel with
- * root motion and i-frames. Gated by the character's art cooldown and stamina.
+ * Every special move: the weapon art (Q / Y) and the learned skills (1-4). Wind-up (optionally hyper armored),
+ * release, recovery. Dashes travel with root motion and i-frames; leaps are untouchable in the air. The character
+ * says which move was asked for and owns the cooldowns, so one ability class serves them all.
  */
 UCLASS()
 class TOWEROFBABEL_API UBabelGA_WeaponArt : public UBabelGameplayAbility
@@ -46,6 +47,7 @@ private:
 	void ReleaseTag(FGameplayTag Tag, bool& bHeld);
 
 	FBabelWeaponArt Art;
+	int32 MoveSlot = -1;
 	bool bHoldsAttacking = false;
 	bool bHoldsHyperArmor = false;
 	bool bHoldsInvulnerable = false;

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
+#include "Combat/BabelWeaponArt.h"
 #include "BabelAnimSet.generated.h"
 
 class UAnimMontage;
@@ -28,6 +29,20 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Attacks")
 	TObjectPtr<UAnimMontage> WeaponArt;
+
+	/**
+	 * Learned skills, by kind: one slam serves Ground Slam and Frost Nova, one throw serves every volley, one
+	 * leap, one blink, one cry. Fill these first; they cover all sixteen skills.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skills")
+	TMap<EBabelArtKind, TObjectPtr<UAnimMontage>> SkillByKind;
+
+	/** A dedicated montage for one skill (by skill id, e.g. "LeapStrike"). Wins over SkillByKind. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skills")
+	TMap<FName, TObjectPtr<UAnimMontage>> SkillOverrides;
+
+	/** The montage a skill should play with this set, or null to stay procedural. */
+	UAnimMontage* PickSkillMontage(FName SkillId, EBabelArtKind Kind) const;
 
 	/**
 	 * When true, attack montages decide when hits land through their Babel Gameplay Event notifies.

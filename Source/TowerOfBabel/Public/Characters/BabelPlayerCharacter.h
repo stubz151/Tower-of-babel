@@ -17,7 +17,11 @@ enum class EBabelBufferedAction : uint8
 	Light,
 	Heavy,
 	Dodge,
-	WeaponArt
+	WeaponArt,
+	Skill1,
+	Skill2,
+	Skill3,
+	Skill4
 };
 
 /**
@@ -59,6 +63,7 @@ protected:
 	void OnOption3(const FInputActionValue& Value) { ChooseOption(2); }
 	void OnOption4(const FInputActionValue& Value) { ChooseOption(3); }
 	void OnToggleSheet(const FInputActionValue& Value);
+	/** Keys 1-4 / d-pad: pick a reward card between fights, use a skill during one. */
 	void ChooseOption(int32 Index);
 
 	bool TryAction(EBabelBufferedAction Action);
@@ -73,6 +78,9 @@ protected:
 
 	UFUNCTION()
 	void HandlePerfectDodge();
+
+	/** Camera kick sized to the move: leaps and slams shake, blinks punch the FOV, cries thump. */
+	virtual void OnSpecialMoveReleased(const FBabelWeaponArt& Move) override;
 
 	FVector CameraRelative(const FVector2D& Input) const;
 

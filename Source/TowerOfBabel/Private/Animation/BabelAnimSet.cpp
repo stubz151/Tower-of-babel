@@ -24,3 +24,19 @@ UAnimMontage* UBabelAnimSet::PickHitReact(float AngleDegrees) const
 	}
 	return Pick ? Pick : HitReactFront.Get();
 }
+
+UAnimMontage* UBabelAnimSet::PickSkillMontage(FName SkillId, EBabelArtKind Kind) const
+{
+	if (const TObjectPtr<UAnimMontage>* Found = SkillOverrides.Find(SkillId))
+	{
+		if (*Found)
+		{
+			return Found->Get();
+		}
+	}
+	if (const TObjectPtr<UAnimMontage>* Found = SkillByKind.Find(Kind))
+	{
+		return Found->Get();
+	}
+	return nullptr;
+}

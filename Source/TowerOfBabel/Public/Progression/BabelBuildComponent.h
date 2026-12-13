@@ -6,6 +6,7 @@
 #include "Data/BabelAugmentTypes.h"
 #include "Combat/BabelWeaponArt.h"
 #include "Data/BabelItemTypes.h"
+#include "Data/BabelSkillTypes.h"
 #include "BabelBuildComponent.generated.h"
 
 /** One line of the modifier stack: where a number came from. "Ziggurat Bronze (2)  +1 STR". */
@@ -129,6 +130,45 @@ public:
 	/** Up to Count items not owned, weighted toward ones the champion can equip. */
 	TArray<FName> RollGearChoices(int32 Count, FRandomStream& Rng) const;
 
+	// ---- Skills ----
+	/** The skill bar, slot order. A run starts with the champion's one skill. */
+	const TArray<FBabelLearnedSkill>& GetSkills() const { return Skills; }
+	const FBabelLearnedSkill* FindLearnedSkill(FName SkillId) const;
+	bool HasFreeSkillSlot() const { return Skills.Num() < BabelSkills::MaxSlots; }
+
+	/** Stats meet the skill's requirement. */
+	UFUNCTION(BlueprintPure, Category = "Build")
+	bool QualifiesForSkill(FName SkillId) const;
+
+	/** Learn a new skill into the next free slot. The starting skill ignores requirements. */
+	bool LearnSkill(FName SkillId, bool bIgnoreRequirement = false);
+
+	/** +1 rank, up to the max. Fails while a rune choice is pending. */
+	bool RankUpSkill(FName SkillId);
+
+	/** Learn it if new, rank it up if known: what a skill reward card does. */
+	UFUNCTION(BlueprintCallable, Category = "Build")
+	bool AdvanceSkill(FName SkillId);
+
+	/** Lock in one of the skill's runes (once it reached the rune rank). */
+	UFUNCTION(BlueprintCallable, Category = "Build")
+	bool ChooseRune(FName SkillId, int32 RuneIndex);
+
+	/** First skill on the bar that reached the rune rank without a rune, or None. */
+	FName GetSkillAwaitingRune() const;
+
+	/**
+	 * Up to Count skill offers: new skills you qualify for (while the bar has room, at least one when possible)
+	 * and rank-ups of skills you have, favouring the floor's force and your primary stat's school.
+	 */
+	TArray<FName> RollSkillChoices(int32 Count, EBabelForce FloorForce, FRandomStream& Rng) const;
+
+	/** The finished move for a bar slot: rank, rune, and Art Mastery on the cooldown. */
+	bool BuildSkillMove(int32 Slot, FBabelWeaponArt& OutMove) const;
+
+	/** Rivals: take Picks skill rewards the way a player would, runes chosen at random. */
+	void AutoAdvanceSkills(int32 Picks, EBabelForce FloorForce, FRandomStream& Rng);
+
 	// ---- Derived numbers ----
 	float GetDefenseRating(EBabelDamageType Type) const;
 	float GetMaxHealth() const { return MaxHealth; }
@@ -177,6 +217,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, Category = "Build")
 	TMap<EBabelWeaponFamily, EBabelProficiency> WeaponTraining;
+
+	UPROPERTY(VisibleAnywhere, Category = "Build")
+	TArray<FBabelLearnedSkill> Skills;
 
 	UPROPERTY(VisibleAnywhere, Category = "Build")
 	EBabelArmorWeight ArmorWeightTrained = EBabelArmorWeight::Medium;

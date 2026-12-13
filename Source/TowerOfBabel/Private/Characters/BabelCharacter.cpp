@@ -16,6 +16,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Data/BabelCatalog.h"
+#include "Data/BabelSkillCatalog.h"
 #include "Progression/BabelBuildComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/SkeletalMesh.h"
@@ -217,7 +218,18 @@ void ABabelCharacter::ApplyBuild()
 			WeaponArt.Montage = ArtMontage;
 		}
 	}
+	// Learned skills, slot order. Cooldowns stay with the slot.
+	Skills.Reset();
+	for (int32 Slot = 0; Slot < Build->GetSkills().Num(); ++Slot)
+	{
+		FBabelWeaponArt Move;
+		if (Build->BuildSkillMove(Slot, Move))
+		{
+			Skills.Add(Move);
+		}
+	}
 	ApplyAnimSet();
+	ApplySkillMontages();
 
 	BuildStaminaRegenScale = Build->GetStaminaRegenScale();
 	BuildRiposteMultiplier = Build->GetRiposteMultiplier();
@@ -260,6 +272,23 @@ void ABabelCharacter::ApplyAnimSet()
 	if (Set->HitReactFront) { HitReactMontage = Set->HitReactFront; }
 }
 
+void ABabelCharacter::ApplySkillMontages()
+{
+	const UBabelAnimSet* Set = ActiveAnimSet;
+	if (!Set || !Build)
+	{
+		return;
+	}
+	const TArray<FBabelLearnedSkill>& Learned = Build->GetSkills();
+	for (int32 i = 0; i < Skills.Num() && i < Learned.Num(); ++i)
+	{
+		if (UAnimMontage* Montage = Set->PickSkillMontage(Learned[i].Id, Skills[i].Kind))
+		{
+			Skills[i].Montage = Montage;
+		}
+	}
+}
+
 EBabelWeaponFamily ABabelCharacter::GetWeaponFamily() const
 {
 	const FBabelWeaponProfile* W = Build && UsesChampionBuild() ? Build->GetWeapon() : nullptr;
@@ -269,7 +298,12 @@ EBabelWeaponFamily ABabelCharacter::GetWeaponFamily() const
 void ABabelCharacter::ResetForDuel(bool bRestoreHealth)
 {
 	StatusEffects.ClearAll();
+	ClearBuffs();
 	WeaponArtReadyTime = 0.f;
+	for (float& ReadyAt : SkillReadyTimes)
+	{
+		ReadyAt = 0.f;
+	}
 	bTowersFavorUsed = false;
 	bDeathSaveUsed = false;
 	bPerfectReadReady = false;
@@ -387,6 +421,7 @@ void ABabelCharacter::Tick(float DeltaSeconds)
 	{
 		return; // a burn tick can kill
 	}
+	TickBuffs();
 
 	// Champions coil into their wind-ups a little; enemies drive their own anticipation.
 	if (UsesChampionBuild())
@@ -514,7 +549,22 @@ void ABabelCharacter::SetLockTarget(ABabelCharacter* NewTarget)
 
 bool ABabelCharacter::TryWeaponArt()
 {
-	return !bIsDead && WeaponArt.IsValid() && WeaponArtAbility && AbilitySystem->TryActivateAbilityByClass(WeaponArtAbility);
+	if (bIsDead || !WeaponArt.IsValid() || !WeaponArtAbility)
+	{
+		return false;
+	}
+	PendingMoveSlot = WeaponArtSlot;
+	return AbilitySystem->TryActivateAbilityByClass(WeaponArtAbility);
+}
+
+bool ABabelCharacter::TrySkill(int32 Slot)
+{
+	if (bIsDead || !Skills.IsValidIndex(Slot) || !WeaponArtAbility)
+	{
+		return false;
+	}
+	PendingMoveSlot = Slot;
+	return AbilitySystem->TryActivateAbilityByClass(WeaponArtAbility);
 }
 
 bool ABabelCharacter::IsWeaponArtReady() const
@@ -527,95 +577,442 @@ float ABabelCharacter::GetWeaponArtCooldownRemaining() const
 	return FMath::Max(0.f, WeaponArtReadyTime - GetWorld()->GetTimeSeconds());
 }
 
-FBabelWeaponArt ABabelCharacter::BeginWeaponArt()
+bool ABabelCharacter::IsSkillReady(int32 Slot) const
 {
+	return Skills.IsValidIndex(Slot) && Slot < BabelSkills::MaxSlots && GetWorld()->GetTimeSeconds() >= SkillReadyTimes[Slot];
+}
+
+float ABabelCharacter::GetSkillCooldownRemaining(int32 Slot) const
+{
+	if (Slot < 0 || Slot >= BabelSkills::MaxSlots)
+	{
+		return 0.f;
+	}
+	return FMath::Max(0.f, SkillReadyTimes[Slot] - GetWorld()->GetTimeSeconds());
+}
+
+bool ABabelCharacter::IsPendingMoveReady() const
+{
+	return PendingMoveSlot == WeaponArtSlot ? IsWeaponArtReady() : IsSkillReady(PendingMoveSlot);
+}
+
+FBabelWeaponArt ABabelCharacter::BeginSpecialMove(int32& OutSlot)
+{
+	OutSlot = PendingMoveSlot;
+	const bool bSkill = Skills.IsValidIndex(OutSlot) && OutSlot < BabelSkills::MaxSlots;
+	if (!bSkill)
+	{
+		OutSlot = WeaponArtSlot;
+	}
+	const FBabelWeaponArt& Move = bSkill ? Skills[OutSlot] : WeaponArt;
+	const float Now = GetWorld()->GetTimeSeconds();
+
 	StopBlocking();
-	SpendStamina(WeaponArt.StaminaCost);
-	WeaponArtReadyTime = GetWorld()->GetTimeSeconds() + WeaponArt.Cooldown;
+	SpendStamina(Move.StaminaCost);
+	if (bSkill)
+	{
+		SkillReadyTimes[OutSlot] = Now + Move.Cooldown;
+	}
+	else
+	{
+		WeaponArtReadyTime = Now + Move.Cooldown;
+	}
 	FaceBestTarget();
 	GetCharacterMovement()->StopMovementImmediately();
 	bAttackInProgress = true;
-	if (WeaponArt.Montage)
+
+	ActiveMove = Move;
+	bMoveActive = true;
+
+	if (Move.Montage)
 	{
-		PlayAnimMontage(WeaponArt.Montage, 1.f / FMath::Max(0.1f, GetWindupMultiplier()));
+		PlayAnimMontage(Move.Montage, 1.f / FMath::Max(0.1f, GetWindupMultiplier()));
 	}
-	return WeaponArt;
+	else
+	{
+		// No montage yet: the procedural rig sells it. Coil low for slams and leaps, rear back for throws and cries.
+		switch (Move.Kind)
+		{
+		case EBabelArtKind::Leap:
+		case EBabelArtKind::Burst:
+		case EBabelArtKind::Wave:
+			ProceduralAnim->Land(0.8f); // crouch into it
+			break;
+		case EBabelArtKind::Warcry:
+		case EBabelArtKind::Volley:
+			ProceduralAnim->Strike(-GetActorForwardVector(), 0.6f);
+			break;
+		default:
+			break;
+		}
+	}
+	PendingMoveSlot = WeaponArtSlot;
+	return Move;
 }
 
-void ABabelCharacter::ReleaseWeaponArt(const FBabelWeaponArt& Art)
+float ABabelCharacter::GetMoveTravelTime(const FBabelWeaponArt& Move)
 {
-	const FVector Forward = GetActorForwardVector();
+	return Move.Kind == EBabelArtKind::Leap ? FMath::Max(0.1f, Move.AirTime) : 0.f;
+}
+
+void ABabelCharacter::NotifySpecialMoveEnded()
+{
+	bMoveActive = false;
+}
+
+FVector ABabelCharacter::PickMovePoint(const FBabelWeaponArt& Move)
+{
 	const FVector Feet = GetActorLocation() - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - 2.f);
-
-	auto SpawnArea = [this, &Art, &Feet](float Duration)
+	ABabelCharacter* Target = GetLockTarget() ? GetLockTarget() : FindNearestEnemy(Move.TravelDistance + 300.f);
+	if (Target)
 	{
-		FActorSpawnParameters Params;
-		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		Params.Owner = this;
-		if (ABabelTelegraphActor* T = GetWorld()->SpawnActor<ABabelTelegraphActor>(ABabelTelegraphActor::StaticClass(), Feet, FRotator(0.f, GetActorRotation().Yaw, 0.f), Params))
-		{
-			T->Setup(Art.Shape, Duration, Art.Hit, this, Team, EBabelTelegraphStyle::Ally);
-			// Landing a big art freezes the frame like a heavy hit.
-			TWeakObjectPtr<ABabelCharacter> WeakThis(this);
-			T->OnLanded.AddLambda([WeakThis](int32 NumHit)
-			{
-				if (WeakThis.IsValid() && NumHit > 0)
-				{
-					WeakThis->StartHitStop(WeakThis->HitStopDuration * 1.8f);
-				}
-			});
-		}
-	};
+		const FVector To = (Target->GetActorLocation() - GetActorLocation()) * FVector(1.f, 1.f, 0.f);
+		const float Dist = FMath::Min(To.Size(), Move.TravelDistance);
+		return Feet + To.GetSafeNormal() * Dist;
+	}
+	return Feet + GetActorForwardVector() * Move.TravelDistance;
+}
 
-	switch (Art.Kind)
-	{
-	case EBabelArtKind::Burst:
-	case EBabelArtKind::Nova:
-		SpawnArea(0.06f);
-		ProceduralAnim->Strike(Forward, 1.2f);
-		ProceduralAnim->Land(1.f);
-		break;
-
-	case EBabelArtKind::Wave:
-		// The fill racing down the lane is the shockwave.
-		SpawnArea(0.15f);
-		ProceduralAnim->Strike(Forward, 1.4f);
-		ProceduralAnim->Land(1.4f);
-		break;
-
-	case EBabelArtKind::Thrust:
-		LaunchCharacter(Forward * Art.TravelDistance * 6.f, true, false);
-		SpawnArea(0.1f);
-		ProceduralAnim->Strike(Forward, 1.5f);
-		break;
-
-	case EBabelArtKind::Dash:
-		// Lands as the dash ends, along the whole path.
-		SpawnArea(0.22f);
-		ProceduralAnim->Strike(Forward, 1.f);
-		break;
-
-	case EBabelArtKind::Volley:
+void ABabelCharacter::FireMoveHit(const FBabelWeaponArt& Move, const FVector& At, float Yaw, float FillTime, int32 Slot)
+{
+	if (Move.Kind == EBabelArtKind::Volley)
 	{
 		ABabelCharacter* Target = GetLockTarget() ? GetLockTarget() : FindNearestEnemy(1500.f);
+		const FVector Forward = GetActorForwardVector();
 		const FVector Muzzle = GetActorLocation() + Forward * 60.f + FVector(0.f, 0.f, 30.f);
-		const int32 N = FMath::Max(1, Art.Count);
+		const int32 N = FMath::Max(1, Move.Count);
 		for (int32 i = 0; i < N; ++i)
 		{
-			const float Offset = N == 1 ? 0.f : FMath::Lerp(-Art.Spread * 0.5f, Art.Spread * 0.5f, float(i) / (N - 1));
+			const float Offset = N == 1 ? 0.f : FMath::Lerp(-Move.Spread * 0.5f, Move.Spread * 0.5f, float(i) / (N - 1));
 			const FVector Dir = (GetActorRotation() + FRotator(0.f, Offset, 0.f)).Vector();
 			FActorSpawnParameters Params;
 			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 			Params.Owner = this;
 			if (ABabelProjectile* P = GetWorld()->SpawnActor<ABabelProjectile>(ABabelProjectile::StaticClass(), Muzzle, Dir.Rotation(), Params))
 			{
-				P->Launch(Art.Hit, this, Team, Dir, Art.ProjectileSpeed, Art.HomingRate, Target, 18.f);
+				P->Launch(Move.Hit, this, Team, Dir, Move.ProjectileSpeed, Move.HomingRate, Target, 18.f);
 			}
 		}
+		return;
+	}
+	if (!Move.UsesArea())
+	{
+		return;
+	}
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	Params.Owner = this;
+	ABabelTelegraphActor* T = GetWorld()->SpawnActor<ABabelTelegraphActor>(ABabelTelegraphActor::StaticClass(), At, FRotator(0.f, Yaw, 0.f), Params);
+	if (!T)
+	{
+		return;
+	}
+	T->Setup(Move.Shape, FillTime, Move.Hit, this, Team, EBabelTelegraphStyle::Ally, /*bAutoDetonate*/ true, Move.LingerSeconds);
+	if (Move.Kind == EBabelArtKind::Zone)
+	{
+		// The ground is the move: every tick is the full hit, minus the shove.
+		FBabelAttack ZoneHit = Move.Hit;
+		ZoneHit.Knockback = 0.f;
+		ZoneHit.PoiseDamage *= 0.5f;
+		ZoneHit.bUnblockable = true;
+		T->SetLingerHit(ZoneHit);
+	}
+
+	// Per-enemy rewards (heal, stamina, cooldown) on the landing and every lingering tick.
+	TWeakObjectPtr<ABabelCharacter> WeakThis(this);
+	const float HealPer = Move.HealPerHit;
+	const float StaminaPer = Move.StaminaPerHit;
+	const float RefundPer = Move.CooldownRefundPerHit;
+	auto Reward = [WeakThis, HealPer, StaminaPer, RefundPer, Slot](int32 NumHit)
+	{
+		ABabelCharacter* Self = WeakThis.Get();
+		if (!Self || NumHit <= 0 || Self->IsDead())
+		{
+			return;
+		}
+		if (HealPer > 0.f) { Self->Heal(HealPer * NumHit); }
+		if (StaminaPer > 0.f) { Self->RefundStamina(StaminaPer * NumHit); }
+		if (RefundPer > 0.f)
+		{
+			float& ReadyAt = Slot == WeaponArtSlot ? Self->WeaponArtReadyTime : Self->SkillReadyTimes[FMath::Clamp(Slot, 0, BabelSkills::MaxSlots - 1)];
+			ReadyAt -= RefundPer * NumHit;
+		}
+	};
+	T->OnLanded.AddLambda([WeakThis, Reward](int32 NumHit)
+	{
+		// Landing a big move freezes the frame like a heavy hit.
+		if (WeakThis.IsValid() && NumHit > 0)
+		{
+			WeakThis->StartHitStop(WeakThis->HitStopDuration * 1.8f);
+		}
+		Reward(NumHit);
+	});
+	if (HealPer > 0.f || StaminaPer > 0.f || RefundPer > 0.f)
+	{
+		T->OnLingerTick.AddLambda(Reward);
+	}
+}
+
+void ABabelCharacter::ReleaseSpecialMove(const FBabelWeaponArt& Move, int32 Slot)
+{
+	const FVector Forward = GetActorForwardVector();
+	const float HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	FVector Feet = GetActorLocation() - FVector(0.f, 0.f, HalfHeight - 2.f);
+	float Yaw = GetActorRotation().Yaw;
+	float FillTime = 0.06f;
+
+	switch (Move.Kind)
+	{
+	case EBabelArtKind::Burst:
+	case EBabelArtKind::Nova:
+		ProceduralAnim->Strike(Forward, 1.2f);
+		ProceduralAnim->Land(1.f);
+		break;
+
+	case EBabelArtKind::Wave:
+		// The fill racing down the lane is the shockwave.
+		FillTime = 0.15f;
+		ProceduralAnim->Strike(Forward, 1.4f);
+		ProceduralAnim->Land(1.4f);
+		break;
+
+	case EBabelArtKind::Thrust:
+		LaunchCharacter(Forward * Move.TravelDistance * 6.f, true, false);
+		FillTime = 0.1f;
+		ProceduralAnim->Strike(Forward, 1.5f);
+		break;
+
+	case EBabelArtKind::Dash:
+		// Lands as the dash ends, along the whole path.
+		FillTime = 0.22f;
+		ProceduralAnim->Strike(Forward, 1.f);
+		break;
+
+	case EBabelArtKind::Volley:
 		ProceduralAnim->Strike(-Forward, 0.5f);
 		break;
+
+	case EBabelArtKind::Leap:
+	{
+		// A ballistic arc that lands exactly as the circle on the floor fills.
+		const FVector Landing = Move.bPlaceAtTarget ? PickMovePoint(Move) : Feet + Forward * Move.TravelDistance;
+		const float Air = GetMoveTravelTime(Move);
+		const float Gravity = FMath::Abs(GetCharacterMovement()->GetGravityZ());
+		const FVector Horizontal = (Landing - Feet) * FVector(1.f, 1.f, 0.f) / Air;
+		LaunchCharacter(Horizontal + FVector(0.f, 0.f, 0.5f * Gravity * Air), true, true);
+		if (!Horizontal.IsNearlyZero())
+		{
+			Yaw = Horizontal.Rotation().Yaw;
+			SetActorRotation(FRotator(0.f, Yaw, 0.f));
+		}
+		Feet = Landing;
+		FillTime = Air;
+		ProceduralAnim->Strike(Forward, 0.8f);
+		break;
 	}
+
+	case EBabelArtKind::Blink:
+	{
+		// Behind the target if one is in reach, otherwise straight ahead. Arrive facing them.
+		FVector Dest = Feet + Forward * Move.TravelDistance;
+		ABabelCharacter* Target = GetLockTarget() ? GetLockTarget() : FindNearestEnemy(Move.TravelDistance + 200.f);
+		if (Move.bPlaceAtTarget && Target)
+		{
+			const FVector TargetFeet = Target->GetActorLocation() - FVector(0.f, 0.f, Target->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - 2.f);
+			const FVector Through = ((TargetFeet - Feet) * FVector(1.f, 1.f, 0.f)).GetSafeNormal();
+			Dest = TargetFeet + Through * (Target->GetCapsuleComponent()->GetScaledCapsuleRadius() + GetCapsuleComponent()->GetScaledCapsuleRadius() + 40.f);
+		}
+		const FVector Origin = GetActorLocation();
+		const FRotator Facing = Target ? ((Target->GetActorLocation() - Dest) * FVector(1.f, 1.f, 0.f)).Rotation() : GetActorRotation();
+		if (!TeleportTo(Dest + FVector(0.f, 0.f, HalfHeight), FRotator(0.f, Facing.Yaw, 0.f)))
+		{
+			// Something's in the way: blink as far as the floor allows.
+			SetActorLocation(Dest + FVector(0.f, 0.f, HalfHeight), /*bSweep*/ true);
+			SetActorRotation(FRotator(0.f, Facing.Yaw, 0.f));
+		}
+		if (bDrawCombatDebug)
+		{
+			DrawDebugLine(GetWorld(), Origin, GetActorLocation(), FColor(120, 160, 255), false, 0.35f, 0, 3.f);
+		}
+		Feet = GetActorLocation() - FVector(0.f, 0.f, HalfHeight - 2.f);
+		Yaw = Facing.Yaw;
+		FlashHit(FLinearColor(0.4f, 0.6f, 1.f), 0.12f);
+		ProceduralAnim->Land(0.8f);
+		break;
 	}
+
+	case EBabelArtKind::Warcry:
+		ProceduralAnim->Strike(Forward, 0.4f);
+		ProceduralAnim->Land(0.7f);
+		break;
+
+	case EBabelArtKind::Zone:
+		if (Move.bPlaceAtTarget)
+		{
+			Feet = PickMovePoint(Move);
+		}
+		FillTime = 0.25f;
+		ProceduralAnim->Strike(Forward, 0.6f);
+		break;
+	}
+
+	if (Move.Buff.IsSet())
+	{
+		AddBuff(Move.Buff);
+	}
+	FireMoveHit(Move, Feet, Yaw, FillTime, Slot);
+	OnSpecialMoveReleased(Move);
+
+	// Echo: the same hit again, weaker, a moment after this one lands.
+	if (Move.bEcho)
+	{
+		FBabelWeaponArt Echo = Move;
+		Echo.bEcho = false;
+		Echo.Buff = FBabelMoveBuff();
+		Echo.Hit.BaseDamage = FMath::Max(1, FMath::RoundToInt(Move.Hit.BaseDamage * Move.EchoDamageScale));
+		Echo.Hit.PoiseDamage *= Move.EchoDamageScale;
+		Echo.LingerSeconds = 0.f;
+		const FText EchoName = FText::Format(NSLOCTEXT("Babel", "EchoFmt", "{0} (echo)"), Move.Name);
+		Echo.Hit.DisplayName = EchoName;
+		const FVector EchoAt = Feet;
+		const float EchoYaw = Yaw;
+		FTimerHandle EchoTimer;
+		GetWorldTimerManager().SetTimer(EchoTimer, FTimerDelegate::CreateWeakLambda(this, [this, Echo, EchoAt, EchoYaw, Slot]()
+		{
+			if (!bIsDead)
+			{
+				// Blinks and leaps echo where you are now; everything else where it first landed.
+				const bool bFollow = Echo.Kind == EBabelArtKind::Blink;
+				const FVector At = bFollow ? GetActorLocation() - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - 2.f) : EchoAt;
+				FireMoveHit(Echo, At, EchoYaw, 0.12f, Slot);
+				ProceduralAnim->Land(0.5f);
+			}
+		}), FillTime + Move.EchoDelay, false);
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Buffs
+
+void ABabelCharacter::AddBuff(const FBabelMoveBuff& Buff)
+{
+	if (Buff.HealOnCast > 0.f)
+	{
+		Heal(Buff.HealOnCast);
+	}
+	if (Buff.StaminaOnCast > 0.f)
+	{
+		RefundStamina(Buff.StaminaOnCast);
+	}
+	if (!Buff.HasDuration())
+	{
+		return;
+	}
+
+	// Recasting the same buff refreshes it instead of stacking.
+	const FString Label = Buff.Label.ToString();
+	for (int32 i = ActiveBuffs.Num() - 1; i >= 0; --i)
+	{
+		if (ActiveBuffs[i].Buff.Label.ToString() == Label)
+		{
+			if (ActiveBuffs[i].bHoldsHyperArmor)
+			{
+				AbilitySystem->RemoveLooseGameplayTag(BabelTags::State_HyperArmor);
+			}
+			ActiveBuffs.RemoveAt(i);
+		}
+	}
+
+	FBabelActiveBuff& Active = ActiveBuffs.AddDefaulted_GetRef();
+	Active.Buff = Buff;
+	Active.EndTime = GetWorld()->GetTimeSeconds() + Buff.Duration;
+	if (Buff.bHyperArmor)
+	{
+		AbilitySystem->AddLooseGameplayTag(BabelTags::State_HyperArmor);
+		Active.bHoldsHyperArmor = true;
+	}
+	UpdateWalkSpeed();
+	Popup(Label.ToUpper(), FString::Printf(TEXT("%.0fs"), Buff.Duration), FLinearColor(1.f, 0.8f, 0.3f));
+}
+
+void ABabelCharacter::TickBuffs()
+{
+	if (ActiveBuffs.Num() == 0)
+	{
+		return;
+	}
+	const float Now = GetWorld()->GetTimeSeconds();
+	bool bChanged = false;
+	for (int32 i = ActiveBuffs.Num() - 1; i >= 0; --i)
+	{
+		if (Now >= ActiveBuffs[i].EndTime)
+		{
+			if (ActiveBuffs[i].bHoldsHyperArmor)
+			{
+				AbilitySystem->RemoveLooseGameplayTag(BabelTags::State_HyperArmor);
+			}
+			ActiveBuffs.RemoveAt(i);
+			bChanged = true;
+		}
+	}
+	if (bChanged)
+	{
+		UpdateWalkSpeed();
+	}
+}
+
+void ABabelCharacter::ClearBuffs()
+{
+	for (const FBabelActiveBuff& Active : ActiveBuffs)
+	{
+		if (Active.bHoldsHyperArmor && AbilitySystem)
+		{
+			AbilitySystem->RemoveLooseGameplayTag(BabelTags::State_HyperArmor);
+		}
+	}
+	ActiveBuffs.Reset();
+	UpdateWalkSpeed();
+}
+
+void ABabelCharacter::UpdateWalkSpeed()
+{
+	UCharacterMovementComponent* Move = GetCharacterMovement();
+	if (!Move)
+	{
+		return;
+	}
+	if (BaseWalkSpeed <= 0.f)
+	{
+		BaseWalkSpeed = Move->MaxWalkSpeed;
+	}
+	float Scale = 1.f;
+	for (const FBabelActiveBuff& Active : ActiveBuffs)
+	{
+		Scale *= FMath::Max(0.1f, Active.Buff.MoveSpeedScale);
+	}
+	Move->MaxWalkSpeed = BaseWalkSpeed * Scale;
+}
+
+int32 ABabelCharacter::GetBuffFlatDamage() const
+{
+	int32 Total = 0;
+	for (const FBabelActiveBuff& Active : ActiveBuffs) { Total += Active.Buff.FlatDamage; }
+	return Total;
+}
+
+float ABabelCharacter::GetBuffDefense() const
+{
+	float Total = 0.f;
+	for (const FBabelActiveBuff& Active : ActiveBuffs) { Total += Active.Buff.DefenseBonus; }
+	return Total;
+}
+
+int32 ABabelCharacter::GetBuffCritDrop() const
+{
+	int32 Total = 0;
+	for (const FBabelActiveBuff& Active : ActiveBuffs) { Total += Active.Buff.CritThresholdDrop; }
+	return Total;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -812,7 +1209,7 @@ float ABabelCharacter::GetDefenseRating(EBabelDamageType Type) const
 	case EBabelDamageType::Mystical: Rating = Attributes->GetWard(); break;
 	}
 	// Sunder strips every defense.
-	return FMath::Max(0.f, Rating - StatusEffects.DefensePenalty());
+	return FMath::Max(0.f, Rating + GetBuffDefense() - StatusEffects.DefensePenalty());
 }
 
 const FBabelAttack& ABabelCharacter::GetAttack(bool bHeavy) const
@@ -994,6 +1391,10 @@ FBabelRollContext ABabelCharacter::MakeAttackRollContext(const FBabelAttack& Att
 		const int32 Step = (ComboIndex + LightCombo.Num() - 1) % LightCombo.Num();
 		Ctx.FlatBonus += FMath::Min(3, Step);
 	}
+
+	// Buffs from war cries, smoke and the wheel.
+	Ctx.FlatBonus += GetBuffFlatDamage();
+	Ctx.CritThreshold = FMath::Max(2, Ctx.CritThreshold - GetBuffCritDrop());
 
 	// Perfect Read: primed by dodging through a hit.
 	if (bPerfectReadReady)
@@ -1335,11 +1736,18 @@ void ABabelCharacter::ReportToGameMode(ABabelCharacter* Attacker, const FBabelAt
 
 void ABabelCharacter::ApplyKnockback(const FVector& From, float Strength)
 {
-	if (Strength <= 0.f)
+	if (FMath::IsNearlyZero(Strength))
 	{
 		return;
 	}
-	const FVector Away = (GetActorLocation() - From).GetSafeNormal2D();
+	// Negative strength pulls toward the source (chain hooks), never much past it.
+	const FVector ToSelf = GetActorLocation() - From;
+	const FVector Away = ToSelf.GetSafeNormal2D();
+	if (Strength < 0.f)
+	{
+		const float MaxPull = ToSelf.Size2D() * 3.5f; // roughly the launch speed that stops at the source's feet
+		Strength = -FMath::Min(-Strength, MaxPull);
+	}
 	LaunchCharacter(Away * Strength, true, false);
 }
 
@@ -1399,6 +1807,7 @@ void ABabelCharacter::Die(ABabelCharacter* Killer)
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	ProceduralAnim->SetStaggered(false);
 	StatusEffects.ClearAll();
+	ClearBuffs();
 	OnDeathBegin(Killer);
 
 	USkeletalMeshComponent* MeshComp = GetMesh();

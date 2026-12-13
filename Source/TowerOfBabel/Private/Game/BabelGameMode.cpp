@@ -7,6 +7,7 @@
 #include "Data/BabelEnemyCatalog.h"
 #include "Characters/BabelRivalCharacter.h"
 #include "Data/BabelCatalog.h"
+#include "Data/BabelSkillCatalog.h"
 #include "EngineUtils.h"
 #include "Game/BabelArena.h"
 #include "GameFramework/PlayerController.h"
@@ -315,8 +316,8 @@ void ABabelGameMode::OnEnemyDied(ABabelEnemyCharacter* Enemy)
 	{
 		Player->Heal(Player->GetMaxHealth() * WaveClearHealFraction);
 	}
-	Banner = TEXT("THE FLOOR FALLS SILENT.  A RIVAL STEPS FORWARD.");
-	GetWorldTimerManager().SetTimer(PhaseTimer, this, &ABabelGameMode::StartDuel, 2.2f, false);
+	Banner = TEXT("THE FLOOR FALLS SILENT.");
+	GetWorldTimerManager().SetTimer(PhaseTimer, this, &ABabelGameMode::BeginSkillShrine, 1.6f, false);
 }
 
 bool ABabelGameMode::RequestAttackToken(AActor* Attacker, bool bPriority)
@@ -431,6 +432,9 @@ void ABabelGameMode::SpawnRival()
 		}
 		Build->AutoSpendStatPoints();
 
+		// Rivals climbed too: one skill pick per floor behind them, like the player.
+		Build->AutoAdvanceSkills(FloorIndex + (bSummit ? 1 : 0), GetFloor().Force, RunRng);
+
 		const int32 NumAugments = FMath::Min(FloorIndex + (bSummit ? 2 : 0), 8);
 		for (int32 i = 0; i < NumAugments; ++i)
 		{
@@ -536,6 +540,8 @@ void ABabelGameMode::BeginRewards()
 		}
 	}
 
+	QueueRuneIfPending(Build, RewardQueue.Num());
+
 	{
 		// A rival duel drops gear: pick one of two, or leave both.
 		FBabelRewardStep Step;
@@ -614,6 +620,34 @@ void ABabelGameMode::ChooseOption(int32 Index)
 			bAccepted = true; // leave it
 		}
 		break;
+
+	case EBabelRewardKind::Skill:
+		if (Step.Options.IsValidIndex(Index))
+		{
+			const bool bKnown = Build->FindLearnedSkill(Step.Options[Index]) != nullptr;
+			bAccepted = Build->AdvanceSkill(Step.Options[Index]);
+			const FBabelSkillDef* Def = BabelSkillCatalog::FindSkill(Step.Options[Index]);
+			if (bAccepted && Def)
+			{
+				const FBabelLearnedSkill* Learned = Build->FindLearnedSkill(Def->Id);
+				ReportCombat(bKnown
+					? FString::Printf(TEXT("%s rises to rank %d."), *Def->GetName().ToString(), Learned ? Learned->Rank : 0)
+					: FString::Printf(TEXT("Learned %s."), *Def->GetName().ToString()));
+			}
+		}
+		break;
+
+	case EBabelRewardKind::Rune:
+		if (Step.Options.IsValidIndex(Index))
+		{
+			bAccepted = Build->ChooseRune(Step.Subject, Index);
+			const FBabelSkillDef* Def = BabelSkillCatalog::FindSkill(Step.Subject);
+			if (bAccepted && Def && Def->Runes.IsValidIndex(Index))
+			{
+				ReportCombat(FString::Printf(TEXT("%s: %s."), *Def->GetName().ToString(), *Def->Runes[Index].Name.ToString()));
+			}
+		}
+		break;
 	}
 
 	if (!bAccepted)
@@ -627,6 +661,11 @@ void ABabelGameMode::ChooseOption(int32 Index)
 	}
 
 	RewardQueue.RemoveAt(0);
+	if (Step.Kind == EBabelRewardKind::Skill)
+	{
+		// Rank 3 just happened: choose the rune right away, while the choice is fresh.
+		QueueRuneIfPending(Build, 0);
+	}
 	if (RewardQueue.Num() == 0)
 	{
 		FinishRewards();
@@ -637,8 +676,61 @@ void ABabelGameMode::FinishRewards()
 {
 	SetPaused(false);
 	RewardQueue.Reset();
+	if (bDuelAfterRewards)
+	{
+		bDuelAfterRewards = false;
+		Phase = EBabelRunPhase::Encounter;
+		Banner = TEXT("A RIVAL STEPS FORWARD.");
+		GetWorldTimerManager().SetTimer(PhaseTimer, this, &ABabelGameMode::StartDuel, 1.2f, false);
+		return;
+	}
 	++FloorIndex;
 	StartFloor();
+}
+
+void ABabelGameMode::BeginSkillShrine()
+{
+	ABabelCharacter* Player = GetPlayerChampion();
+	UBabelBuildComponent* Build = Player ? Player->GetBuild() : nullptr;
+	RewardQueue.Reset();
+	if (Build)
+	{
+		QueueRuneIfPending(Build, 0);
+		FBabelRewardStep Step;
+		Step.Kind = EBabelRewardKind::Skill;
+		Step.Options = Build->RollSkillChoices(SkillChoices, GetFloor().Force, RunRng);
+		if (Step.Options.Num())
+		{
+			RewardQueue.Add(Step);
+		}
+	}
+	if (RewardQueue.Num() == 0)
+	{
+		StartDuel();
+		return;
+	}
+	bDuelAfterRewards = true;
+	Phase = EBabelRunPhase::Reward;
+	Banner = TEXT("THE TOWER TEACHES YOU");
+	SetPaused(true);
+}
+
+void ABabelGameMode::QueueRuneIfPending(UBabelBuildComponent* Build, int32 InsertAt)
+{
+	const FName Pending = Build ? Build->GetSkillAwaitingRune() : NAME_None;
+	const FBabelSkillDef* Def = BabelSkillCatalog::FindSkill(Pending);
+	if (!Def || RewardQueue.ContainsByPredicate([Pending](const FBabelRewardStep& S) { return S.Kind == EBabelRewardKind::Rune && S.Subject == Pending; }))
+	{
+		return;
+	}
+	FBabelRewardStep Step;
+	Step.Kind = EBabelRewardKind::Rune;
+	Step.Subject = Pending;
+	for (const FBabelSkillRune& Rune : Def->Runes)
+	{
+		Step.Options.Add(Rune.Id);
+	}
+	RewardQueue.Insert(Step, FMath::Clamp(InsertAt, 0, RewardQueue.Num()));
 }
 
 void ABabelGameMode::SetPaused(bool bPaused)
