@@ -59,6 +59,8 @@ Presses during recovery are buffered for 0.3 s, so a quick follow-up comes out a
   | Sidestep (left or right) | 75% | 85% | 70% | 85% | Slip a swing and stay in range to punish |
   | Backstep (back, or no stick) | 55% | 55% | 50% | 70% | Make space cheaply; it won't pass through much |
 - **Movement.** Champions have weight: the first steps are quick and the last bit of top speed eases in; turns are tight when slow and wide at a run; reversing at speed plants a **pivot** (hard brake, fast turn) instead of skating; stops take a step or two. Locked on, strafing sideways is 88% speed and backing away 72%.
+- **Stick and aim.** The stick has a radial dead zone and a response curve, so half tilt is a deliberate walk. Attacks aim at the enemy you're pushing toward (a 70 degree cone), not just the nearest one. The attack's step-in is magnetised: it carries you to striking distance of that enemy and no further.
+- **Landing.** A hard landing costs a short beat (up to 0.18 s) before you can roll again.
 - **Sprint.** Keep holding dodge after the roll to sprint at 145% speed for 14 stamina a second. Not while locked on; stamina doesn't refill while you run.
 - **Block and parry.** Hold block to take 20% damage from the front and pay stamina instead. Run out and your guard breaks (long stagger). The first 0.18 s of raising the guard is a **parry**: no damage, and the attacker staggers for 1.1 s.
 - **Poise and stagger.** Every hit removes poise (the gold line). At 0 you stagger and it refills. It regenerates after 2 s without being hit.
@@ -83,6 +85,24 @@ Lose and the run ends (press 1 to climb again). Beat the Summit and the Architec
 ## Enemies: telegraphed, heavy, dodgeable
 
 Enemies fight like Hades: every attack shows its shape on the ground first, fills up, flashes, then lands hard, then leaves the enemy open.
+
+**Fewer, better fights (the encounter director)**
+
+Waves no longer arrive all at once. Each wave is a threat budget, planned and paced like Hades:
+- **Roles.** Every enemy has a job, read from its kit: **Brute** (slow, tough, frontline), **Skirmisher** (fast, charges and leaps, hits and runs), **Ranged** (keeps its distance), **Controller** (novas, crosses, vortexes), **Summoner** (kill it first) and **Elite**.
+- **Planned order.** Frontline first, support behind it, the elite last as the wave's crescendo. Every wave of two or more has a melee enemy.
+- **Small opening.** Two enemies open a wave (three from floor 5). The rest wait in reserve.
+- **Field cap.** Reinforcements only come in while the threat on the field is under the cap (3 on floor 1, +1 every two floors, at most 7), at most one every 3.2 s on floor 1 (2 s late). When the field is down to one enemy the next comes straight away, so there's no dead time.
+- **Composition rules on the field.** Ranged never outnumber melee, one summoner, one elite, and a controller per 3 threat of cap.
+- **Spawn spots by role.** Brutes rise 5 to 7.5 m from you and walk in; shooters rise 8 to 11 m away. Every spawn shows a violet circle for 1.2 s, with a sound.
+- Tunables on the game mode: `FieldThreatScale` (raise it for a Diablo-style horde), `WaveBreather`, `MaxAliveEnemies` (7).
+
+**How they move and choose**
+- **Slots.** Enemies spread out around you instead of piling up. Two come from the same side (a 100 degree arc), three take 200 degrees, four or more surround you. Slots are handed out in the order bodies already stand, so nobody crosses the circle.
+- **Waiting their turn.** Only a few enemies may wind up at once (attack tokens). The rest **hover just outside reach**, facing you and drifting sideways, so you can see the threat coming. Whoever gets a token closes in.
+- **Weight.** Movement intent is smoothed per role: brutes lumber into a turn, skirmishers dart. Near you they face you and strafe; far away they run.
+- **Variety.** The attack used last is a third as likely next time, and attacks whose range fits the distance are preferred.
+- **Pressure.** After recovering, skirmishers hop back out of reach (hit and run). Brutes (25%) and elites (45%) sometimes press straight into their next attack, which is still telegraphed.
 
 **Reading telegraphs**
 - **Red** shape: block, parry (strikes only) or dodge.
@@ -240,6 +260,20 @@ Statuses land on clean hits only (not blocks or parries). Burn and bleed kills a
 - **Augments:** every dice augment from the design doc (Loaded Die, Second Chance, Weighted Dice, Sixes Explode, Snake Eyes, Heavy Hand, Brutal Rolls, Quick Hands, Perfect Read, Spellblade, Gambler's Edge, Juggernaut's Fortune, Tower's Favor), plus combat and stat augments. The spell-only ones (Arcane Dice, Echo Cast, Trickshot Scholar) are listed but not offered until spells exist.
 - **Readable power:** the character sheet (C) shows hit range, average and DPS per attack, crit chance, each defense with its % and effective HP, all gear and set progress, augments, and the modifier stack that explains every number. Every hit's popup shows its dice, e.g. `CRIT 24 PHYSICAL (9 + [6] + 4) x1.5  6! +1`.
 
+## Sound design
+
+Every sound is a **cue** (`EBabelSoundCue`, 33 of them) that code asks for by meaning: footstep, heavy swing, crushing hit, parry, unblockable telegraph and so on. `UBabelAudioSubsystem` decides what plays.
+
+- **Works with no assets.** A built-in synth (`BabelSynth`) renders a placeholder for every cue: thumps with pitch sweeps, filtered noise whooshes, metallic rings for parries and blocks, dice clicks, a war drum for a new wave and a gong when it's cleared. Each cue has four variations.
+- **Your sounds replace it cue by cue.** Make a `BabelSoundSet` data asset, fill any cues you have (several variations each), and set it as **Sound Set** on the game mode. Empty cues still use the synth until you turn off `bSynthFallback`.
+- **No machine-gunning.** Random variation (never the same one twice in a row), random pitch, a minimum gap per cue, and a cap on how many of a cue can play at once.
+- **Impacts say what happened.** Physical, crushing and mystical hits each have their own sound. Bigger hits are louder and deeper. Crits add a bright sting, staggers a groan, and getting hit adds a hurt layer. Blocks clank, guard breaks crack, and parries ring long and clear.
+- **Hear what you can't see.** Red telegraphs tick, orange (unblockable) ones sound a rising horn, spawns rumble up out of the floor, and big areas boom when they land even if they miss. A heavy attack's wind-up creaks.
+- **Footsteps match the legs.** Steps are timed by distance travelled and stride length (longer strides at a run and on bigger bodies), so they line up with or without animation. Brutes and golems have heavy footfalls; floaters are silent. With real animations, put **Babel Footstep** notifies on the foot plants and tick `bFootstepsFromAnimNotifies`. **Babel Sound Cue** notifies play any cue on any frame.
+- **Ducking.** Parries, perfect dodges, crits, guard breaks and explosions dip the music for a moment so the big moment cuts through.
+- **Adaptive music.** Give the sound set four looping stems that share a tempo and length: Calm, Combat, Danger and Rival. They play in sync and mix by **combat intensity**, which goes up with how full the field is and how low your health is. Calm and Combat crossfade at equal power, Danger comes in on top when it's bad, and the Rival theme takes over during duels. Intensity rises fast and falls slowly.
+- **Low health.** Below 30% health a heartbeat starts and speeds up as you get closer to death, and the music muffles through a closing low-pass filter.
+
 ## Code map
 
 | Path | What it does |
@@ -251,6 +285,10 @@ Statuses land on clean hits only (not blocks or parries). Burn and bleed kills a
 | `GAS/BabelAttributeSet` | Health, stamina, resistances |
 | `GAS/BabelGA_Attack`, `BabelGA_Dodge`, `BabelGA_Block` | Committed attack (timer or montage driven), dodge, block/parry, as gameplay abilities |
 | `Animation/BabelAnimInstance` | C++ parent for Anim Blueprints: speed, direction, lean, lock-on strafe, combat states, fatigue, gait (start/stop/pivot), turn in place, foot IK |
+| `Game/BabelEncounter` | Encounter director rules: enemy roles, wave planning, field threat cap, reinforcement picks, spawn bands |
+| `AI/BabelEnemyTactics` | Enemy slots around the target, hover distance, steering weight, attack variety, hit and run, pressing |
+| `Audio/BabelAudioTypes`, `BabelAudioSubsystem`, `BabelSynth` | Sound cues and sound sets, the audio subsystem (voices, ducking, adaptive music, heartbeat), placeholder synth |
+| `Animation/BabelAnimNotify_Sound` | Babel Footstep and Babel Sound Cue notifies |
 | `Movement/BabelMovementComponent` | Champion movement: acceleration curve, speed-aware turning, pivots, strafe speeds, sprint, stop prediction; directional dodge shapes |
 | `Animation/BabelAnimNotify_GameplayEvent` | Notify that tells an attack when it hits and when the chain window opens |
 | `Characters/BabelCharacter` | Shared champion: hit detection, parry, block, poise, riposte, knockback, death, regen, lock-on |

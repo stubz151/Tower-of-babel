@@ -1,4 +1,6 @@
 #include "Characters/BabelEnemyCharacter.h"
+#include "AI/BabelEnemyTactics.h"
+#include "Audio/BabelAudioSubsystem.h"
 
 #include "AIController.h"
 #include "Animation/BabelProceduralAnimComponent.h"
@@ -104,6 +106,9 @@ void ABabelEnemyCharacter::InitNonChampion()
 	BaseColor = Def->Color;
 	SetActorScale3D(FVector(Def->Scale));
 	GetCharacterMovement()->MaxWalkSpeed = Def->MoveSpeed * (HasAffix(EBabelEliteAffix::Hasted) ? 1.3f : 1.f);
+	Role = BabelEncounter::RoleOf(*Def);
+	// Floaters drift silently; totems slide on their base.
+	bFootstepsFromAnimNotifies = Def->Body == EBabelEnemyBody::Floater;
 
 	// The kit: the catalog's attacks, bent and extended by affixes.
 	Kit = Def->Attacks;
@@ -298,6 +303,18 @@ FBabelRollContext ABabelEnemyCharacter::MakeAttackRollContext(const FBabelAttack
 // ---------------------------------------------------------------------------------------------------------------------
 // Brain
 
+bool ABabelEnemyCharacter::IsHeavyFooted() const
+{
+	const FBabelEnemyDef* Def = GetDef();
+	return Def && (Def->Body == EBabelEnemyBody::Brute || Def->Body == EBabelEnemyBody::Totem || Def->Scale >= 1.25f);
+}
+
+float ABabelEnemyCharacter::GetFootstepScale() const
+{
+	const FBabelEnemyDef* Def = GetDef();
+	return Def ? Def->Scale : 1.f;
+}
+
 ABabelCharacter* ABabelEnemyCharacter::FindTarget()
 {
 	ABabelCharacter* Target = GetLockTarget();
@@ -383,6 +400,23 @@ void ABabelEnemyCharacter::Tick(float DeltaSeconds)
 			State = EBabelEnemyState::Reposition;
 			StateTime = 0.f;
 			NextDecisionTime = GetWorld()->GetTimeSeconds() + Rng.FRandRange(0.25f, 0.9f);
+			SmoothedMove = FVector::ZeroVector;
+			if (Target)
+			{
+				const float D = FVector::Dist2D(Target->GetActorLocation(), GetActorLocation());
+				if (BabelTactics::DisengagesAfterAttack(Role) && D < 350.f)
+				{
+					// Hit and run: a hop back out of reach.
+					const FVector Back = (GetActorLocation() - Target->GetActorLocation()).GetSafeNormal2D();
+					LaunchCharacter(Back * 650.f + FVector(0.f, 0.f, 180.f), true, true);
+					UBabelAudioSubsystem::Play(this, EBabelSoundCue::DodgeStep, GetActorLocation(), 0.8f);
+				}
+				else if (D < 320.f && Rng.FRand() < BabelTactics::PressChance(Role, IsElite()))
+				{
+					// Press the attack: the next swing comes almost at once (still telegraphed).
+					NextDecisionTime = GetWorld()->GetTimeSeconds() + 0.08f;
+				}
+			}
 		}
 		break;
 
@@ -415,19 +449,36 @@ void ABabelEnemyCharacter::TickReposition(float DeltaSeconds, ABabelCharacter* T
 
 	if (Def->MoveSpeed > 0.f)
 	{
+		if (Now >= NextSlotRefresh)
+		{
+			RefreshSlot(Target);
+			NextSlotRefresh = Now + 0.4f;
+		}
+
+		// Stand in our slot around the target: close in when it's our turn, hover at the edge of reach when not.
+		const float Engage = BabelTactics::EngageDistance(Role, Def->PreferredRange, !bWaitingForTurn);
+		const FVector TargetLoc = Target->GetActorLocation();
+		const float SlotYaw = AnchorYaw + BabelTactics::SlotAngle(SlotIndex, SlotCount);
+		const FVector SlotPoint = ClampToArena(TargetLoc + FRotator(0.f, SlotYaw, 0.f).Vector() * Engage);
+		FVector ToSlot = SlotPoint - Me;
+		ToSlot.Z = 0.f;
+		const float SlotDist = ToSlot.Size();
+
 		FVector Move = FVector::ZeroVector;
-		const bool bRanged = Def->PreferredRange > 350.f;
-		if (Dist > Def->PreferredRange + 60.f)
+		if (SlotDist > 40.f)
 		{
-			Move += Dir;
+			// Ease in over the last 1.5 m so bodies settle instead of overshooting.
+			Move += ToSlot / SlotDist * FMath::Clamp(SlotDist / 150.f, 0.25f, 1.f);
 		}
-		else if (bRanged && Dist < Def->PreferredRange - 120.f)
+		// Too close to the target (it walked into us): step back, unless we're about to swing.
+		if (Dist < Engage * 0.6f && bWaitingForTurn)
 		{
-			Move -= Dir; // kite
+			Move -= Dir * 0.8f;
 		}
-		else
+		// Settled: a slow menacing drift sideways, so they're never statues.
+		if (SlotDist < 120.f)
 		{
-			Move += Right * StrafeSign * 0.6f;
+			Move += Right * StrafeSign * 0.3f;
 		}
 
 		// Don't stack: push away from nearby allies.
@@ -439,9 +490,9 @@ void ABabelEnemyCharacter::TickReposition(float DeltaSeconds, ABabelCharacter* T
 			}
 			const FVector Away = Me - It->GetActorLocation();
 			const float D = Away.Size2D();
-			if (D < 240.f && D > 1.f)
+			if (D < 220.f && D > 1.f)
 			{
-				Move += Away.GetSafeNormal2D() * (1.f - D / 240.f) * 1.5f;
+				Move += Away.GetSafeNormal2D() * (1.f - D / 220.f) * 1.2f;
 			}
 		}
 
@@ -451,10 +502,15 @@ void ABabelEnemyCharacter::TickReposition(float DeltaSeconds, ABabelCharacter* T
 			Move += (-Me).GetSafeNormal2D();
 		}
 
-		if (!Move.IsNearlyZero())
+		// Bodies have momentum: the intent turns at the role's pace, not instantly.
+		SmoothedMove = FMath::VInterpTo(SmoothedMove, Move, DeltaSeconds, BabelTactics::SteeringResponsiveness(Role));
+		if (SmoothedMove.SizeSquared() > 0.01f)
 		{
-			AddMovementInput(Move.GetSafeNormal2D(), FMath::Min(1.f, Move.Size()));
+			AddMovementInput(SmoothedMove.GetSafeNormal2D(), FMath::Min(1.f, SmoothedMove.Size()));
 		}
+
+		// Near the fight, face the target and strafe (lock-on movement); far away, run facing where we go.
+		SetLockTarget(Dist < Engage * 1.8f ? Target : nullptr);
 	}
 
 	if (Now >= NextDecisionTime)
@@ -462,6 +518,50 @@ void ABabelEnemyCharacter::TickReposition(float DeltaSeconds, ABabelCharacter* T
 		if (!TryStartAttack(Target))
 		{
 			NextDecisionTime = Now + Rng.FRandRange(0.2f, 0.5f);
+		}
+	}
+}
+
+void ABabelEnemyCharacter::RefreshSlot(const ABabelCharacter* Target)
+{
+	// Everyone in our ring (melee or shooters) around this target, sorted by their angle, so slots are handed
+	// out in the order bodies already stand: nobody crosses the circle to get to theirs.
+	const bool bShooter = Role == EBabelEnemyRole::Ranged || Role == EBabelEnemyRole::Summoner;
+	const FVector Center = Target->GetActorLocation();
+	FVector Sum = FVector::ZeroVector;
+	TArray<TPair<float, const ABabelEnemyCharacter*>> Ring;
+	for (TActorIterator<ABabelEnemyCharacter> It(GetWorld()); It; ++It)
+	{
+		const ABabelEnemyCharacter* E = *It;
+		if (E->IsDead())
+		{
+			continue;
+		}
+		const bool bTheirShooter = E->GetRole() == EBabelEnemyRole::Ranged || E->GetRole() == EBabelEnemyRole::Summoner;
+		if (bTheirShooter != bShooter)
+		{
+			continue;
+		}
+		const FVector Off = (E->GetActorLocation() - Center).GetSafeNormal2D();
+		Sum += Off;
+		Ring.Add(TPair<float, const ABabelEnemyCharacter*>(0.f, E));
+	}
+	// The anchor is where the group as a whole stands: slots fan out from there.
+	AnchorYaw = Sum.IsNearlyZero() ? (GetActorLocation() - Center).Rotation().Yaw : Sum.Rotation().Yaw;
+	for (TPair<float, const ABabelEnemyCharacter*>& Entry : Ring)
+	{
+		const float Yaw = (Entry.Value->GetActorLocation() - Center).Rotation().Yaw;
+		Entry.Key = FRotator::NormalizeAxis(Yaw - AnchorYaw);
+	}
+	Ring.Sort([](const TPair<float, const ABabelEnemyCharacter*>& A, const TPair<float, const ABabelEnemyCharacter*>& B) { return A.Key < B.Key; });
+	SlotCount = FMath::Max(1, Ring.Num());
+	SlotIndex = 0;
+	for (int32 i = 0; i < Ring.Num(); ++i)
+	{
+		if (Ring[i].Value == this)
+		{
+			SlotIndex = i;
+			break;
 		}
 	}
 }
@@ -485,7 +585,7 @@ bool ABabelEnemyCharacter::TryStartAttack(ABabelCharacter* Target)
 		if (Now >= CooldownUntil[i] && Dist >= A.MinRange && Dist <= A.MaxRange)
 		{
 			Options.Add(i);
-			TotalWeight += A.Weight;
+			TotalWeight += BabelTactics::AttackWeight(A.Weight, i == LastAttackIndex, Dist, A.MinRange, A.MaxRange);
 		}
 	}
 	if (Options.Num() == 0)
@@ -497,15 +597,17 @@ bool ABabelEnemyCharacter::TryStartAttack(ABabelCharacter* Target)
 	ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>();
 	if (GM && !GM->RequestAttackToken(this, Def->bElite))
 	{
+		bWaitingForTurn = true;
 		return false;
 	}
+	bWaitingForTurn = false;
 	bHoldsToken = GM != nullptr;
 
 	float Pick = Rng.FRandRange(0.f, TotalWeight);
 	int32 Chosen = Options[0];
 	for (int32 Index : Options)
 	{
-		Pick -= Kit[Index].Weight;
+		Pick -= BabelTactics::AttackWeight(Kit[Index].Weight, Index == LastAttackIndex, Dist, Kit[Index].MinRange, Kit[Index].MaxRange);
 		if (Pick <= 0.f)
 		{
 			Chosen = Index;
@@ -592,6 +694,8 @@ ABabelTelegraphActor* ABabelEnemyCharacter::SpawnHazard(const FVector& Feet, flo
 void ABabelEnemyCharacter::StartAttack(int32 Index, ABabelCharacter* Target)
 {
 	CurrentAttackIndex = Index;
+	LastAttackIndex = Index;
+	SetLockTarget(nullptr); // the attack owns facing now
 	const FBabelEnemyAttackDef& A = Kit[Index];
 	const float Now = GetWorld()->GetTimeSeconds();
 	CooldownUntil[Index] = Now + A.Cooldown;

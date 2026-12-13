@@ -21,7 +21,7 @@ void UBabelGA_Dodge::ActivateAbility(const FGameplayAbilitySpecHandle Handle, co
 	const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
 {
 	ABabelCharacter* Character = GetBabelCharacter();
-	if (!Character || !CommitAbility(Handle, ActorInfo, ActivationInfo))
+	if (!Character || Character->IsRecoveringFromLanding() || !CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;

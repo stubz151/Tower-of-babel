@@ -1,4 +1,5 @@
 #include "Combat/BabelTelegraphActor.h"
+#include "Audio/BabelAudioSubsystem.h"
 
 #include "Characters/BabelCharacter.h"
 #include "Components/CapsuleComponent.h"
@@ -77,6 +78,16 @@ void ABabelTelegraphActor::Setup(const FBabelShapeParams& InShape, float InDurat
 	}
 	RebuildMesh(Outline, 1.f, StyleColor() * 0.35f, 0);
 	RebuildMesh(Fill, 0.f, StyleColor(), 0);
+
+	// Each danger level has its own sound: you can hear an orange slam coming behind you.
+	if (Style == EBabelTelegraphStyle::Unblockable)
+	{
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::TelegraphUnblockable, GetActorLocation());
+	}
+	else if (Style == EBabelTelegraphStyle::Danger && Duration >= 0.3f)
+	{
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::TelegraphDanger, GetActorLocation(), 0.8f);
+	}
 }
 
 float ABabelTelegraphActor::GetFill() const
@@ -256,6 +267,12 @@ int32 ABabelTelegraphActor::Detonate()
 				}
 			}
 		}
+	}
+	// Big areas boom whether they hit or not: a miss should still feel like a near miss.
+	const float Size = FMath::Max(Shape.Radius, Shape.Length * 0.5f);
+	if (!bHarmless && Size >= 180.f)
+	{
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::Explosion, GetActorLocation(), FMath::Clamp(Size / 320.f, 0.5f, 1.4f));
 	}
 	OnLanded.Broadcast(NumHit);
 	return NumHit;

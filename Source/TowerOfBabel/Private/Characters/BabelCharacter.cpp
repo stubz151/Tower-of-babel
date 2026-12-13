@@ -28,6 +28,7 @@
 #include "GAS/BabelGA_Block.h"
 #include "GAS/BabelGA_Dodge.h"
 #include "TimerManager.h"
+#include "Audio/BabelAudioSubsystem.h"
 
 ABabelCharacter::ABabelCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UBabelMovementComponent>(ACharacter::CharacterMovementComponentName))
@@ -418,6 +419,7 @@ void ABabelCharacter::Tick(float DeltaSeconds)
 
 	UpdateFacing(DeltaSeconds);
 	TickSprint(DeltaSeconds);
+	TickFootsteps(DeltaSeconds);
 	RegenerateVitals(DeltaSeconds);
 	TickStatusEffects(DeltaSeconds);
 	if (bIsDead)
@@ -529,6 +531,8 @@ bool ABabelCharacter::TryDodge(FVector WorldDirection)
 		LastDodgeStartTime = GetWorld()->GetTimeSeconds();
 		DodgeStartLocation = GetActorLocation();
 		bPerfectDodgeSpent = false;
+		UBabelAudioSubsystem::Play(this, PendingDodgeShape.Kind == EBabelDodgeKind::Roll ? EBabelSoundCue::DodgeRoll : EBabelSoundCue::DodgeStep,
+			GetActorLocation());
 		ProceduralAnim->Strike(PendingDodgeDirection.IsNearlyZero() ? GetActorForwardVector() : PendingDodgeDirection, 0.35f);
 	}
 	return bDodged;
@@ -546,7 +550,12 @@ void ABabelCharacter::SetWantsSprint(bool bWants)
 	bWantsSprint = bWants;
 	if (UBabelMovementComponent* Move = GetBabelMovement())
 	{
+		const bool bWas = Move->IsSprinting();
 		Move->SetSprinting(bWants && CanMove() && GetStamina() > 1.f);
+		if (!bWas && Move->IsSprinting())
+		{
+			UBabelAudioSubsystem::Play(this, EBabelSoundCue::SprintStart, GetActorLocation());
+		}
 	}
 }
 
@@ -597,6 +606,71 @@ void ABabelCharacter::TickSprint(float DeltaSeconds)
 		return;
 	}
 	SpendStamina(Move->SprintStaminaPerSecond * DeltaSeconds);
+}
+
+void ABabelCharacter::TickFootsteps(float DeltaSeconds)
+{
+	if (bFootstepsFromAnimNotifies || !GetCharacterMovement()->IsMovingOnGround())
+	{
+		return;
+	}
+	const float Speed = GetVelocity().Size2D();
+	if (Speed < 40.f)
+	{
+		// Standing: the next step lands half a stride in, so starting to walk makes a sound straight away.
+		FootstepDistance = FMath::Max(FootstepDistance, BabelAudio::StrideLength(0.f, GetFootstepScale()) * 0.5f);
+		return;
+	}
+	FootstepDistance += Speed * DeltaSeconds;
+	const float Stride = BabelAudio::StrideLength(Speed, GetFootstepScale());
+	if (FootstepDistance >= Stride)
+	{
+		FootstepDistance -= Stride;
+		PlayFootstep();
+	}
+}
+
+void ABabelCharacter::PlayFootstep()
+{
+	const FVector Feet = GetActorLocation() - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	const float SpeedFrac = GetCharacterMovement()->MaxWalkSpeed > 0.f ? GetVelocity().Size2D() / GetCharacterMovement()->MaxWalkSpeed : 0.f;
+	// Running is louder than walking; sprinting louder still.
+	UBabelAudioSubsystem::Play(this, IsHeavyFooted() ? EBabelSoundCue::FootstepHeavy : EBabelSoundCue::Footstep, Feet,
+		FMath::Clamp(0.5f + 0.5f * SpeedFrac, 0.4f, 1.3f));
+}
+
+void ABabelCharacter::PlayHitSounds(const FBabelAttack& Attack, const FBabelDamageResult& Result, EBabelHitOutcome Outcome, bool bCrit, const FVector& HitDirection)
+{
+	const FVector At = GetActorLocation() - HitDirection * 30.f;
+	switch (Outcome)
+	{
+	case EBabelHitOutcome::Blocked:
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::Block, At, Attack.bIsHeavy ? 1.2f : 0.9f);
+		return;
+	case EBabelHitOutcome::GuardBroken:
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::GuardBreak, At);
+		return;
+	default:
+		break;
+	}
+	const FVector2D Shape = BabelAudio::ImpactShape(static_cast<float>(Result.Final), Attack.bIsHeavy, bCrit);
+	UBabelAudioSubsystem::Play(this, BabelAudio::ImpactCue(Attack.DamageType), At, Shape.X, Shape.Y);
+	if (bCrit)
+	{
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::CritSting, At);
+	}
+	if (Outcome == EBabelHitOutcome::Staggered)
+	{
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::Stagger, At);
+	}
+	if (IsPlayerControlled() && Result.Final > 0)
+	{
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::PlayerHurt, At, FMath::Clamp(Result.Final / 15.f, 0.5f, 1.2f));
+	}
+	if (Outcome == EBabelHitOutcome::Killed && !IsPlayerControlled())
+	{
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::EnemyDeath, At, FMath::Clamp(GetMaxHealth() / 80.f, 0.6f, 1.3f));
+	}
 }
 
 bool ABabelCharacter::TryBlock()
@@ -834,6 +908,7 @@ void ABabelCharacter::ReleaseSpecialMove(const FBabelWeaponArt& Move, int32 Slot
 	FVector Feet = GetActorLocation() - FVector(0.f, 0.f, HalfHeight - 2.f);
 	float Yaw = GetActorRotation().Yaw;
 	float FillTime = 0.06f;
+	UBabelAudioSubsystem::Play(this, Move.Kind == EBabelArtKind::Warcry ? EBabelSoundCue::BuffCast : EBabelSoundCue::SkillCast, GetActorLocation());
 
 	switch (Move.Kind)
 	{
@@ -1354,9 +1429,46 @@ void ABabelCharacter::SpendStamina(float Amount)
 	LastStaminaSpendTime = GetWorld()->GetTimeSeconds();
 }
 
+FVector ABabelCharacter::GetAimInputDirection() const
+{
+	const FVector Accel = GetCharacterMovement()->GetCurrentAcceleration();
+	return Accel.IsNearlyZero() ? FVector::ZeroVector : Accel.GetSafeNormal2D();
+}
+
+ABabelCharacter* ABabelCharacter::FindAimTarget(float MaxDistance) const
+{
+	const FVector Input = GetAimInputDirection();
+	ABabelCharacter* Best = nullptr;
+	float BestScore = TNumericLimits<float>::Max();
+	for (TActorIterator<ABabelCharacter> It(GetWorld()); It; ++It)
+	{
+		ABabelCharacter* Other = *It;
+		if (Other == this || Other->IsDead() || Other->GetTeam() == Team)
+		{
+			continue;
+		}
+		const float Score = BabelMovement::AimScore(Other->GetActorLocation() - GetActorLocation(), Input, MaxDistance, 70.f);
+		if (Score >= 0.f && Score < BestScore)
+		{
+			BestScore = Score;
+			Best = Other;
+		}
+	}
+	// Pushing away from everyone: swing where the stick points, don't snap back to the nearest enemy.
+	return Best;
+}
+
+float ABabelCharacter::GetAttackLungeDistance(const FBabelAttack& Attack) const
+{
+	const ABabelCharacter* Target = LockTarget.IsValid() ? LockTarget.Get() : FindAimTarget(Attack.Range + 250.f);
+	const float Dist = Target ? FVector::Dist2D(Target->GetActorLocation(), GetActorLocation())
+		- Target->GetCapsuleComponent()->GetScaledCapsuleRadius() : 0.f;
+	return BabelMovement::MagnetLunge(Dist, Attack.Range, Attack.LungeDistance, Target != nullptr);
+}
+
 void ABabelCharacter::FaceBestTarget()
 {
-	ABabelCharacter* Target = LockTarget.IsValid() ? LockTarget.Get() : FindNearestEnemy(450.f);
+	ABabelCharacter* Target = LockTarget.IsValid() ? LockTarget.Get() : FindAimTarget(450.f);
 	if (!Target)
 	{
 		if (!LastMoveDirection.IsNearlyZero() && IsPlayerControlled())
@@ -1377,6 +1489,11 @@ void ABabelCharacter::BeginAttack(const FBabelAttack& Attack)
 	HitExpectedTime = WindupStartTime + Attack.Windup * WindupMultiplier;
 	bTelegraphing = true;
 	GetCharacterMovement()->StopMovementImmediately();
+	if (Attack.bIsHeavy)
+	{
+		// Heavies creak as they coil: an audio tell to go with the gold ring.
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::WindupHeavy, GetActorLocation());
+	}
 }
 
 void ABabelCharacter::EndTelegraph()
@@ -1387,6 +1504,8 @@ void ABabelCharacter::EndTelegraph()
 void ABabelCharacter::PerformAttackHit(const FBabelAttack& Attack)
 {
 	bTelegraphing = false;
+	UBabelAudioSubsystem::Play(this, Attack.bIsHeavy ? EBabelSoundCue::SwingHeavy : EBabelSoundCue::SwingLight, GetActorLocation(),
+		Attack.bIsHeavy ? 1.f : 0.85f);
 
 	const FVector Origin = GetActorLocation();
 	const FVector Forward = GetActorForwardVector();
@@ -1537,6 +1656,7 @@ void ABabelCharacter::HandleDodgedHit(const FBabelAttack& Attack)
 	}
 	bPerfectDodgeSpent = true;
 	LastPerfectDodgeTime = Now;
+	UBabelAudioSubsystem::Play(this, EBabelSoundCue::PerfectDodge, GetActorLocation());
 
 	// Perfect dodge: the world slows for a breath, and your build cashes in.
 	RefundStamina(Build && Build->HasAugment(EBabelAugmentEffect::Slipstream) ? 25.f : 12.f);
@@ -1617,6 +1737,7 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 		None.Damage.Type = Attack.DamageType;
 		Attacker->BeginStagger(ParriedStaggerDuration);
 		StartHitStop(HitStopDuration * 2.f);
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::Parry, GetActorLocation() + ToSource * 50.f);
 		ReportToGameMode(Attacker, Attack, None, EBabelHitOutcome::Parried);
 		OnHitTaken.Broadcast(Attacker, None.Damage, EBabelHitOutcome::Parried);
 		Attacker->OnHitLanded.Broadcast(this, None.Damage, EBabelHitOutcome::Parried);
@@ -1755,6 +1876,7 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 	{
 		StartHitStop(Attack.PoiseDamage >= 40.f || Roll.bCrit ? HitStopDuration * 1.6f : HitStopDuration);
 	}
+	PlayHitSounds(Attack, Result, Outcome, Roll.bCrit, -ToSource);
 	ReportToGameMode(Attacker, Attack, Roll, Outcome);
 	OnHitTaken.Broadcast(Attacker, Result, Outcome);
 	Attacker->OnHitLanded.Broadcast(this, Result, Outcome);
@@ -1876,7 +1998,12 @@ void ABabelCharacter::Landed(const FHitResult& Hit)
 {
 	Super::Landed(Hit);
 	// Heavier landings squash more.
-	ProceduralAnim->Land(FMath::Clamp(-GetVelocity().Z / 900.f, 0.2f, 1.5f));
+	const float Impact = FMath::Clamp(-GetVelocity().Z / 900.f, 0.2f, 1.5f);
+	ProceduralAnim->Land(Impact);
+	UBabelAudioSubsystem::Play(this, EBabelSoundCue::Land, GetActorLocation(), FMath::Clamp(Impact, 0.4f, 1.4f));
+	// A hard landing costs a beat: you can't sprint or roll out of it instantly (Hades-style weight).
+	LandRecoveryUntil = GetWorld()->GetTimeSeconds() + FMath::Lerp(0.f, 0.18f, FMath::Clamp(Impact - 0.5f, 0.f, 1.f));
+	FootstepDistance = 0.f;
 }
 
 void ABabelCharacter::Die(ABabelCharacter* Killer)

@@ -5,6 +5,8 @@
 #include "Characters/BabelPlayerCharacter.h"
 #include "Combat/BabelTelegraphActor.h"
 #include "Data/BabelEnemyCatalog.h"
+#include "Game/BabelEncounter.h"
+#include "Audio/BabelAudioSubsystem.h"
 #include "Characters/BabelRivalCharacter.h"
 #include "Data/BabelCatalog.h"
 #include "Data/BabelSkillCatalog.h"
@@ -96,6 +98,11 @@ void ABabelGameMode::StartPlay()
 {
 	Super::StartPlay();
 
+	if (UBabelAudioSubsystem* Audio = GetWorld()->GetSubsystem<UBabelAudioSubsystem>())
+	{
+		Audio->SetSoundSet(SoundSet);
+	}
+
 	if (RunSeed != 0)
 	{
 		RunRng.Initialize(RunSeed);
@@ -145,6 +152,8 @@ void ABabelGameMode::StartFloor()
 	AttackTokens.Reset();
 	AliveEnemies.Reset();
 	PendingSpawns = 0;
+	PendingIds.Reset();
+	WaveReserve.Reset();
 	WaveIndex = 0;
 
 	if (ABabelCharacter* Player = GetPlayerChampion())
@@ -207,9 +216,10 @@ void ABabelGameMode::SpawnWave()
 		return;
 	}
 	const int32 Budget = BaseWaveThreat + FloorIndex + WaveIndex;
-	const TArray<FName> Wave = BabelEnemyCatalog::RollWave(GetFloor().Force, Budget, RunRng);
+	WaveReserve = BabelEncounter::PlanWave(GetFloor().Force, Budget, RunRng);
 
 	Banner = FString::Printf(TEXT("WAVE %d / %d"), WaveIndex + 1, NumWaves);
+	UBabelAudioSubsystem::Play(this, EBabelSoundCue::WaveStart, FVector::ZeroVector, 1.f);
 	FTimerHandle ClearBanner;
 	GetWorldTimerManager().SetTimer(ClearBanner, FTimerDelegate::CreateWeakLambda(this, [this]()
 	{
@@ -219,16 +229,180 @@ void ABabelGameMode::SpawnWave()
 		}
 	}), 2.f, false);
 
-	for (int32 i = 0; i < Wave.Num(); ++i)
-	{
-		// Spawns ripple in, not all at once.
-		QueueSpawn(Wave[i], PickSpawnPoint(), SpawnWarningTime + i * 0.25f, false);
-	}
-
-	if (Wave.Num() == 0)
+	if (WaveReserve.Num() == 0)
 	{
 		OnEnemyDied(nullptr);
+		return;
 	}
+
+	// The opening group: a couple of bodies that fit the field, rippling in. The rest wait in reserve.
+	const int32 Cap = FMath::Max(1, FMath::RoundToInt(BabelEncounter::FieldThreatCap(FloorIndex) * FieldThreatScale));
+	const int32 Opening = BabelEncounter::OpeningGroupSize(FloorIndex);
+	for (int32 n = 0; n < Opening; ++n)
+	{
+		const int32 Index = BabelEncounter::PickNextReinforcement(WaveReserve, GetFieldRoles(), GetFieldThreat(), Cap);
+		if (Index == INDEX_NONE)
+		{
+			break;
+		}
+		const FName Id = WaveReserve[Index];
+		WaveReserve.RemoveAt(Index);
+		const FBabelEnemyDef* Def = BabelEnemyCatalog::FindEnemy(Id);
+		const EBabelEnemyRole Role = Def ? BabelEncounter::RoleOf(*Def) : EBabelEnemyRole::Brute;
+		PendingIds.Add(Id);
+		QueueSpawn(Id, PickSpawnPointForRole(Role), SpawnWarningTime + n * 0.6f, false);
+	}
+	NextReinforceTime = GetWorld()->GetTimeSeconds() + SpawnWarningTime + BabelEncounter::ReinforceInterval(FloorIndex);
+	GetWorldTimerManager().SetTimer(DirectorTimer, this, &ABabelGameMode::TickDirector, 0.5f, true);
+}
+
+void ABabelGameMode::TickDirector()
+{
+	if (Phase != EBabelRunPhase::Encounter || WaveReserve.Num() == 0)
+	{
+		GetWorldTimerManager().ClearTimer(DirectorTimer);
+		return;
+	}
+	const float Now = GetWorld()->GetTimeSeconds();
+	// The last one or two on the field: don't leave the player waiting on an empty arena.
+	const bool bThin = GetEnemiesOnField() <= 1;
+	if (Now < NextReinforceTime && !bThin)
+	{
+		return;
+	}
+	const int32 Cap = FMath::Max(1, FMath::RoundToInt(BabelEncounter::FieldThreatCap(FloorIndex) * FieldThreatScale));
+	const int32 Index = BabelEncounter::PickNextReinforcement(WaveReserve, GetFieldRoles(), GetFieldThreat(), Cap);
+	if (Index != INDEX_NONE)
+	{
+		SendReinforcement(Index);
+		NextReinforceTime = Now + BabelEncounter::ReinforceInterval(FloorIndex);
+	}
+}
+
+void ABabelGameMode::SendReinforcement(int32 Index)
+{
+	if (!WaveReserve.IsValidIndex(Index))
+	{
+		return;
+	}
+	const FName Id = WaveReserve[Index];
+	WaveReserve.RemoveAt(Index);
+	const FBabelEnemyDef* Def = BabelEnemyCatalog::FindEnemy(Id);
+	const EBabelEnemyRole Role = Def ? BabelEncounter::RoleOf(*Def) : EBabelEnemyRole::Brute;
+	PendingIds.Add(Id);
+	QueueSpawn(Id, PickSpawnPointForRole(Role), SpawnWarningTime, false);
+	if (Def && Def->bElite)
+	{
+		ReportCombat(FString::Printf(TEXT("%s joins the fight."), *Def->Name.ToString()));
+	}
+}
+
+TArray<EBabelEnemyRole> ABabelGameMode::GetFieldRoles() const
+{
+	TArray<EBabelEnemyRole> Roles;
+	auto AddId = [&Roles](FName Id)
+	{
+		if (const FBabelEnemyDef* Def = BabelEnemyCatalog::FindEnemy(Id))
+		{
+			Roles.Add(BabelEncounter::RoleOf(*Def));
+		}
+	};
+	for (const TWeakObjectPtr<ABabelEnemyCharacter>& E : AliveEnemies)
+	{
+		if (E.IsValid() && !E->IsDead() && !E->IsSummoned())
+		{
+			AddId(E->GetEnemyId());
+		}
+	}
+	for (const FName& Id : PendingIds)
+	{
+		AddId(Id);
+	}
+	return Roles;
+}
+
+int32 ABabelGameMode::GetFieldThreat() const
+{
+	int32 Threat = 0;
+	int32 SummonCount = 0;
+	for (const TWeakObjectPtr<ABabelEnemyCharacter>& E : AliveEnemies)
+	{
+		if (!E.IsValid() || E->IsDead())
+		{
+			continue;
+		}
+		if (E->IsSummoned())
+		{
+			++SummonCount;
+			continue;
+		}
+		if (const FBabelEnemyDef* Def = BabelEnemyCatalog::FindEnemy(E->GetEnemyId()))
+		{
+			Threat += Def->Threat;
+		}
+	}
+	for (const FName& Id : PendingIds)
+	{
+		if (const FBabelEnemyDef* Def = BabelEnemyCatalog::FindEnemy(Id))
+		{
+			Threat += Def->Threat;
+		}
+	}
+	return Threat + (SummonCount + 1) / 2;
+}
+
+int32 ABabelGameMode::GetEnemiesOnField() const
+{
+	int32 Count = PendingSpawns;
+	for (const TWeakObjectPtr<ABabelEnemyCharacter>& E : AliveEnemies)
+	{
+		if (E.IsValid() && !E->IsDead())
+		{
+			++Count;
+		}
+	}
+	return Count;
+}
+
+float ABabelGameMode::GetCombatIntensity() const
+{
+	const ABabelCharacter* Player = GetPlayerChampion();
+	const float HealthFrac = Player ? Player->GetHealth() / FMath::Max(1.f, Player->GetMaxHealth()) : 1.f;
+	const int32 Cap = FMath::Max(1, FMath::RoundToInt(BabelEncounter::FieldThreatCap(FloorIndex) * FieldThreatScale));
+	return BabelAudio::CombatIntensity(Phase == EBabelRunPhase::Encounter, Phase == EBabelRunPhase::Duel && CurrentRival.IsValid(),
+		GetFieldThreat(), Cap, HealthFrac);
+}
+
+FVector ABabelGameMode::PickSpawnPointForRole(EBabelEnemyRole Role)
+{
+	const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(this, 0);
+	const FVector PlayerLoc = PlayerPawn ? PlayerPawn->GetActorLocation() : FVector::ZeroVector;
+	const FVector2D Band = BabelEncounter::SpawnDistanceBand(Role);
+	const float Limit = 1150.f; // inside the arena walls
+	for (int32 Try = 0; Try < 16; ++Try)
+	{
+		const float Angle = RunRng.FRandRange(0.f, 2.f * PI);
+		const float Radius = RunRng.FRandRange(Band.X, Band.Y);
+		const FVector P(PlayerLoc.X + FMath::Cos(Angle) * Radius, PlayerLoc.Y + FMath::Sin(Angle) * Radius, 0.f);
+		if (FMath::Abs(P.X) > Limit || FMath::Abs(P.Y) > Limit)
+		{
+			continue;
+		}
+		bool bCrowded = false;
+		for (const TWeakObjectPtr<ABabelEnemyCharacter>& E : AliveEnemies)
+		{
+			if (E.IsValid() && FVector::Dist2D(E->GetActorLocation(), P) < 220.f)
+			{
+				bCrowded = true;
+				break;
+			}
+		}
+		if (!bCrowded)
+		{
+			return P;
+		}
+	}
+	return PickSpawnPoint();
 }
 
 void ABabelGameMode::QueueSpawn(FName EnemyId, FVector Location, float Delay, bool bSummoned)
@@ -244,6 +418,7 @@ void ABabelGameMode::QueueSpawn(FName EnemyId, FVector Location, float Delay, bo
 		Shape.Radius = 90.f;
 		Marker->Setup(Shape, Delay, FBabelAttack(), nullptr, -1, EBabelTelegraphStyle::Spawn);
 	}
+	UBabelAudioSubsystem::Play(this, EBabelSoundCue::SpawnRise, Location, 0.8f);
 	FTimerHandle SpawnTimer;
 	GetWorldTimerManager().SetTimer(SpawnTimer, FTimerDelegate::CreateWeakLambda(this, [this, EnemyId, Location, bSummoned]()
 	{
@@ -253,7 +428,7 @@ void ABabelGameMode::QueueSpawn(FName EnemyId, FVector Location, float Delay, bo
 
 bool ABabelGameMode::SummonEnemy(FName EnemyId, FVector Location, float Delay)
 {
-	if (Phase != EBabelRunPhase::Encounter || !BabelEnemyCatalog::FindEnemy(EnemyId) || GetEnemiesRemaining() >= MaxAliveEnemies)
+	if (Phase != EBabelRunPhase::Encounter || !BabelEnemyCatalog::FindEnemy(EnemyId) || GetEnemiesOnField() >= MaxAliveEnemies)
 	{
 		return false;
 	}
@@ -264,6 +439,10 @@ bool ABabelGameMode::SummonEnemy(FName EnemyId, FVector Location, float Delay)
 void ABabelGameMode::SpawnEnemyAt(FName EnemyId, FVector Location, bool bSummoned)
 {
 	PendingSpawns = FMath::Max(0, PendingSpawns - 1);
+	if (!bSummoned)
+	{
+		PendingIds.RemoveSingle(EnemyId);
+	}
 	if (Phase != EBabelRunPhase::Encounter || !EnemyClass)
 	{
 		return;
@@ -294,15 +473,7 @@ void ABabelGameMode::SpawnEnemyAt(FName EnemyId, FVector Location, bool bSummone
 
 int32 ABabelGameMode::GetEnemiesRemaining() const
 {
-	int32 Count = PendingSpawns;
-	for (const TWeakObjectPtr<ABabelEnemyCharacter>& E : AliveEnemies)
-	{
-		if (E.IsValid() && !E->IsDead())
-		{
-			++Count;
-		}
-	}
-	return Count;
+	return GetEnemiesOnField() + WaveReserve.Num();
 }
 
 void ABabelGameMode::OnEnemyDied(ABabelEnemyCharacter* Enemy)
@@ -315,16 +486,26 @@ void ABabelGameMode::OnEnemyDied(ABabelEnemyCharacter* Enemy)
 	}
 	AliveEnemies.RemoveAll([](const TWeakObjectPtr<ABabelEnemyCharacter>& E) { return !E.IsValid() || E->IsDead(); });
 
-	if (Phase != EBabelRunPhase::Encounter || GetEnemiesRemaining() > 0)
+	if (Phase != EBabelRunPhase::Encounter)
 	{
 		return;
 	}
+	if (GetEnemiesRemaining() > 0)
+	{
+		if (WaveReserve.Num() > 0 && GetEnemiesOnField() == 0)
+		{
+			TickDirector(); // nothing left on the field: the next one comes now
+		}
+		return;
+	}
 
+	GetWorldTimerManager().ClearTimer(DirectorTimer);
+	UBabelAudioSubsystem::Play(this, EBabelSoundCue::WaveClear, FVector::ZeroVector, 1.f);
 	if (WaveIndex + 1 < NumWaves)
 	{
 		++WaveIndex;
 		Banner = TEXT("WAVE CLEARED");
-		GetWorldTimerManager().SetTimer(PhaseTimer, this, &ABabelGameMode::SpawnWave, 1.8f, false);
+		GetWorldTimerManager().SetTimer(PhaseTimer, this, &ABabelGameMode::SpawnWave, WaveBreather, false);
 		return;
 	}
 
@@ -585,6 +766,10 @@ void ABabelGameMode::BeginRewards()
 
 void ABabelGameMode::ChooseOption(int32 Index)
 {
+	if (Phase == EBabelRunPhase::Reward)
+	{
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::RewardPick, FVector::ZeroVector);
+	}
 	if (Phase == EBabelRunPhase::RunOver || Phase == EBabelRunPhase::Victory)
 	{
 		if (Index == 0)

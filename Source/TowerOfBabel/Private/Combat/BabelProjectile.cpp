@@ -1,4 +1,5 @@
 #include "Combat/BabelProjectile.h"
+#include "Audio/BabelAudioSubsystem.h"
 
 #include "Characters/BabelCharacter.h"
 #include "Components/CapsuleComponent.h"
@@ -51,6 +52,7 @@ void ABabelProjectile::Launch(const FBabelAttack& InHit, ABabelCharacter* InSour
 	SetActorScale3D(FVector(Radius / 50.f));
 	SetActorRotation(Velocity.Rotation());
 	bLaunched = true;
+	UBabelAudioSubsystem::Play(this, EBabelSoundCue::ProjectileFire, GetActorLocation(), FMath::Clamp(InRadius / 30.f, 0.6f, 1.3f));
 
 	SetColor(Hit.DamageType == EBabelDamageType::Mystical ? FLinearColor(1.f, 0.55f, 0.15f) * 8.f : FLinearColor(0.9f, 0.85f, 0.7f) * 4.f);
 }

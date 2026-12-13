@@ -57,6 +57,51 @@ namespace BabelMovement
 		return A > 0.f ? EBabelDodgeKind::SidestepRight : EBabelDodgeKind::SidestepLeft;
 	}
 
+	FVector2D ShapeStick(const FVector2D& Raw, float DeadZone)
+	{
+		const float Mag = Raw.Size();
+		if (Mag <= DeadZone || Mag < KINDA_SMALL_NUMBER)
+		{
+			return FVector2D::ZeroVector;
+		}
+		const float T = FMath::Clamp((Mag - DeadZone) / FMath::Max(0.01f, 1.f - DeadZone), 0.f, 1.f);
+		// Blend of linear and squared: fine control low, full speed reachable.
+		const float Curved = 0.4f * T + 0.6f * T * T;
+		return Raw / Mag * Curved;
+	}
+
+	float AimScore(const FVector& ToTarget, const FVector& InputDir, float MaxDistance, float ConeDegrees)
+	{
+		const FVector Flat(ToTarget.X, ToTarget.Y, 0.f);
+		const float Dist = Flat.Size();
+		if (Dist > MaxDistance)
+		{
+			return -1.f;
+		}
+		const FVector In(InputDir.X, InputDir.Y, 0.f);
+		if (In.IsNearlyZero() || Dist < 1.f)
+		{
+			return Dist;
+		}
+		const float Angle = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Flat / Dist, In.GetSafeNormal()), -1.f, 1.f)));
+		if (Angle > ConeDegrees)
+		{
+			return -1.f;
+		}
+		// Angle matters as much as distance: the enemy you're pushing toward beats the nearest one.
+		return Dist * (1.f + 1.5f * Angle / FMath::Max(1.f, ConeDegrees));
+	}
+
+	float MagnetLunge(float DistanceToTarget, float AttackRange, float BaseLunge, bool bHasTarget)
+	{
+		if (!bHasTarget)
+		{
+			return BaseLunge;
+		}
+		const float Ideal = AttackRange * 0.65f;
+		return FMath::Clamp(DistanceToTarget - Ideal, 0.f, BaseLunge * 2.5f);
+	}
+
 	FBabelDodgeShape DodgeShape(EBabelDodgeKind Kind)
 	{
 		FBabelDodgeShape Shape;

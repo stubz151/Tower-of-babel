@@ -40,6 +40,7 @@ public:
 
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual FVector GetAimInputDirection() const override;
 
 	/** 0..1. Shake strength is trauma squared, so small hits barely move the camera and big ones jolt it. */
 	UFUNCTION(BlueprintCallable, Category = "Camera")
@@ -132,6 +133,10 @@ protected:
 	float SprintHoldDelay = 0.3f;
 
 	float DodgePressTime = -100.f;
+
+	/** Radial stick dead zone. Keyboard input is unaffected (always full). */
+	UPROPERTY(EditAnywhere, Category = "Input", meta = (ClampMin = "0", ClampMax = "0.5"))
+	float StickDeadZone = 0.18f;
 
 	UPROPERTY(EditAnywhere, Category = "Input")
 	TObjectPtr<UInputAction> BlockAction;

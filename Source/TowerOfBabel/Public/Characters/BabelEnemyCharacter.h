@@ -4,6 +4,7 @@
 #include "Characters/BabelCharacter.h"
 #include "Data/BabelEnemyTypes.h"
 #include "Combat/BabelTelegraphActor.h"
+#include "Game/BabelEncounter.h"
 #include "BabelEnemyCharacter.generated.h"
 
 class UStaticMesh;
@@ -56,6 +57,7 @@ public:
 	bool IsSummoned() const { return bSummoned; }
 
 	FName GetEnemyId() const { return EnemyId; }
+	EBabelEnemyRole GetRole() const { return Role; }
 	const FBabelEnemyDef* GetDef() const;
 	EBabelEnemyState GetEnemyState() const { return State; }
 	bool IsElite() const;
@@ -74,6 +76,8 @@ protected:
 	virtual void OnDeathBegin(ABabelCharacter* Killer) override;
 	virtual void FlashHit(const FLinearColor& Color, float Duration) override;
 	virtual FBabelRollContext MakeAttackRollContext(const FBabelAttack& Attack) override;
+	virtual bool IsHeavyFooted() const override;
+	virtual float GetFootstepScale() const override;
 
 	// ---- Brain ----
 	ABabelCharacter* FindTarget();
@@ -169,6 +173,19 @@ private:
 	float NextDecisionTime = 0.f;
 	float NextStrafeFlip = 0.f;
 	float StrafeSign = 1.f;
+
+	// ---- Tactics ----
+	EBabelEnemyRole Role = EBabelEnemyRole::Brute;
+	/** Movement intent, smoothed: bodies lean into a change of direction instead of snapping. */
+	FVector SmoothedMove = FVector::ZeroVector;
+	int32 SlotIndex = 0;
+	int32 SlotCount = 1;
+	float AnchorYaw = 0.f;
+	float NextSlotRefresh = 0.f;
+	/** Asked for a turn to attack and was told to wait: hover at the edge of reach. */
+	bool bWaitingForTurn = false;
+	int32 LastAttackIndex = INDEX_NONE;
+	void RefreshSlot(const ABabelCharacter* Target);
 	float HealthScale = 1.f;
 	int32 DamageBonus = 0;
 	int32 CurrentAttackIndex = INDEX_NONE;

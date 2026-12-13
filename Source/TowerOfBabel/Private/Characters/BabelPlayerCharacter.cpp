@@ -190,9 +190,15 @@ FVector ABabelPlayerCharacter::CameraRelative(const FVector2D& Input) const
 	return Forward * Input.Y + Right * Input.X;
 }
 
+FVector ABabelPlayerCharacter::GetAimInputDirection() const
+{
+	// The stick, even mid-combo when movement is locked: you aim the next swing by pushing toward an enemy.
+	return LastMoveInput.IsNearlyZero() ? FVector::ZeroVector : CameraRelative(LastMoveInput).GetSafeNormal2D();
+}
+
 void ABabelPlayerCharacter::OnMove(const FInputActionValue& Value)
 {
-	LastMoveInput = Value.Get<FVector2D>();
+	LastMoveInput = BabelMovement::ShapeStick(Value.Get<FVector2D>(), StickDeadZone);
 	if (!CanMove() || LastMoveInput.IsNearlyZero())
 	{
 		return;

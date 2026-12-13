@@ -76,6 +76,24 @@ namespace BabelMovement
 
 	/** Distance, timing and cost for a dodge kind. Free (not locked on) dodges are always rolls. */
 	TOWEROFBABEL_API FBabelDodgeShape DodgeShape(EBabelDodgeKind Kind);
+
+	/**
+	 * Stick shaping: a radial dead zone (no drift, no snapping to axes), then a gentle curve so half tilt
+	 * is a deliberate walk and full tilt a run. Direction is kept exactly.
+	 */
+	TOWEROFBABEL_API FVector2D ShapeStick(const FVector2D& Raw, float DeadZone);
+
+	/**
+	 * Aim assist for attacks (Hades style): how good a target is for a swing aimed along InputDir.
+	 * Lower is better; negative means outside the cone or out of reach. No input: plain distance.
+	 */
+	TOWEROFBABEL_API float AimScore(const FVector& ToTarget, const FVector& InputDir, float MaxDistance, float ConeDegrees);
+
+	/**
+	 * How far an attack's step-in should carry you: enough to end at a good striking distance from the
+	 * target, never past it, never more than 2.5x the attack's base lunge. No target: the base lunge.
+	 */
+	TOWEROFBABEL_API float MagnetLunge(float DistanceToTarget, float AttackRange, float BaseLunge, bool bHasTarget);
 }
 
 /**

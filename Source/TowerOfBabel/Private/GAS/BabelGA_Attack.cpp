@@ -132,7 +132,8 @@ void UBabelGA_Attack::OnHitFrame()
 	// Greybox lunge when there is no root motion montage to move us.
 	if (!CurrentAttack.Montage && CurrentAttack.LungeDistance > 0.f)
 	{
-		Character->LaunchCharacter(Character->GetActorForwardVector() * CurrentAttack.LungeDistance * 6.f, true, false);
+		// Magnetised: carries you to striking distance of the target you're swinging at, no further.
+		Character->LaunchCharacter(Character->GetActorForwardVector() * Character->GetAttackLungeDistance(CurrentAttack) * 6.f, true, false);
 	}
 
 	Character->PerformAttackHit(CurrentAttack);

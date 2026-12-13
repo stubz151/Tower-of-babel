@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
 #include "Data/BabelItemTypes.h"
+#include "Game/BabelEncounter.h"
 #include "BabelGameMode.generated.h"
 
 class ABabelCharacter;
@@ -125,7 +126,15 @@ public:
 	// ---- Encounters ----
 	int32 GetWaveIndex() const { return WaveIndex; }
 	int32 GetNumWaves() const { return NumWaves; }
+	/** Everything left in the wave: on the field, rising, and still in reserve. */
 	int32 GetEnemiesRemaining() const;
+	/** Alive or rising right now. */
+	int32 GetEnemiesOnField() const;
+	/** Threat of everything on the field (summons count half, rounded up). For the director and the music. */
+	int32 GetFieldThreat() const;
+	/** 0..1 how hot the fight is: drives the adaptive music. */
+	float GetCombatIntensity() const;
+	EBabelRunPhase GetPhase() const { return Phase; }
 
 	/**
 	 * Enemies take turns: only a few may wind up at once, so the player reads one telegraph at a time.
@@ -177,7 +186,7 @@ protected:
 
 	/** The violet spawn circle shows this long before an enemy rises. */
 	UPROPERTY(EditAnywhere, Category = "Babel|Encounters")
-	float SpawnWarningTime = 0.9f;
+	float SpawnWarningTime = 1.2f;
 
 	/** Skills offered at the shrine when a floor's waves fall. */
 	UPROPERTY(EditAnywhere, Category = "Babel|Skills")
@@ -185,7 +194,19 @@ protected:
 
 	/** Summons stop here so a caller can't flood the arena. */
 	UPROPERTY(EditAnywhere, Category = "Babel|Encounters")
-	int32 MaxAliveEnemies = 10;
+	int32 MaxAliveEnemies = 7;
+
+	/** Scales the director's field threat cap. 1 = Hades-like pacing; raise for a Diablo-like horde. */
+	UPROPERTY(EditAnywhere, Category = "Babel|Encounters", meta = (ClampMin = "0.5"))
+	float FieldThreatScale = 1.f;
+
+	/** Breather between waves, seconds. */
+	UPROPERTY(EditAnywhere, Category = "Babel|Encounters")
+	float WaveBreather = 3.f;
+
+	/** Optional sound set (cues and music). Without one, the built-in synth plays placeholder sounds. */
+	UPROPERTY(EditAnywhere, Category = "Babel|Audio")
+	TObjectPtr<class UBabelSoundSet> SoundSet;
 
 	/** Health back when the last wave falls, before the rival. */
 	UPROPERTY(EditAnywhere, Category = "Babel|Encounters", meta = (ClampMin = "0", ClampMax = "1"))
@@ -217,6 +238,12 @@ private:
 	void PickRivalOrder();
 	void StartFloor();
 	void SpawnWave();
+	/** Every half second during a wave: send in a reinforcement when the field has room. */
+	void TickDirector();
+	/** Queue the reserve entry at Index (removes it). */
+	void SendReinforcement(int32 Index);
+	TArray<EBabelEnemyRole> GetFieldRoles() const;
+	FVector PickSpawnPointForRole(EBabelEnemyRole Role);
 	void SpawnEnemyAt(FName EnemyId, FVector Location, bool bSummoned = false);
 	/** A violet warning circle, then the spawn. */
 	void QueueSpawn(FName EnemyId, FVector Location, float Delay, bool bSummoned);
@@ -256,6 +283,12 @@ private:
 	int32 WaveIndex = 0;
 	int32 NumWaves = 0;
 	int32 PendingSpawns = 0;
+	/** Planned enemies not yet sent in this wave, in order. */
+	TArray<FName> WaveReserve;
+	/** Ids of spawns that are still rising (counted by the director). */
+	TArray<FName> PendingIds;
+	float NextReinforceTime = 0.f;
+	FTimerHandle DirectorTimer;
 	TArray<TWeakObjectPtr<ABabelEnemyCharacter>> AliveEnemies;
 	TArray<TWeakObjectPtr<AActor>> AttackTokens;
 };

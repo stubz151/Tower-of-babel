@@ -326,6 +326,36 @@ protected:
 	void ClearBuffs();
 	void UpdateWalkSpeed();
 	void TickSprint(float DeltaSeconds);
+	/** Footsteps from distance travelled (stride length by speed), so they match the legs with or without animation. */
+	void TickFootsteps(float DeltaSeconds);
+	void PlayHitSounds(const FBabelAttack& Attack, const FBabelDamageResult& Result, EBabelHitOutcome Outcome, bool bCrit, const FVector& HitDirection);
+
+public:
+	/** One footstep sound at the feet. Called by stride tracking, or by the Babel Footstep anim notify. */
+	void PlayFootstep();
+
+	/** Where the player (or AI) wants to go right now, world space, for aim assist. Zero if no input. */
+	virtual FVector GetAimInputDirection() const;
+
+	/** Best enemy to swing at: inside a cone around the input, nearest first; no input: nearest. */
+	ABabelCharacter* FindAimTarget(float MaxDistance) const;
+
+	/** Step-in distance for an attack, magnetised to the target so swings connect without sliding through. */
+	float GetAttackLungeDistance(const FBabelAttack& Attack) const;
+
+	/** Heavy footfalls (brutes, golems). */
+	virtual bool IsHeavyFooted() const { return false; }
+	/** Body size for stride length. */
+	virtual float GetFootstepScale() const { return 1.f; }
+
+	/** True until a hard landing's recovery ends. */
+	bool IsRecoveringFromLanding() const { return GetWorld() && GetWorld()->GetTimeSeconds() < LandRecoveryUntil; }
+
+	/** Set when real locomotion animations carry Babel Footstep notifies: stride tracking stops. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Babel|Audio")
+	bool bFootstepsFromAnimNotifies = false;
+
+protected:
 	/** Camera kick and similar on release. Players override. */
 	virtual void OnSpecialMoveReleased(const FBabelWeaponArt& Move) {}
 	bool TryDeathSave(float& InOutHealth);
@@ -497,6 +527,8 @@ private:
 	FVector PendingDodgeDirection = FVector::ZeroVector;
 	FBabelDodgeShape PendingDodgeShape;
 	bool bWantsSprint = false;
+	float FootstepDistance = 0.f;
+	float LandRecoveryUntil = -1.f;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimMontage> DodgeForwardMontage;
