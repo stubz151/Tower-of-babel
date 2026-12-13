@@ -134,6 +134,22 @@ public:
 	bool RequestAttackToken(AActor* Attacker, bool bPriority);
 	void ReleaseAttackToken(AActor* Attacker);
 
+	/**
+	 * An enemy calls for help (summons, splitters). A violet circle warns for Delay + the spawn warning,
+	 * then it rises. Summons have no affixes and don't split. Refused past MaxAliveEnemies.
+	 */
+	bool SummonEnemy(FName EnemyId, FVector Location, float Delay);
+
+	// ---- Rerolls ----
+	/** Rerolls left this run (R or gamepad X on an augment, skill or gear screen). */
+	int32 GetRerollsLeft() const { return FMath::Max(0, RerollsLeft); }
+	bool CanRerollCurrent() const;
+	/** Roll the current reward screen again. */
+	UFUNCTION(BlueprintCallable, Category = "Babel|Run")
+	void RerollCurrent();
+	/** 1, plus your LUCK modifier: lucky champions get more second looks. */
+	static int32 StartingRerolls(int32 Luck);
+
 	/** Global slow motion for a moment (perfect dodges). Extends rather than stacks. */
 	void TriggerSlowMo(float Dilation, float RealSeconds);
 
@@ -167,6 +183,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Babel|Skills")
 	int32 SkillChoices = 3;
 
+	/** Summons stop here so a caller can't flood the arena. */
+	UPROPERTY(EditAnywhere, Category = "Babel|Encounters")
+	int32 MaxAliveEnemies = 10;
+
 	/** Health back when the last wave falls, before the rival. */
 	UPROPERTY(EditAnywhere, Category = "Babel|Encounters", meta = (ClampMin = "0", ClampMax = "1"))
 	float WaveClearHealFraction = 0.25f;
@@ -197,7 +217,11 @@ private:
 	void PickRivalOrder();
 	void StartFloor();
 	void SpawnWave();
-	void SpawnEnemyAt(FName EnemyId, FVector Location);
+	void SpawnEnemyAt(FName EnemyId, FVector Location, bool bSummoned = false);
+	/** A violet warning circle, then the spawn. */
+	void QueueSpawn(FName EnemyId, FVector Location, float Delay, bool bSummoned);
+	/** Refill the options of a reward step (first roll and rerolls). */
+	void RollStepOptions(FBabelRewardStep& Step, UBabelBuildComponent* Build);
 	void OnEnemyDied(ABabelEnemyCharacter* Enemy);
 	FVector PickSpawnPoint();
 	void StartDuel();
@@ -222,6 +246,8 @@ private:
 	TArray<FBabelRewardStep> RewardQueue;
 	/** The current reward screen is the skill shrine: the rival follows it, not the next floor. */
 	bool bDuelAfterRewards = false;
+	/** -1 until the first reward screen, when the player's LUCK sets it. */
+	int32 RerollsLeft = -1;
 	TWeakObjectPtr<ABabelCharacter> CurrentRival;
 	FRandomStream RunRng;
 	FTimerHandle PhaseTimer;

@@ -122,6 +122,10 @@ struct FBabelAttack
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hit", meta = (ClampMin = "1", ClampMax = "3"))
 	int32 HitsPerSwing = 1;
 
+	/** A learned skill's hit (not a weapon swing). Keen Mind and Follow Through care. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hit")
+	bool bIsSkill = false;
+
 	/** Can't be blocked (orange telegraph). Dodge it, or take Stonewall. Parries still work unless bUnparryable. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hit")
 	bool bUnblockable = false;

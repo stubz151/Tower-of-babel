@@ -337,6 +337,184 @@ namespace BabelEnemyCatalog
 				L.Add(E);
 			}
 
+			// =========================================================================================== NEW: spokes, pulls, callers
+			{
+				FBabelEnemyDef E = Enemy("SlagGolem", LOCTEXT("SlagGolem", "Slag Golem"),
+					LOCTEXT("SlagGolemL", "Kiln waste that learned to stand. It cracks the floor in a cross, then an X."),
+					EBabelForce::Neutral, EBabelEnemyBody::Brute, Mudbrick * 0.6f, 70.f, 60.f, 220.f, 260.f, 2);
+				E.Scale = 1.2f;
+				E.Armor = 30.f;
+				E.Stats.Strength = 14;
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("SlagCross", "Slag Cross"), M::Cross, Lane(620.f, 120.f), 1.1f, 7, 1, 6, D::Crushing, 0.f, 600.f, 5.f, 1.3f, 35.f, 350.f);
+					A.Count = 4;
+					A.Spread = 0.f;
+					A.LingerSeconds = 1.5f;
+					A.bHyperArmor = true;
+					E.Attacks.Add(A);
+				}
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("SlagSaltire", "Slag Saltire"), M::Cross, Lane(620.f, 120.f), 1.1f, 7, 1, 6, D::Crushing, 0.f, 600.f, 5.f, 1.3f, 35.f, 350.f);
+					A.Count = 4;
+					A.Spread = 45.f;
+					A.bHyperArmor = true;
+					E.Attacks.Add(A);
+				}
+				E.Attacks.Add(Atk(LOCTEXT("SlagFist", "Slag Fist"), M::Strike, Circle(170.f), 0.75f, 6, 1, 6, D::Crushing, 0.f, 220.f, 2.5f, 1.f, 30.f, 400.f));
+				L.Add(E);
+			}
+			{
+				FBabelEnemyDef E = Enemy("KilnOverseer", LOCTEXT("KilnOverseer", "Kiln Overseer"),
+					LOCTEXT("KilnOverseerL", "Cracks the whip and the thralls come running. Kill it first or drown in mudbrick."),
+					EBabelForce::Neutral, EBabelEnemyBody::Humanoid, Mudbrick * 1.5f, 120.f, 70.f, 280.f, 480.f, 4);
+				E.bElite = true;
+				E.Scale = 1.3f;
+				E.Armor = 25.f;
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("CrackTheWhip", "Crack the Whip"), M::Summon, Circle(90.f), 1.0f, 0, 0, 4, D::Physical, 0.f, 2000.f, 11.f, 1.0f);
+					A.SummonId = "KilnThrall";
+					A.Count = 2;
+					A.Weight = 1.5f;
+					E.Attacks.Add(A);
+				}
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("WhipLash", "Whip Lash"), M::Strike, Lane(560.f, 90.f), 0.8f, 7, 1, 6, D::Physical, 0.f, 560.f, 3.f, 1.f, 25.f, -400.f);
+					A.Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Bleed, 1.f);
+					E.Attacks.Add(A); // the lash drags you in
+				}
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("OverseerStomp", "Overseer's Stomp"), M::Nova, Ring(150.f, 420.f), 0.95f, 8, 1, 6, D::Crushing, 0.f, 420.f, 6.f, 1.2f, 40.f, 450.f);
+					A.bHyperArmor = true;
+					E.Attacks.Add(A);
+				}
+				L.Add(E);
+			}
+			{
+				FBabelEnemyDef E = Enemy("CenserBearer", LOCTEXT("CenserBearer", "Censer Bearer"),
+					LOCTEXT("CenserBearerL", "Swings holy smoke that drags the faithless toward it. Run, then dodge out as it lands."),
+					EBabelForce::Angelic, EBabelEnemyBody::Humanoid, Gold * 0.85f, 55.f, 40.f, 300.f, 380.f, 2);
+				E.Ward = 25.f;
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("IncensePull", "Incense Pull"), M::Vortex, Circle(300.f), 1.3f, 8, 1, 8, D::Mystical, 0.f, 750.f, 7.f, 1.3f, 30.f, 400.f);
+					A.Speed = 230.f; // slower than you walk: you can fight it, but not stand still
+					E.Attacks.Add(A);
+				}
+				E.Attacks.Add(Atk(LOCTEXT("CenserSwing", "Censer Swing"), M::Strike, Cone(240.f, 80.f), 0.8f, 5, 1, 6, D::Mystical, 0.f, 260.f, 2.6f, 0.9f));
+				L.Add(E);
+			}
+			{
+				FBabelEnemyDef E = Enemy("ThroneWheel", LOCTEXT("ThroneWheel", "Throne Wheel"),
+					LOCTEXT("ThroneWheelL", "A wheel within a wheel, rimmed with eyes. Its gaze falls in spokes; stand between them."),
+					EBabelForce::Angelic, EBabelEnemyBody::Floater, Gold * 1.2f, 140.f, 80.f, 240.f, 420.f, 4);
+				E.bElite = true;
+				E.Scale = 1.4f;
+				E.Ward = 40.f;
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("WheelOfEyes", "Wheel of Eyes"), M::Cross, Lane(800.f, 110.f), 1.15f, 9, 1, 8, D::Mystical, 0.f, 800.f, 6.f, 1.2f, 30.f, 300.f);
+					A.Count = 6;
+					A.Spread = 15.f;
+					A.bHyperArmor = true;
+					E.Attacks.Add(A);
+				}
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("Ophanim", "Ophanim Rain"), M::Barrage, Circle(120.f), 1.0f, 7, 1, 6, D::Mystical, 300.f, 1400.f, 6.f, 1.0f, 20.f, 200.f);
+					A.Count = 6;
+					A.Spread = 260.f;
+					A.Stagger = 0.18f;
+					E.Attacks.Add(A);
+				}
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("GazeOfJudgement", "Gaze of Judgement"), M::Vortex, Circle(340.f), 1.3f, 10, 2, 6, D::Mystical, 0.f, 900.f, 9.f, 1.5f, 50.f, 500.f);
+					A.Speed = 260.f;
+					A.bHyperArmor = true;
+					E.Attacks.Add(A);
+				}
+				L.Add(E);
+			}
+			{
+				FBabelEnemyDef E = Enemy("Hellhound", LOCTEXT("Hellhound", "Hellhound"),
+					LOCTEXT("HellhoundL", "They hunt in packs and lunge in short, fast lines. Fragile: one good hit."),
+					EBabelForce::Demonic, EBabelEnemyBody::Beast, Ember * 0.7f, 22.f, 12.f, 450.f, 300.f, 1);
+				E.Scale = 0.85f;
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("Lunge", "Lunge"), M::Charge, Lane(420.f, 110.f), 0.6f, 4, 1, 6, D::Physical, 150.f, 420.f, 2.8f, 0.9f, 15.f, 250.f);
+					A.Speed = 2100.f;
+					A.Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Bleed, 0.5f);
+					E.Attacks.Add(A);
+				}
+				E.Attacks.Add(Atk(LOCTEXT("Bite", "Bite"), M::Strike, Cone(160.f, 40.f), 0.5f, 3, 1, 4, D::Physical, 0.f, 180.f, 1.8f, 0.7f, 10.f, 100.f));
+				L.Add(E);
+			}
+			{
+				FBabelEnemyDef E = Enemy("PitSummoner", LOCTEXT("PitSummoner", "Pit Summoner"),
+					LOCTEXT("PitSummonerL", "Opens little doors in the floor. Imps climb out. Close the summoner, not the doors."),
+					EBabelForce::Demonic, EBabelEnemyBody::Humanoid, Ember * 0.5f, 45.f, 25.f, 280.f, 650.f, 2);
+				E.Ward = 20.f;
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("OpenThePit", "Open the Pit"), M::Summon, Circle(90.f), 1.1f, 0, 0, 4, D::Physical, 200.f, 2000.f, 12.f, 1.0f);
+					A.SummonId = "EmberImp";
+					A.Count = 2;
+					E.Attacks.Add(A);
+				}
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("Hellbolt", "Hellbolt"), M::Projectile, Lane(1000.f, 30.f), 0.8f, 6, 1, 6, D::Mystical, 250.f, 1200.f, 3.2f, 0.9f, 15.f, 200.f);
+					A.Count = 1;
+					A.Speed = 1300.f;
+					A.Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Burn, 0.5f);
+					E.Attacks.Add(A);
+				}
+				L.Add(E);
+			}
+			{
+				FBabelEnemyDef E = Enemy("MireHag", LOCTEXT("MireHag", "Mire Hag"),
+					LOCTEXT("MireHagL", "Pulls you into the bog she carries with her, then drops cold mud where you stand."),
+					EBabelForce::Spirit, EBabelEnemyBody::Humanoid, Teal * 0.6f, 50.f, 30.f, 280.f, 420.f, 2);
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("DrowningPull", "Drowning Pull"), M::Vortex, Circle(260.f), 1.2f, 6, 1, 6, D::Mystical, 0.f, 700.f, 7.f, 1.2f, 25.f, 300.f);
+					A.Speed = 200.f;
+					A.Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Chill, 1.f);
+					E.Attacks.Add(A);
+				}
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("BogDrop", "Bog Drop"), M::Barrage, Circle(140.f), 0.9f, 5, 1, 4, D::Crushing, 0.f, 1000.f, 4.5f, 0.9f, 15.f, 100.f);
+					A.Count = 3;
+					A.Spread = 200.f;
+					A.Stagger = 0.3f;
+					A.LingerSeconds = 2.f;
+					A.Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Chill, 0.5f);
+					E.Attacks.Add(A);
+				}
+				L.Add(E);
+			}
+			{
+				FBabelEnemyDef E = Enemy("StoneGuardian", LOCTEXT("StoneGuardian", "Stone Guardian"),
+					LOCTEXT("StoneGuardianL", "A gate-ward carved with every letter. It writes in spokes: a plus, then an X, then the ground rings."),
+					EBabelForce::Spirit, EBabelEnemyBody::Totem, Teal * 0.9f, 170.f, 110.f, 200.f, 300.f, 4);
+				E.bElite = true;
+				E.Scale = 1.5f;
+				E.Armor = 45.f;
+				E.PoiseDefense = 40.f;
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("GlyphCross", "Glyph Cross"), M::Cross, Lane(900.f, 130.f), 1.1f, 9, 1, 8, D::Crushing, 0.f, 900.f, 5.f, 1.1f, 40.f, 400.f);
+					A.Count = 4;
+					A.bHyperArmor = true;
+					E.Attacks.Add(A);
+				}
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("GlyphSaltire", "Glyph Saltire"), M::Cross, Lane(900.f, 130.f), 1.1f, 9, 1, 8, D::Crushing, 0.f, 900.f, 5.f, 1.1f, 40.f, 400.f);
+					A.Count = 4;
+					A.Spread = 45.f;
+					A.bHyperArmor = true;
+					E.Attacks.Add(A);
+				}
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("GroundRing", "Ground Ring"), M::Nova, Ring(220.f, 620.f), 1.2f, 8, 1, 6, D::Crushing, 0.f, 620.f, 7.f, 1.4f, 40.f, 450.f);
+					A.bHyperArmor = true;
+					E.Attacks.Add(A);
+				}
+				L.Add(E);
+			}
+
 			return L;
 		}();
 		return List;
@@ -398,6 +576,90 @@ namespace BabelEnemyCatalog
 			ThreatBudget -= Def->Threat;
 		}
 		return Wave;
+	}
+
+	FString AffixName(EBabelEliteAffix Affix)
+	{
+		switch (Affix)
+		{
+		case EBabelEliteAffix::Molten:     return TEXT("Molten");
+		case EBabelEliteAffix::Frozen:     return TEXT("Frozen");
+		case EBabelEliteAffix::Vampiric:   return TEXT("Vampiric");
+		case EBabelEliteAffix::Hasted:     return TEXT("Hasted");
+		case EBabelEliteAffix::Shielded:   return TEXT("Shielded");
+		case EBabelEliteAffix::Mortar:     return TEXT("Mortar");
+		case EBabelEliteAffix::Teleporter: return TEXT("Teleporter");
+		case EBabelEliteAffix::Splitter:   return TEXT("Splitter");
+		case EBabelEliteAffix::Vengeful:   return TEXT("Vengeful");
+		default:                           return FString();
+		}
+	}
+
+	FLinearColor AffixColor(EBabelEliteAffix Affix)
+	{
+		switch (Affix)
+		{
+		case EBabelEliteAffix::Molten:     return FLinearColor(1.f, 0.4f, 0.1f);
+		case EBabelEliteAffix::Frozen:     return FLinearColor(0.55f, 0.85f, 1.f);
+		case EBabelEliteAffix::Vampiric:   return FLinearColor(0.85f, 0.1f, 0.2f);
+		case EBabelEliteAffix::Hasted:     return FLinearColor(1.f, 1.f, 0.5f);
+		case EBabelEliteAffix::Shielded:   return FLinearColor(0.7f, 0.7f, 0.8f);
+		case EBabelEliteAffix::Mortar:     return FLinearColor(0.8f, 0.55f, 0.3f);
+		case EBabelEliteAffix::Teleporter: return FLinearColor(0.6f, 0.4f, 1.f);
+		case EBabelEliteAffix::Splitter:   return FLinearColor(0.5f, 0.9f, 0.5f);
+		case EBabelEliteAffix::Vengeful:   return FLinearColor(1.f, 0.2f, 0.6f);
+		default:                           return FLinearColor::White;
+		}
+	}
+
+	TArray<EBabelEliteAffix> RollAffixes(bool bElite, int32 FloorIndex, FRandomStream& Rng, bool bAllowSplitter)
+	{
+		int32 Num = 0;
+		if (bElite)
+		{
+			Num = FloorIndex >= 4 ? 2 : (FloorIndex >= 1 ? 1 : 0);
+		}
+		else if (FloorIndex >= 3 && Rng.FRand() < 0.08f + 0.02f * (FloorIndex - 3))
+		{
+			Num = 1; // a champion of the floor
+		}
+
+		TArray<EBabelEliteAffix> Pool;
+		for (uint8 i = 1; i < static_cast<uint8>(EBabelEliteAffix::Count); ++i)
+		{
+			const EBabelEliteAffix A = static_cast<EBabelEliteAffix>(i);
+			if (A == EBabelEliteAffix::Splitter && !bAllowSplitter)
+			{
+				continue;
+			}
+			Pool.Add(A);
+		}
+		TArray<EBabelEliteAffix> Out;
+		while (Out.Num() < Num && Pool.Num() > 0)
+		{
+			const int32 Pick = Rng.RandRange(0, Pool.Num() - 1);
+			Out.Add(Pool[Pick]);
+			Pool.RemoveAtSwap(Pick);
+		}
+		return Out;
+	}
+
+	bool AffixAttack(EBabelEliteAffix Affix, FBabelEnemyAttackDef& Out)
+	{
+		switch (Affix)
+		{
+		case EBabelEliteAffix::Mortar:
+			Out = Atk(LOCTEXT("AffixMortar", "Mortar"), M::Barrage, Circle(110.f), 1.0f, 5, 1, 6, D::Crushing, 250.f, 1300.f, 6.f, 0.8f, 15.f, 150.f);
+			Out.Count = 3;
+			Out.Spread = 200.f;
+			Out.Stagger = 0.22f;
+			return true;
+		case EBabelEliteAffix::Teleporter:
+			Out = Atk(LOCTEXT("AffixBlink", "Blink Strike"), M::Blink, Cone(220.f, 60.f), 0.6f, 5, 1, 6, D::Physical, 350.f, 1500.f, 7.f, 1.0f, 20.f, 250.f);
+			return true;
+		default:
+			return false;
+		}
 	}
 }
 

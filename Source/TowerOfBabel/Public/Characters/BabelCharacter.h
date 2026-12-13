@@ -110,6 +110,9 @@ public:
 	float GetBuffDefense() const;
 	int32 GetBuffCritDrop() const;
 
+	/** Called on the killer when something it hit dies (Bloodrush). */
+	void NotifyKilledOther(ABabelCharacter* Victim);
+
 	// ---- Status effects ----
 	/** Add stacks of a status. Source gets credit for burn and bleed kills. */
 	void ApplyStatus(EBabelStatus Status, int32 Stacks, ABabelCharacter* Source);
@@ -488,6 +491,8 @@ private:
 	FBabelWeaponArt ActiveMove;
 	bool bMoveActive = false;
 	TArray<FBabelActiveBuff> ActiveBuffs;
+	/** Follow Through: light attacks left that add 1d6. */
+	int32 FollowThroughCharges = 0;
 	float BaseWalkSpeed = 0.f;
 	FVector LastHitDirection = FVector::ForwardVector;
 	FVector DodgeStartLocation = FVector::ZeroVector;

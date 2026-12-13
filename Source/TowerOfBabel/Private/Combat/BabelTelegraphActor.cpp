@@ -235,7 +235,7 @@ int32 ABabelTelegraphActor::Detonate()
 	int32 NumHit = 0;
 	const bool bHarmless = Style == EBabelTelegraphStyle::Spawn || Style == EBabelTelegraphStyle::Aim;
 	ABabelCharacter* Attacker = Source.Get();
-	if (!bHarmless && Attacker && !Attacker->IsDead())
+	if (!bHarmless && Attacker && (!Attacker->IsDead() || bOutlivesSource))
 	{
 		const FVector Origin = GetActorLocation();
 		const FVector Forward = GetActorForwardVector();
@@ -286,7 +286,7 @@ void ABabelTelegraphActor::TickLinger(float DeltaSeconds)
 	NextLingerTick = LingerElapsed + LingerTickInterval;
 
 	ABabelCharacter* Attacker = Source.Get();
-	if (!Attacker || Attacker->IsDead())
+	if (!Attacker || (Attacker->IsDead() && !bOutlivesSource))
 	{
 		return;
 	}

@@ -20,4 +20,17 @@ namespace BabelEnemyCatalog
 	 * At most one elite per wave, and only when the budget is at least 4.
 	 */
 	TOWEROFBABEL_API TArray<FName> RollWave(EBabelForce Force, int32 ThreatBudget, FRandomStream& Rng);
+
+	// ---- Elite affixes ----
+	TOWEROFBABEL_API FString AffixName(EBabelEliteAffix Affix);
+	TOWEROFBABEL_API FLinearColor AffixColor(EBabelEliteAffix Affix);
+
+	/**
+	 * Affixes for one spawn. Elites get one from floor 2 and two from floor 5. From floor 4 a regular enemy
+	 * has a small chance to be a "champion" with one. Never the same affix twice, never Splitter on a summon.
+	 */
+	TOWEROFBABEL_API TArray<EBabelEliteAffix> RollAffixes(bool bElite, int32 FloorIndex, FRandomStream& Rng, bool bAllowSplitter = true);
+
+	/** The attack an affix adds to the kit (Mortar, Teleporter), or false. */
+	TOWEROFBABEL_API bool AffixAttack(EBabelEliteAffix Affix, FBabelEnemyAttackDef& OutAttack);
 }

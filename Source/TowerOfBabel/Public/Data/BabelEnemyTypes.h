@@ -19,7 +19,30 @@ enum class EBabelEnemyMove : uint8
 	Barrage,    // several circles rain around and on the target, staggered in time
 	Nova,       // ring or circle centred on the enemy (step into the hole or out of the edge)
 	Projectile, // fires projectiles: a fan, or slow homing orbs
-	Blink       // vanishes, reappears behind the target, then a fast cone
+	Blink,      // vanishes, reappears behind the target, then a fast cone
+	Cross,      // Count lanes radiating from the enemy (a plus, an X, a star): step between the spokes
+	Vortex,     // pulls the target in during the wind-up, then a burst at the enemy's feet: dodge out
+	Summon      // calls SummonId to its side; each rises out of a violet circle
+};
+
+/**
+ * Diablo-style modifiers rolled onto elites (and, deeper in the Tower, onto the odd regular enemy).
+ * Each one is readable: a coloured name line on the enemy bar, and its effects use the same telegraphs.
+ */
+UENUM(BlueprintType)
+enum class EBabelEliteAffix : uint8
+{
+	None,
+	Molten,     // hits burn; dies into a pool of fire
+	Frozen,     // hits chill; dies into a frost ring (safe hole at its feet)
+	Vampiric,   // heals when its attacks land
+	Hasted,     // moves faster, recovers faster, attacks more often (telegraphs stay as long)
+	Shielded,   // +40 to every defense, half again as much poise
+	Mortar,     // adds a lobbed three-circle barrage to its kit
+	Teleporter, // adds a blink behind you to its kit
+	Splitter,   // splits into two lesser enemies when it dies
+	Vengeful,   // a delayed explosion where it dies: walk away from the body
+	Count UMETA(Hidden)
 };
 
 /** One attack in an enemy's kit. */
@@ -54,13 +77,13 @@ struct FBabelEnemyAttackDef
 	/** Barrage: number of circles. Projectile: number of projectiles. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pattern", meta = (ClampMin = "1")) int32 Count = 1;
 
-	/** Barrage: radius around the target they land in. Projectile: fan spread in degrees. */
+	/** Barrage: radius around the target they land in. Projectile: fan spread in degrees. Cross: spoke rotation in degrees (0 = plus, 45 = X). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pattern") float Spread = 0.f;
 
 	/** Barrage: seconds between each circle landing (so you weave through them). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pattern") float Stagger = 0.15f;
 
-	/** Charge speed or projectile speed, cm/s. */
+	/** Charge speed or projectile speed, cm/s. Vortex: how hard it pulls, cm/s. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pattern") float Speed = 1600.f;
 
 	/** Projectile: degrees per second it turns toward the target. 0 = straight. */
@@ -74,6 +97,9 @@ struct FBabelEnemyAttackDef
 
 	/** Leaves a lingering hazard (fire pool) of the same shape for this long. 0 = none. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pattern") float LingerSeconds = 0.f;
+
+	/** Summon: which enemy it calls (Count of them). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pattern") FName SummonId;
 };
 
 /** Silhouette parts for the greybox body, so every enemy reads at a glance before art exists. */

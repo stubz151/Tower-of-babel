@@ -139,7 +139,7 @@ bool FBabelEnemyCatalogTest::RunTest(const FString& Parameters)
 			}
 		}
 	}
-	TestEqual(TEXT("twelve enemies"), Ids.Num(), 12);
+	TestEqual(TEXT("twenty enemies"), Ids.Num(), 20);
 	return true;
 }
 

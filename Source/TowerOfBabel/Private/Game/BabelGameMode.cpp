@@ -221,27 +221,8 @@ void ABabelGameMode::SpawnWave()
 
 	for (int32 i = 0; i < Wave.Num(); ++i)
 	{
-		const FName Id = Wave[i];
-		const FVector Spot = PickSpawnPoint();
-		++PendingSpawns;
-
-		// A violet circle warns where it will rise. Spawns ripple in, not all at once.
-		const float Delay = SpawnWarningTime + i * 0.25f;
-		FActorSpawnParameters Params;
-		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		if (ABabelTelegraphActor* Marker = GetWorld()->SpawnActor<ABabelTelegraphActor>(ABabelTelegraphActor::StaticClass(), Spot + FVector(0.f, 0.f, 2.f), FRotator::ZeroRotator, Params))
-		{
-			FBabelShapeParams Shape;
-			Shape.Shape = EBabelTelegraphShape::Circle;
-			Shape.Radius = 90.f;
-			Marker->Setup(Shape, Delay, FBabelAttack(), nullptr, -1, EBabelTelegraphStyle::Spawn);
-		}
-
-		FTimerHandle SpawnTimer;
-		GetWorldTimerManager().SetTimer(SpawnTimer, FTimerDelegate::CreateWeakLambda(this, [this, Id, Spot]()
-		{
-			SpawnEnemyAt(Id, Spot);
-		}), Delay, false);
+		// Spawns ripple in, not all at once.
+		QueueSpawn(Wave[i], PickSpawnPoint(), SpawnWarningTime + i * 0.25f, false);
 	}
 
 	if (Wave.Num() == 0)
@@ -250,7 +231,37 @@ void ABabelGameMode::SpawnWave()
 	}
 }
 
-void ABabelGameMode::SpawnEnemyAt(FName EnemyId, FVector Location)
+void ABabelGameMode::QueueSpawn(FName EnemyId, FVector Location, float Delay, bool bSummoned)
+{
+	++PendingSpawns;
+	// A violet circle warns where it will rise.
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	if (ABabelTelegraphActor* Marker = GetWorld()->SpawnActor<ABabelTelegraphActor>(ABabelTelegraphActor::StaticClass(), Location + FVector(0.f, 0.f, 2.f), FRotator::ZeroRotator, Params))
+	{
+		FBabelShapeParams Shape;
+		Shape.Shape = EBabelTelegraphShape::Circle;
+		Shape.Radius = 90.f;
+		Marker->Setup(Shape, Delay, FBabelAttack(), nullptr, -1, EBabelTelegraphStyle::Spawn);
+	}
+	FTimerHandle SpawnTimer;
+	GetWorldTimerManager().SetTimer(SpawnTimer, FTimerDelegate::CreateWeakLambda(this, [this, EnemyId, Location, bSummoned]()
+	{
+		SpawnEnemyAt(EnemyId, Location, bSummoned);
+	}), FMath::Max(0.05f, Delay), false);
+}
+
+bool ABabelGameMode::SummonEnemy(FName EnemyId, FVector Location, float Delay)
+{
+	if (Phase != EBabelRunPhase::Encounter || !BabelEnemyCatalog::FindEnemy(EnemyId) || GetEnemiesRemaining() >= MaxAliveEnemies)
+	{
+		return false;
+	}
+	QueueSpawn(EnemyId, Location, Delay + SpawnWarningTime * 0.6f, true);
+	return true;
+}
+
+void ABabelGameMode::SpawnEnemyAt(FName EnemyId, FVector Location, bool bSummoned)
 {
 	PendingSpawns = FMath::Max(0, PendingSpawns - 1);
 	if (Phase != EBabelRunPhase::Encounter || !EnemyClass)
@@ -269,6 +280,12 @@ void ABabelGameMode::SpawnEnemyAt(FName EnemyId, FVector Location)
 		return;
 	}
 	Enemy->SetEnemyId(EnemyId);
+	Enemy->SetSummoned(bSummoned);
+	if (!bSummoned)
+	{
+		const FBabelEnemyDef* Def = BabelEnemyCatalog::FindEnemy(EnemyId);
+		Enemy->SetAffixes(BabelEnemyCatalog::RollAffixes(Def && Def->bElite, FloorIndex, RunRng));
+	}
 	// Each floor: +15% health and +1 damage every two floors.
 	Enemy->SetFloorScale(1.f + 0.15f * FloorIndex, FloorIndex / 2);
 	UGameplayStatics::FinishSpawningActor(Enemy, Xf);
@@ -522,6 +539,8 @@ void ABabelGameMode::BeginRewards()
 
 	Build->GainLevel();
 	RewardQueue.Reset();
+	// A rival beaten is a second look earned.
+	RerollsLeft = (RerollsLeft < 0 ? StartingRerolls(Build->GetFinalStats().Luck) : RerollsLeft) + 1;
 
 	if (Build->GetUnspentStatPoints() > 0)
 	{
@@ -533,7 +552,7 @@ void ABabelGameMode::BeginRewards()
 	{
 		FBabelRewardStep Step;
 		Step.Kind = EBabelRewardKind::Augment;
-		Step.Options = Build->RollAugmentChoices(3, GetFloor().Force, RunRng);
+		RollStepOptions(Step, Build);
 		if (Step.Options.Num())
 		{
 			RewardQueue.Add(Step);
@@ -546,7 +565,7 @@ void ABabelGameMode::BeginRewards()
 		// A rival duel drops gear: pick one of two, or leave both.
 		FBabelRewardStep Step;
 		Step.Kind = EBabelRewardKind::Gear;
-		Step.Options = Build->RollGearChoices(2, RunRng);
+		RollStepOptions(Step, Build);
 		if (Step.Options.Num())
 		{
 			RewardQueue.Add(Step);
@@ -695,10 +714,14 @@ void ABabelGameMode::BeginSkillShrine()
 	RewardQueue.Reset();
 	if (Build)
 	{
+		if (RerollsLeft < 0)
+		{
+			RerollsLeft = StartingRerolls(Build->GetFinalStats().Luck);
+		}
 		QueueRuneIfPending(Build, 0);
 		FBabelRewardStep Step;
 		Step.Kind = EBabelRewardKind::Skill;
-		Step.Options = Build->RollSkillChoices(SkillChoices, GetFloor().Force, RunRng);
+		RollStepOptions(Step, Build);
 		if (Step.Options.Num())
 		{
 			RewardQueue.Add(Step);
@@ -768,3 +791,71 @@ void ABabelGameMode::ReportHit(const FVector& WorldLocation, const FString& Head
 }
 
 #undef LOCTEXT_NAMESPACE
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Reward options and rerolls
+
+void ABabelGameMode::RollStepOptions(FBabelRewardStep& Step, UBabelBuildComponent* Build)
+{
+	Step.Options.Reset();
+	if (!Build)
+	{
+		return;
+	}
+	switch (Step.Kind)
+	{
+	case EBabelRewardKind::Augment:
+		Step.Options = Build->RollAugmentChoices(3, GetFloor().Force, RunRng);
+		break;
+	case EBabelRewardKind::Gear:
+		Step.Options = Build->RollGearChoices(2, RunRng);
+		break;
+	case EBabelRewardKind::Skill:
+	{
+		// Quick Study shows one more (the cards only go up to 4).
+		const int32 Count = FMath::Clamp(SkillChoices + (Build->HasAugment(EBabelAugmentEffect::QuickStudy) ? 1 : 0), 1, 4);
+		Step.Options = Build->RollSkillChoices(Count, GetFloor().Force, RunRng);
+		break;
+	}
+	default:
+		break;
+	}
+}
+
+int32 ABabelGameMode::StartingRerolls(int32 Luck)
+{
+	return 1 + FMath::Max(0, FBabelStats::Modifier(Luck));
+}
+
+bool ABabelGameMode::CanRerollCurrent() const
+{
+	if (Phase != EBabelRunPhase::Reward || RewardQueue.Num() == 0 || RerollsLeft <= 0)
+	{
+		return false;
+	}
+	const EBabelRewardKind Kind = RewardQueue[0].Kind;
+	return Kind == EBabelRewardKind::Augment || Kind == EBabelRewardKind::Skill || Kind == EBabelRewardKind::Gear;
+}
+
+void ABabelGameMode::RerollCurrent()
+{
+	if (!CanRerollCurrent())
+	{
+		return;
+	}
+	ABabelCharacter* Player = GetPlayerChampion();
+	UBabelBuildComponent* Build = Player ? Player->GetBuild() : nullptr;
+	if (!Build)
+	{
+		return;
+	}
+	const TArray<FName> Before = RewardQueue[0].Options;
+	RollStepOptions(RewardQueue[0], Build);
+	if (RewardQueue[0].Options.Num() == 0)
+	{
+		RewardQueue[0].Options = Before; // nothing else to offer: keep what was there, keep the reroll
+		return;
+	}
+	--RerollsLeft;
+	ReportCombat(FString::Printf(TEXT("Rerolled. %d left."), RerollsLeft));
+}

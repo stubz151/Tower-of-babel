@@ -41,6 +41,7 @@ Run the tests (damage, dice augments, defense curve, catalog integrity, builds a
 | Character sheet | C | View / Select |
 | Skills 1-4 (in a fight) | 1, 2, 3, 4 | D-pad left, up, right, down |
 | Pick a reward (between fights) | 1, 2, 3, 4 | D-pad |
+| Reroll a reward screen | R | X / Square |
 
 Presses during recovery are buffered for 0.3 s, so a quick follow-up comes out as soon as it can.
 
@@ -93,7 +94,7 @@ Enemies fight like Hades: every attack shows its shape on the ground first, fill
 - **Punish.** **Punisher** adds 1d6 to hits on an enemy in recovery.
 - **Hazard Walker** ignores burning ground.
 
-**The twelve enemies** (`Data/BabelEnemyCatalog.cpp`)
+**The twenty enemies** (`Data/BabelEnemyCatalog.cpp`)
 
 | Force | Enemy | Signature attacks |
 | --- | --- | --- |
@@ -109,6 +110,33 @@ Enemies fight like Hades: every attack shows its shape on the ground first, fill
 | Spirit | Ancestor Shade | Grave Step (vanishes, reappears behind you, cone), Wail (ring) |
 | Spirit | Wisp Mother | Wisps (slow homing fan, overshoots a late dodge), Lantern Burst |
 | Spirit | Root Totem | Doesn't move. Rootsnap (circle under you), Thorn Ring |
+| Kiln | Slag Golem | Slag Cross (4 spokes, leaves fire), Slag Saltire (the same as an X), Slag Fist |
+| Kiln | **Kiln Overseer** (elite) | Crack the Whip (calls 2 thralls), Whip Lash (drags you in, bleeds), Overseer's Stomp (ring) |
+| Angelic | Censer Bearer | Incense Pull (pulls you in, then bursts: walk out, then dodge out), Censer Swing |
+| Angelic | **Throne Wheel** (elite) | Wheel of Eyes (6 spokes), Ophanim Rain (6-circle barrage), Gaze of Judgement (big pull) |
+| Demonic | Hellhound | Lunge (short fast charge, bleeds), Bite. Fragile, comes in packs |
+| Demonic | Pit Summoner | Open the Pit (calls 2 imps), Hellbolt (burning bolt) |
+| Spirit | Mire Hag | Drowning Pull (pull, chills), Bog Drop (circles that leave cold mud) |
+| Spirit | **Stone Guardian** (elite) | Glyph Cross, Glyph Saltire (plus, then X), Ground Ring |
+
+**New patterns**
+- **Spokes (Cross):** lanes radiate from the enemy. They never track you, so find the gap between two spokes and stand in it.
+- **Pulls (Vortex):** the circle at the enemy's feet drags you in while it fills, harder near the end. The pull is slower than you walk, so walk out, or dodge out (i-frames break the pull).
+- **Summons:** violet circles show where the help will rise. Interrupt the call (poise damage) and no one comes. Kill the caller first.
+
+**Elite affixes (Diablo style).** From floor 2, elites roll an affix, and from floor 5 they roll two. From floor 4, the odd regular enemy is a "champion" with one affix and 60% more health. Affixes show as coloured words under the enemy's bar.
+
+| Affix | What it does | How to answer |
+| --- | --- | --- |
+| Molten | Hits burn; it dies into a pool of fire | Hazard Walker, or don't finish it in melee |
+| Frozen | Hits chill; it dies into a frost ring | Stand in the hole at its feet, or get out |
+| Vampiric | Heals 8% each time an attack lands | Dodge everything; burst it down |
+| Hasted | Moves 30% faster, attacks more often (telegraphs stay as long) | Interrupt it; keep a dodge ready |
+| Shielded | +40 to every defense, 50% more poise | Sunder and bleed ignore its armor |
+| Mortar | Adds a lobbed 3-circle barrage | Keep moving at range |
+| Teleporter | Adds a blink behind you | Turn and parry the cone |
+| Splitter | Splits into two lesser enemies on death | Save an area skill for the split |
+| Vengeful | Explodes where it dies after 1.2 s (unblockable) | Walk away from the body |
 
 Only 2 enemies may wind up at once (3 from floor 5); elites always may. This keeps crowds readable. Every attack has at least a 0.5 s telegraph and a 0.5 s recovery, and a test enforces it.
 
@@ -182,6 +210,8 @@ Statuses land on clean hits only (not blocks or parries). Burn and bleed kills a
 - **Gear:** 9 slots (main hand, off hand, head, chest, hands, feet, relic, 2 trinkets), every piece with stat requirements. Armor heavier than you're trained for costs 25% stamina regen.
 - **Sets:** Seraph's Vigil, Infernal Contract, Ancestor's Breath and Ziggurat Bronze, each with 2-piece and 4-piece bonuses.
 - **Status weapons:** Frost Sickle, Ember Flail, Obsidian Glaive, Hooked Khopesh, Scribe's Tome, Bone Dice, Lyre of Babel, Sling of Ur.
+- **Skill augments:** Bloodrush (kills take 2 s off every cooldown), Rune Resonance (+2 on runed skills), Echo Chamber (echoes hit for 80%), Follow Through (after a skill, 2 lights add 1d6), Quick Study (shrines offer 4 skills), Wellspring (-30% skill stamina), Keen Mind (skills crit 2 lower).
+- **Rerolls:** press **R** (gamepad **X**) on an augment, skill or gear screen to roll it again. You start a run with 1 plus your LUCK modifier, and earn one more for every rival you beat.
 - **Combo and status augments:** Kindling, Frostbite, Hemorrhage, Shatter (heavies on chilled targets add 1d8 and break the chill), Executioner (+1d8 under 25% HP), Momentum (+1/+2/+3 through a light chain), Art Mastery, Opportunist (+1d4 per status on the target).
 - **Augments:** every dice augment from the design doc (Loaded Die, Second Chance, Weighted Dice, Sixes Explode, Snake Eyes, Heavy Hand, Brutal Rolls, Quick Hands, Perfect Read, Spellblade, Gambler's Edge, Juggernaut's Fortune, Tower's Favor), plus combat and stat augments. The spell-only ones (Arcane Dice, Echo Cast, Trickshot Scholar) are listed but not offered until spells exist.
 - **Readable power:** the character sheet (C) shows hit range, average and DPS per attack, crit chance, each defense with its % and effective HP, all gear and set progress, augments, and the modifier stack that explains every number. Every hit's popup shows its dice, e.g. `CRIT 24 PHYSICAL (9 + [6] + 4) x1.5  6! +1`.
@@ -210,8 +240,8 @@ Statuses land on clean hits only (not blocks or parries). Burn and bleed kills a
 | `Combat/BabelTelegraphShapes` | Circle, cone, lane and ring hit tests and indicator meshes (pure, unit tested) |
 | `Combat/BabelTelegraphActor` | Ground telegraph: fill, flash, land, linger as burning ground |
 | `Combat/BabelProjectile` | Readable projectiles: homing, dodge-through, block, parry, Mirror Ward reflect |
-| `Data/BabelEnemyTypes`, `BabelEnemyCatalog` | Enemy and attack data, the 12 enemies, wave rolling by threat budget |
-| `Characters/BabelEnemyCharacter` | Enemy brain (spacing, kiting, attack tokens, wind-up, charge, leap, blink, recovery) and greybox silhouettes |
+| `Data/BabelEnemyTypes`, `BabelEnemyCatalog` | Enemy and attack data, the 20 enemies, wave rolling by threat budget, elite affixes |
+| `Characters/BabelEnemyCharacter` | Enemy brain (spacing, kiting, attack tokens, wind-up, charge, leap, blink, spokes, pulls, summons, recovery), affixes and their death effects, greybox silhouettes |
 | `Animation/BabelProceduralAnimComponent` | Spring-driven lean, bob, anticipation, strike stretch, flinch, stagger wobble, topple |
 | `Animation/BabelAnimNotifyState_GrantTag` | Montage window that grants a tag: hyper armor, i-frames, parry frames on exact frames |
 | `Game/BabelArena` | Greybox Kilns arena from engine shapes, fire lighting and fog |

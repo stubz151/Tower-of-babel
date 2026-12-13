@@ -44,6 +44,17 @@ public:
 	/** Floor scaling: health multiplier and flat damage bonus. */
 	void SetFloorScale(float InHealthScale, int32 InDamageBonus) { HealthScale = InHealthScale; DamageBonus = InDamageBonus; }
 
+	/** Elite affixes, rolled by the game mode. Call before BeginPlay. */
+	void SetAffixes(const TArray<EBabelEliteAffix>& InAffixes) { Affixes = InAffixes; }
+	const TArray<EBabelEliteAffix>& GetAffixes() const { return Affixes; }
+	bool HasAffix(EBabelEliteAffix Affix) const { return Affixes.Contains(Affix); }
+	/** "Molten  Vampiric" for the enemy bar. Empty without affixes. */
+	FString GetAffixText() const;
+
+	/** Called in by another enemy (or split from one): no affixes, doesn't split again. */
+	void SetSummoned(bool bOn) { bSummoned = bOn; }
+	bool IsSummoned() const { return bSummoned; }
+
 	FName GetEnemyId() const { return EnemyId; }
 	const FBabelEnemyDef* GetDef() const;
 	EBabelEnemyState GetEnemyState() const { return State; }
@@ -75,11 +86,18 @@ protected:
 	void EnterRecover(float Duration);
 	void CancelAttack();
 	void FireProjectiles(ABabelCharacter* Target);
+	/** Death effects of affixes: fire pools, frost rings, explosions, splitting. */
+	void TriggerDeathAffixes();
+	/** Vortex: drag the target toward us while the circle fills. */
+	void TickVortexPull(float DeltaSeconds, ABabelCharacter* Target, const FBabelEnemyAttackDef& A);
 	void Reappear(ABabelCharacter* Target);
 
 	// ---- Helpers ----
 	ABabelTelegraphActor* SpawnTelegraph(const FVector& Feet, const FRotator& Facing, const FBabelShapeParams& Shape, float Duration,
 		bool bAutoDetonate, EBabelTelegraphStyle Style, float Linger, bool bOwned);
+	/** Any telegraph with its own hit (death effects). Vampiric healing hooks in here too. */
+	ABabelTelegraphActor* SpawnHazard(const FVector& Feet, float Yaw, const FBabelShapeParams& Shape, float Duration, const FBabelAttack& Hit,
+		EBabelTelegraphStyle Style, bool bAutoDetonate, float Linger);
 	void UpdateTrackedTelegraphs();
 	FVector GetFeet() const;
 	FVector FeetOf(const ABabelCharacter* Other) const;
@@ -110,6 +128,14 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, Category = "Babel|Enemy")
 	TObjectPtr<USceneComponent> BodyRoot;
+
+	/** The enemy's attacks: its catalog kit plus whatever its affixes add. */
+	UPROPERTY(Transient)
+	TArray<FBabelEnemyAttackDef> Kit;
+
+	/** Vampiric: fraction of max health back each time an attack lands. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Enemy")
+	float VampiricHealFraction = 0.08f;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStaticMeshComponent>> BodyParts;
@@ -160,4 +186,7 @@ private:
 	FLinearColor BaseColor = FLinearColor::Gray;
 	FTimerHandle BodyFlashTimer;
 	FRandomStream Rng;
+	TArray<EBabelEliteAffix> Affixes;
+	bool bSummoned = false;
+	TArray<FVector> SummonSpots;
 };

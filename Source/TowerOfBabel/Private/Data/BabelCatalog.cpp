@@ -510,6 +510,15 @@ namespace BabelCatalog
 				A.bStackable = true;
 				L.Add(A);
 			}
+			// ---- Learned skills ----
+			L.Add(Aug("Bloodrush", LOCTEXT("Bloodrush", "Bloodrush"), LOCTEXT("BloodrushD", "Every kill takes 2s off all your skill and art cooldowns."), E::Bloodrush, FBabelStatRequirement::Make(13), Fo::Demonic, R::Rare, 2.f));
+			L.Add(Aug("RuneResonance", LOCTEXT("RuneResonance", "Rune Resonance"), LOCTEXT("RuneResonanceD", "Skills with a rune deal +2."), E::RuneResonance, FBabelStatRequirement::Make(0, 0, 13), Fo::Angelic, R::Common, 2.f));
+			L.Add(Aug("EchoChamber", LOCTEXT("EchoChamber", "Echo Chamber"), LOCTEXT("EchoChamberD", "Echoes of your skills hit for 80% instead of half."), E::EchoChamber, FBabelStatRequirement::Make(0, 0, 12, 12), Fo::Spirit, R::Rare));
+			L.Add(Aug("FollowThrough", LOCTEXT("FollowThrough", "Follow Through"), LOCTEXT("FollowThroughD", "After a skill, your next 2 light attacks add 1d6."), E::FollowThrough, FBabelStatRequirement::Make(0, 13), Fo::Neutral, R::Common));
+			L.Add(Aug("QuickStudy", LOCTEXT("QuickStudy", "Quick Study"), LOCTEXT("QuickStudyD", "The Tower's shrines offer 4 skills instead of 3."), E::QuickStudy, FBabelStatRequirement::Make(0, 0, 12), Fo::Neutral, R::Common));
+			L.Add(Aug("Wellspring", LOCTEXT("Wellspring", "Wellspring"), LOCTEXT("WellspringD", "Skills cost 30% less stamina."), E::Wellspring, FBabelStatRequirement::Make(0, 11), Fo::Spirit, R::Common, 30.f));
+			L.Add(Aug("KeenMind", LOCTEXT("KeenMind", "Keen Mind"), LOCTEXT("KeenMindD", "Skill hits crit 2 lower on the d20."), E::KeenMind, FBabelStatRequirement::Make(0, 0, 0, 13), Fo::Angelic, R::Rare, 2.f));
+
 			L.Add(Aug("Opportunist", LOCTEXT("Opportunist", "Opportunist"), LOCTEXT("OpportunistD", "+1d4 for each different status on the target."), E::Opportunist, FBabelStatRequirement::Make(0, 12, 0, 14), Fo::Spirit, R::Rare));
 
 			// ---- Stat augments (stackable, no requirements) ----

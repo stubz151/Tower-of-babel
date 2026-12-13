@@ -509,6 +509,7 @@ namespace BabelSkills
 			ApplyRune(Def->Runes[Learned.Rune], OutMove);
 		}
 		OutMove.Hit.DisplayName = OutMove.Name;
+		OutMove.Hit.bIsSkill = true;
 		return true;
 	}
 

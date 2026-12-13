@@ -62,8 +62,17 @@ bool ABabelEnemyCharacter::IsElite() const
 
 const FBabelEnemyAttackDef* ABabelEnemyCharacter::GetCurrentAttack() const
 {
-	const FBabelEnemyDef* Def = GetDef();
-	return Def && Def->Attacks.IsValidIndex(CurrentAttackIndex) ? &Def->Attacks[CurrentAttackIndex] : nullptr;
+	return Kit.IsValidIndex(CurrentAttackIndex) ? &Kit[CurrentAttackIndex] : nullptr;
+}
+
+FString ABabelEnemyCharacter::GetAffixText() const
+{
+	TArray<FString> Names;
+	for (EBabelEliteAffix A : Affixes)
+	{
+		Names.Add(BabelEnemyCatalog::AffixName(A));
+	}
+	return FString::Join(Names, TEXT("  "));
 }
 
 FText ABabelEnemyCharacter::GetCurrentAttackName() const
@@ -94,22 +103,54 @@ void ABabelEnemyCharacter::InitNonChampion()
 	Team = 1;
 	BaseColor = Def->Color;
 	SetActorScale3D(FVector(Def->Scale));
-	GetCharacterMovement()->MaxWalkSpeed = Def->MoveSpeed;
+	GetCharacterMovement()->MaxWalkSpeed = Def->MoveSpeed * (HasAffix(EBabelEliteAffix::Hasted) ? 1.3f : 1.f);
 
-	const float MaxHp = FMath::RoundToFloat(Def->MaxHealth * HealthScale);
+	// The kit: the catalog's attacks, bent and extended by affixes.
+	Kit = Def->Attacks;
+	for (EBabelEliteAffix Affix : Affixes)
+	{
+		FBabelEnemyAttackDef Extra;
+		if (BabelEnemyCatalog::AffixAttack(Affix, Extra))
+		{
+			Kit.Add(Extra);
+		}
+	}
+	for (FBabelEnemyAttackDef& A : Kit)
+	{
+		if (HasAffix(EBabelEliteAffix::Molten) && !A.Hit.OnHitStatus.IsSet())
+		{
+			A.Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Burn, 0.6f);
+		}
+		if (HasAffix(EBabelEliteAffix::Frozen) && !A.Hit.OnHitStatus.IsSet())
+		{
+			A.Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Chill, 0.6f);
+		}
+		if (HasAffix(EBabelEliteAffix::Hasted))
+		{
+			A.Cooldown *= 0.7f; // more often, never faster to read
+		}
+	}
+
+	// A "champion" (affixed regular) is tougher than its kin.
+	const bool bChampion = !Def->bElite && Affixes.Num() > 0;
+	const float AffixHealth = bChampion ? 1.6f : 1.f;
+	const float MaxHp = FMath::RoundToFloat(Def->MaxHealth * HealthScale * AffixHealth);
 	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetMaxHealthAttribute(), MaxHp);
 	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetHealthAttribute(), MaxHp);
 	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetMaxStaminaAttribute(), 100.f);
 	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetStaminaAttribute(), 100.f);
-	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetMaxPoiseAttribute(), Def->MaxPoise);
-	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetPoiseAttribute(), Def->MaxPoise);
-	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetArmorAttribute(), Def->Armor);
-	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetPoiseDefenseAttribute(), Def->PoiseDefense);
-	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetWardAttribute(), Def->Ward);
+	const bool bShielded = HasAffix(EBabelEliteAffix::Shielded);
+	const float MaxPoise = Def->MaxPoise * (bShielded ? 1.5f : 1.f);
+	const float ShieldBonus = bShielded ? 40.f : 0.f;
+	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetMaxPoiseAttribute(), MaxPoise);
+	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetPoiseAttribute(), MaxPoise);
+	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetArmorAttribute(), Def->Armor + ShieldBonus);
+	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetPoiseDefenseAttribute(), Def->PoiseDefense + ShieldBonus);
+	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetWardAttribute(), Def->Ward + ShieldBonus);
 
 	// Stagger the first attacks so a fresh wave doesn't swing in unison.
 	const float Now = GetWorld()->GetTimeSeconds();
-	CooldownUntil.Init(0.f, Def->Attacks.Num());
+	CooldownUntil.Init(0.f, Kit.Num());
 	for (float& C : CooldownUntil)
 	{
 		C = Now + SpawnRiseTime + Rng.FRandRange(0.4f, 1.6f);
@@ -438,9 +479,9 @@ bool ABabelEnemyCharacter::TryStartAttack(ABabelCharacter* Target)
 
 	float TotalWeight = 0.f;
 	TArray<int32, TInlineAllocator<4>> Options;
-	for (int32 i = 0; i < Def->Attacks.Num(); ++i)
+	for (int32 i = 0; i < Kit.Num(); ++i)
 	{
-		const FBabelEnemyAttackDef& A = Def->Attacks[i];
+		const FBabelEnemyAttackDef& A = Kit[i];
 		if (Now >= CooldownUntil[i] && Dist >= A.MinRange && Dist <= A.MaxRange)
 		{
 			Options.Add(i);
@@ -464,7 +505,7 @@ bool ABabelEnemyCharacter::TryStartAttack(ABabelCharacter* Target)
 	int32 Chosen = Options[0];
 	for (int32 Index : Options)
 	{
-		Pick -= Def->Attacks[Index].Weight;
+		Pick -= Kit[Index].Weight;
 		if (Pick <= 0.f)
 		{
 			Chosen = Index;
@@ -507,13 +548,9 @@ ABabelTelegraphActor* ABabelEnemyCharacter::SpawnTelegraph(const FVector& Feet, 
 	{
 		return nullptr;
 	}
-	FActorSpawnParameters Params;
-	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	Params.Owner = this;
-	ABabelTelegraphActor* T = GetWorld()->SpawnActor<ABabelTelegraphActor>(ABabelTelegraphActor::StaticClass(), Feet, FRotator(0.f, Facing.Yaw, 0.f), Params);
+	ABabelTelegraphActor* T = SpawnHazard(Feet, Facing.Yaw, Shape, Duration, A->Hit, Style, bAutoDetonate, Linger);
 	if (T)
 	{
-		T->Setup(Shape, Duration, A->Hit, this, Team, Style, bAutoDetonate, Linger);
 		T->SetHyperArmorRim(A->bHyperArmor);
 		if (bOwned)
 		{
@@ -523,11 +560,39 @@ ABabelTelegraphActor* ABabelEnemyCharacter::SpawnTelegraph(const FVector& Feet, 
 	return T;
 }
 
+ABabelTelegraphActor* ABabelEnemyCharacter::SpawnHazard(const FVector& Feet, float Yaw, const FBabelShapeParams& Shape, float Duration,
+	const FBabelAttack& Hit, EBabelTelegraphStyle Style, bool bAutoDetonate, float Linger)
+{
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	Params.Owner = this;
+	ABabelTelegraphActor* T = GetWorld()->SpawnActor<ABabelTelegraphActor>(ABabelTelegraphActor::StaticClass(), Feet, FRotator(0.f, Yaw, 0.f), Params);
+	if (!T)
+	{
+		return nullptr;
+	}
+	T->Setup(Shape, Duration, Hit, this, Team, Style, bAutoDetonate, Linger);
+	if (HasAffix(EBabelEliteAffix::Vampiric))
+	{
+		TWeakObjectPtr<ABabelEnemyCharacter> WeakThis(this);
+		T->OnLanded.AddLambda([WeakThis](int32 NumHit)
+		{
+			ABabelEnemyCharacter* Self = WeakThis.Get();
+			if (Self && NumHit > 0 && !Self->IsDead())
+			{
+				const float Amount = Self->GetMaxHealth() * Self->VampiricHealFraction * NumHit;
+				Self->Heal(Amount);
+				Self->Popup(FString::Printf(TEXT("+%.0f"), Amount), TEXT("vampiric"), FLinearColor(0.85f, 0.1f, 0.2f));
+			}
+		});
+	}
+	return T;
+}
+
 void ABabelEnemyCharacter::StartAttack(int32 Index, ABabelCharacter* Target)
 {
-	const FBabelEnemyDef* Def = GetDef();
 	CurrentAttackIndex = Index;
-	const FBabelEnemyAttackDef& A = Def->Attacks[Index];
+	const FBabelEnemyAttackDef& A = Kit[Index];
 	const float Now = GetWorld()->GetTimeSeconds();
 	CooldownUntil[Index] = Now + A.Cooldown;
 
@@ -603,6 +668,38 @@ void ABabelEnemyCharacter::StartAttack(int32 Index, ABabelCharacter* Target)
 		AbilitySystem->AddLooseGameplayTag(BabelTags::State_Invulnerable);
 		BodyRoot->SetVisibility(false, true);
 		break;
+
+	case EBabelEnemyMove::Cross:
+	{
+		// Spokes, evenly spaced, fixed from the first frame: read the gaps and stand in one.
+		const int32 N = FMath::Max(1, A.Count);
+		for (int32 i = 0; i < N; ++i)
+		{
+			const float Angle = A.Spread + 360.f * i / N;
+			AimOffsets.Add(Angle);
+			SpawnTelegraph(GetFeet(), Facing + FRotator(0.f, Angle, 0.f), A.Shape, TelegraphDuration, false, Style, A.LingerSeconds, true);
+		}
+		break;
+	}
+
+	case EBabelEnemyMove::Vortex:
+		SpawnTelegraph(GetFeet(), Facing, A.Shape, TelegraphDuration, false, A.Hit.bUnblockable ? EBabelTelegraphStyle::Unblockable : Style, A.LingerSeconds, true);
+		break;
+
+	case EBabelEnemyMove::Summon:
+	{
+		// Violet circles where they'll rise, around the caller, inside the arena.
+		SummonSpots.Reset();
+		const int32 N = FMath::Max(1, A.Count);
+		for (int32 i = 0; i < N; ++i)
+		{
+			const float Angle = 360.f * i / N + Rng.FRandRange(-20.f, 20.f);
+			const FVector Spot = ClampToArena(GetFeet() + FRotator(0.f, Facing.Yaw + 90.f + Angle, 0.f).Vector() * 220.f);
+			SummonSpots.Add(Spot);
+			SpawnHazard(Spot, 0.f, A.Shape, TelegraphDuration, FBabelAttack(), EBabelTelegraphStyle::Spawn, true, 0.f);
+		}
+		break;
+	}
 	}
 
 	SetBodyColor(BaseColor);
@@ -676,12 +773,16 @@ void ABabelEnemyCharacter::TickTelegraph(float DeltaSeconds, ABabelCharacter* Ta
 			}
 			FaceTowards(Target->GetActorLocation(), DeltaSeconds, 360.f);
 		}
-		else if (A->Move != EBabelEnemyMove::Barrage)
+		else if (A->Move != EBabelEnemyMove::Barrage && A->Move != EBabelEnemyMove::Cross && A->Move != EBabelEnemyMove::Summon)
 		{
 			FaceTowards(Target->GetActorLocation(), DeltaSeconds, A->Move == EBabelEnemyMove::Charge ? 200.f : 300.f);
 		}
 	}
 	UpdateTrackedTelegraphs();
+	if (A->Move == EBabelEnemyMove::Vortex && Target)
+	{
+		TickVortexPull(DeltaSeconds, Target, *A);
+	}
 
 	// The last 20% flashes: Hades' "it's coming now" cue, on top of the ground fill.
 	if (!bFlashing)
@@ -717,9 +818,24 @@ void ABabelEnemyCharacter::Execute(ABabelCharacter* Target)
 	const FVector Forward = GetActorForwardVector();
 	switch (A->Move)
 	{
+	case EBabelEnemyMove::Summon:
+		if (ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>())
+		{
+			for (const FVector& Spot : SummonSpots)
+			{
+				GM->SummonEnemy(A->SummonId, Spot, 0.f);
+			}
+		}
+		SummonSpots.Reset();
+		ProceduralAnim->Strike(FVector::UpVector, 0.8f);
+		EnterRecover(A->Recovery);
+		break;
+
 	case EBabelEnemyMove::Strike:
 	case EBabelEnemyMove::Nova:
 	case EBabelEnemyMove::Blink:
+	case EBabelEnemyMove::Cross:
+	case EBabelEnemyMove::Vortex:
 		for (TWeakObjectPtr<ABabelTelegraphActor>& T : OwnedTelegraphs)
 		{
 			if (T.IsValid())
@@ -728,8 +844,8 @@ void ABabelEnemyCharacter::Execute(ABabelCharacter* Target)
 			}
 		}
 		OwnedTelegraphs.Reset();
-		ProceduralAnim->Strike(Forward, A->Move == EBabelEnemyMove::Nova ? 0.4f : 1.3f);
-		if (A->Move == EBabelEnemyMove::Nova)
+		ProceduralAnim->Strike(Forward, (A->Move == EBabelEnemyMove::Nova || A->Move == EBabelEnemyMove::Vortex) ? 0.4f : 1.3f);
+		if (A->Move != EBabelEnemyMove::Strike && A->Move != EBabelEnemyMove::Blink)
 		{
 			ProceduralAnim->Land(1.2f);
 		}
@@ -893,7 +1009,7 @@ void ABabelEnemyCharacter::EnterRecover(float Duration)
 {
 	State = EBabelEnemyState::Recover;
 	StateTime = 0.f;
-	RecoverDuration = Duration;
+	RecoverDuration = Duration * (HasAffix(EBabelEliteAffix::Hasted) ? 0.75f : 1.f);
 	AbilitySystem->SetLooseGameplayTagCount(BabelTags::State_Attacking, 0);
 	AbilitySystem->SetLooseGameplayTagCount(BabelTags::State_HyperArmor, 0);
 	ProceduralAnim->SetAnticipation(0.f);
@@ -924,6 +1040,7 @@ void ABabelEnemyCharacter::CancelAttack()
 	}
 	OwnedTelegraphs.Reset();
 	AimOffsets.Reset();
+	SummonSpots.Reset(); // an interrupted call brings no one
 
 	BodyRoot->SetVisibility(true, true);
 	AbilitySystem->SetLooseGameplayTagCount(BabelTags::State_Invulnerable, 0);
@@ -954,4 +1071,120 @@ void ABabelEnemyCharacter::OnDeathBegin(ABabelCharacter* Killer)
 	State = EBabelEnemyState::Dead;
 	ProceduralAnim->Topple(Killer ? GetActorLocation() - Killer->GetActorLocation() : -GetActorForwardVector());
 	SetBodyColor(BaseColor * 0.35f, 0.f);
+	TriggerDeathAffixes();
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// New moves and affixes
+
+void ABabelEnemyCharacter::TickVortexPull(float DeltaSeconds, ABabelCharacter* Target, const FBabelEnemyAttackDef& A)
+{
+	// Dodging breaks the pull for its i-frames, and it never drags you through the enemy.
+	if (Target->IsDead() || Target->HasStateTag(BabelTags::State_Invulnerable))
+	{
+		return;
+	}
+	const FVector ToMe = (GetActorLocation() - Target->GetActorLocation()) * FVector(1.f, 1.f, 0.f);
+	const float Dist = ToMe.Size();
+	const float Reach = A.Shape.Radius * 2.5f;
+	if (Dist < 80.f || Dist > Reach)
+	{
+		return;
+	}
+	// Stronger as the wind-up builds, so the first half lets you get your bearings.
+	const float Alpha = FMath::Clamp(StateTime / FMath::Max(0.01f, TelegraphDuration), 0.f, 1.f);
+	const float Step = A.Speed * (0.4f + 0.6f * Alpha) * DeltaSeconds;
+	FHitResult Blocked;
+	Target->AddActorWorldOffset(ToMe / Dist * FMath::Min(Step, Dist - 80.f), true, &Blocked);
+}
+
+void ABabelEnemyCharacter::TriggerDeathAffixes()
+{
+	if (Affixes.Num() == 0)
+	{
+		return;
+	}
+	const FVector Feet = GetFeet();
+	auto MakeHit = [this](const TCHAR* Name, int32 Base, int32 Sides, EBabelDamageType Type)
+	{
+		FBabelAttack Hit;
+		Hit.DisplayName = FText::FromString(Name);
+		Hit.BaseDamage = Base + DamageBonus;
+		Hit.DiceCount = 1;
+		Hit.DiceSides = Sides;
+		Hit.DamageType = Type;
+		Hit.PoiseDamage = 20.f;
+		Hit.Knockback = 300.f;
+		Hit.bUnparryable = true;
+		return Hit;
+	};
+	auto CircleShape = [](float Radius, float Inner)
+	{
+		FBabelShapeParams P;
+		P.Shape = Inner > 0.f ? EBabelTelegraphShape::Ring : EBabelTelegraphShape::Circle;
+		P.Radius = Radius;
+		P.InnerRadius = Inner;
+		return P;
+	};
+
+	for (EBabelEliteAffix Affix : Affixes)
+	{
+		ABabelTelegraphActor* T = nullptr;
+		switch (Affix)
+		{
+		case EBabelEliteAffix::Molten:
+		{
+			FBabelAttack Hit = MakeHit(TEXT("Molten Pool"), 4, 4, EBabelDamageType::Mystical);
+			Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Burn, 1.f);
+			T = SpawnHazard(Feet, 0.f, CircleShape(220.f, 0.f), 0.7f, Hit, EBabelTelegraphStyle::Danger, true, 2.f);
+			break;
+		}
+		case EBabelEliteAffix::Frozen:
+		{
+			FBabelAttack Hit = MakeHit(TEXT("Frost Ring"), 5, 6, EBabelDamageType::Mystical);
+			Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Chill, 1.f);
+			T = SpawnHazard(Feet, 0.f, CircleShape(420.f, 140.f), 1.0f, Hit, EBabelTelegraphStyle::Danger, true, 0.f);
+			break;
+		}
+		case EBabelEliteAffix::Vengeful:
+		{
+			FBabelAttack Hit = MakeHit(TEXT("Vengeance"), 10, 8, EBabelDamageType::Crushing);
+			Hit.bUnblockable = true;
+			Hit.PoiseDamage = 50.f;
+			T = SpawnHazard(Feet, 0.f, CircleShape(280.f, 0.f), 1.2f, Hit, EBabelTelegraphStyle::Unblockable, true, 0.f);
+			break;
+		}
+		case EBabelEliteAffix::Splitter:
+			if (!bSummoned)
+			{
+				if (ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>())
+				{
+					// Two of the cheapest thing of its force rise from the pieces.
+					FName Lesser = TEXT("KilnThrall");
+					const FBabelEnemyDef* Mine = GetDef();
+					for (const FName& Id : BabelEnemyCatalog::PoolForForce(Mine ? Mine->Force : EBabelForce::Neutral))
+					{
+						const FBabelEnemyDef* Other = BabelEnemyCatalog::FindEnemy(Id);
+						if (Other && Other->Threat == 1 && Other->Id != EnemyId && (!Mine || Other->Force == Mine->Force))
+						{
+							Lesser = Id;
+							break;
+						}
+					}
+					for (int32 i = 0; i < 2; ++i)
+					{
+						const FVector Spot = ClampToArena(Feet + FRotator(0.f, 180.f * i + Rng.FRandRange(0.f, 90.f), 0.f).Vector() * 160.f);
+						GM->SummonEnemy(Lesser, Spot, 0.6f);
+					}
+				}
+			}
+			break;
+		default:
+			break;
+		}
+		if (T)
+		{
+			T->SetOutlivesSource(true);
+		}
+	}
 }

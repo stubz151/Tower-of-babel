@@ -299,6 +299,7 @@ void ABabelCharacter::ResetForDuel(bool bRestoreHealth)
 {
 	StatusEffects.ClearAll();
 	ClearBuffs();
+	FollowThroughCharges = 0;
 	WeaponArtReadyTime = 0.f;
 	for (float& ReadyAt : SkillReadyTimes)
 	{
@@ -863,6 +864,10 @@ void ABabelCharacter::ReleaseSpecialMove(const FBabelWeaponArt& Move, int32 Slot
 	}
 	FireMoveHit(Move, Feet, Yaw, FillTime, Slot);
 	OnSpecialMoveReleased(Move);
+	if (Slot != WeaponArtSlot && Build && Build->HasAugment(EBabelAugmentEffect::FollowThrough))
+	{
+		FollowThroughCharges = 2;
+	}
 
 	// Echo: the same hit again, weaker, a moment after this one lands.
 	if (Move.bEcho)
@@ -1392,6 +1397,14 @@ FBabelRollContext ABabelCharacter::MakeAttackRollContext(const FBabelAttack& Att
 		Ctx.FlatBonus += FMath::Min(3, Step);
 	}
 
+	// Follow Through: the lights after a skill carry its momentum.
+	if (FollowThroughCharges > 0 && !Attack.bIsHeavy && !Attack.bIsSkill)
+	{
+		--FollowThroughCharges;
+		Ctx.ExtraDiceSides.Add(6);
+		Ctx.ExtraDiceLabels.Add(TEXT("follow through"));
+	}
+
 	// Buffs from war cries, smoke and the wheel.
 	Ctx.FlatBonus += GetBuffFlatDamage();
 	Ctx.CritThreshold = FMath::Max(2, Ctx.CritThreshold - GetBuffCritDrop());
@@ -1809,6 +1822,10 @@ void ABabelCharacter::Die(ABabelCharacter* Killer)
 	StatusEffects.ClearAll();
 	ClearBuffs();
 	OnDeathBegin(Killer);
+	if (Killer && Killer != this && !Killer->IsDead())
+	{
+		Killer->NotifyKilledOther(this);
+	}
 
 	USkeletalMeshComponent* MeshComp = GetMesh();
 	if (MeshComp->GetSkeletalMeshAsset() && MeshComp->GetPhysicsAsset())
@@ -1823,5 +1840,23 @@ void ABabelCharacter::Die(ABabelCharacter* Killer)
 	if (ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>())
 	{
 		GM->OnChampionDied(this, Killer);
+	}
+}
+
+void ABabelCharacter::NotifyKilledOther(ABabelCharacter* Victim)
+{
+	if (!Build || !UsesChampionBuild())
+	{
+		return;
+	}
+	const float Rush = Build->SumAugment(EBabelAugmentEffect::Bloodrush);
+	if (Rush > 0.f)
+	{
+		WeaponArtReadyTime -= Rush;
+		for (float& ReadyAt : SkillReadyTimes)
+		{
+			ReadyAt -= Rush;
+		}
+		Popup(TEXT("BLOODRUSH"), FString::Printf(TEXT("-%.0fs cooldowns"), Rush), FLinearColor(0.9f, 0.15f, 0.1f));
 	}
 }

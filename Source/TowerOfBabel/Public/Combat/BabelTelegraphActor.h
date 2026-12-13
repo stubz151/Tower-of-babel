@@ -73,6 +73,9 @@ public:
 	 */
 	void SetLingerHit(const FBabelAttack& InLingerHit);
 
+	/** Still lands (and lingers) after its source dies: death explosions, fire left by a corpse. */
+	void SetOutlivesSource(bool bOn) { bOutlivesSource = bOn; }
+
 	virtual void Tick(float DeltaSeconds) override;
 
 	/** Every active telegraph in the world. Cheap list for the HUD and the AI. */
@@ -119,6 +122,7 @@ private:
 	FBabelAttack Hit;
 	FBabelAttack LingerHit;
 	bool bCustomLingerHit = false;
+	bool bOutlivesSource = false;
 	TWeakObjectPtr<ABabelCharacter> Source;
 	int32 OwnerTeam = 1;
 	EBabelTelegraphStyle Style = EBabelTelegraphStyle::Danger;

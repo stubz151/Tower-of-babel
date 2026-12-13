@@ -9,6 +9,7 @@
 #include "EngineUtils.h"
 #include "Data/BabelCatalog.h"
 #include "Data/BabelSkillCatalog.h"
+#include "Data/BabelEnemyCatalog.h"
 #include "Game/BabelGameMode.h"
 #include "Progression/BabelBuildComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -403,7 +404,9 @@ void ABabelHUD::DrawEnemyBars()
 			continue;
 		}
 
-		const bool bElite = Enemy->IsElite();
+		// Affixed regulars ("champions") get the elite treatment: a wide bar and a name plate.
+		const bool bAffixed = Enemy->GetAffixes().Num() > 0;
+		const bool bElite = Enemy->IsElite() || bAffixed;
 		const float W = bElite ? 120.f : 64.f;
 		const float X = Screen.X - W * 0.5f;
 		const float Y = Screen.Y;
@@ -417,6 +420,18 @@ void ABabelHUD::DrawEnemyBars()
 		if (bElite)
 		{
 			DrawCentered(Enemy->GetChampionName().ToString().ToUpper(), Gold, Screen.X, Y - 16.f, GEngine->GetSmallFont());
+		}
+		if (bAffixed)
+		{
+			// One coloured word per affix, under the bar: read the threat before it acts.
+			const TArray<EBabelEliteAffix>& Affixes = Enemy->GetAffixes();
+			const float Step = 62.f;
+			float AX = Screen.X - Step * (Affixes.Num() - 1) * 0.5f;
+			for (EBabelEliteAffix Affix : Affixes)
+			{
+				DrawCentered(BabelEnemyCatalog::AffixName(Affix), BabelEnemyCatalog::AffixColor(Affix), AX, Y + 30.f, GEngine->GetSmallFont(), 0.75f);
+				AX += Step;
+			}
 		}
 
 		// Name the attack being wound up, like a boss callout. Orange if it can't be blocked.
@@ -798,6 +813,14 @@ void ABabelHUD::DrawReward(ABabelCharacter* Champion, float SW, float SH)
 	}
 
 	DrawCentered(TEXT("Press 1-4 (or D-pad)   -   C for your character sheet"), Dim, SW * 0.5f, CardY + CardH + 20.f, GEngine->GetSmallFont());
+	if (GM->CanRerollCurrent())
+	{
+		DrawCentered(FString::Printf(TEXT("R (or X) to reroll  -  %d left"), GM->GetRerollsLeft()), Gold, SW * 0.5f, CardY + CardH + 40.f, GEngine->GetSmallFont());
+	}
+	else if (GM->GetRerollsLeft() == 0 && (Step->Kind == EBabelRewardKind::Augment || Step->Kind == EBabelRewardKind::Skill))
+	{
+		DrawCentered(TEXT("No rerolls left"), Dim, SW * 0.5f, CardY + CardH + 40.f, GEngine->GetSmallFont());
+	}
 }
 
 void ABabelHUD::DrawRunEnd(float SW, float SH)

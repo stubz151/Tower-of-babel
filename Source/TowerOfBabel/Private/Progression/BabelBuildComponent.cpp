@@ -864,6 +864,10 @@ FBabelRollContext UBabelBuildComponent::MakeRollContext(const FBabelAttack& Atta
 	Ctx.ProficiencyBonus = ProficiencyBonus(GetWeaponProficiency(W ? W->Family : EBabelWeaponFamily::None));
 	Ctx.FlatBonus = W ? W->FlatBonusDamage : 0;
 	Ctx.CritThreshold = CritThreshold;
+	if (Attack.bIsSkill)
+	{
+		Ctx.CritThreshold = FMath::Max(2, Ctx.CritThreshold - FMath::RoundToInt(SumAugment(EBabelAugmentEffect::KeenMind)));
+	}
 
 	if (HasAugment(EBabelAugmentEffect::Spellblade))
 	{
@@ -1042,6 +1046,19 @@ bool UBabelBuildComponent::BuildSkillMove(int32 Slot, FBabelWeaponArt& OutMove) 
 	if (Mastery > 0.f)
 	{
 		OutMove.Cooldown *= FMath::Max(0.25f, 1.f - Mastery / 100.f);
+	}
+	if (Skills[Slot].Rune != INDEX_NONE && (OutMove.Hit.BaseDamage > 0 || OutMove.Hit.DiceCount > 0))
+	{
+		OutMove.Hit.BaseDamage += FMath::RoundToInt(SumAugment(EBabelAugmentEffect::RuneResonance));
+	}
+	if (HasAugment(EBabelAugmentEffect::EchoChamber))
+	{
+		OutMove.EchoDamageScale = 0.8f;
+	}
+	const float Wellspring = SumAugment(EBabelAugmentEffect::Wellspring);
+	if (Wellspring > 0.f)
+	{
+		OutMove.StaminaCost *= FMath::Clamp(1.f - Wellspring / 100.f, 0.2f, 1.f);
 	}
 	return true;
 }

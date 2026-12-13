@@ -58,8 +58,17 @@ enum class EBabelAugmentEffect : uint8
 	Shatter,            // heavy hits on a chilled target add 1d8 crushing and break the chill
 	Executioner,        // hits on targets under 25% HP add 1d8
 	Momentum,           // each hit of a light chain adds +1 more than the last (up to +3)
-	ArtMastery,         // weapon art cooldown -Magnitude%
-	Opportunist         // +1d4 per different status on the target
+	ArtMastery,         // weapon art cooldown -Magnitude% (learned skills too)
+	Opportunist,        // +1d4 per different status on the target
+
+	// ---- Learned skills ----
+	Bloodrush,          // each kill takes Magnitude seconds off every skill and art cooldown
+	RuneResonance,      // runed skills deal +Magnitude
+	EchoChamber,        // echoes hit for 80% instead of half
+	FollowThrough,      // after a skill, your next 2 light attacks add 1d6
+	QuickStudy,         // skill shrines offer one more choice
+	Wellspring,         // skills cost Magnitude% less stamina
+	KeenMind            // skill hits crit Magnitude lower on the d20
 };
 
 USTRUCT(BlueprintType)

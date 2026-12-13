@@ -57,7 +57,7 @@ void ABabelPlayerCharacter::BeginPlay()
 
 void ABabelPlayerCharacter::BuildDefaultInput()
 {
-	if (MappingContext && MoveAction && LightAttackAction && HeavyAttackAction && WeaponArtAction && DodgeAction && BlockAction && LockOnAction && SheetAction && OptionActions.Num() == 4)
+	if (MappingContext && MoveAction && LightAttackAction && HeavyAttackAction && WeaponArtAction && DodgeAction && BlockAction && LockOnAction && SheetAction && RerollAction && OptionActions.Num() == 4)
 	{
 		return;
 	}
@@ -72,6 +72,8 @@ void ABabelPlayerCharacter::BuildDefaultInput()
 	LockOnAction = NewObject<UInputAction>(this, TEXT("IA_LockOn"));
 	SheetAction = NewObject<UInputAction>(this, TEXT("IA_Sheet"));
 	SheetAction->bTriggerWhenPaused = true;
+	RerollAction = NewObject<UInputAction>(this, TEXT("IA_Reroll"));
+	RerollAction->bTriggerWhenPaused = true;
 	OptionActions.Reset();
 	for (int32 i = 0; i < 4; ++i)
 	{
@@ -122,6 +124,8 @@ void ABabelPlayerCharacter::BuildDefaultInput()
 	MappingContext->MapKey(LockOnAction, EKeys::Gamepad_RightThumbstick);
 	MappingContext->MapKey(SheetAction, EKeys::C);
 	MappingContext->MapKey(SheetAction, EKeys::Gamepad_Special_Left);
+	MappingContext->MapKey(RerollAction, EKeys::R);
+	MappingContext->MapKey(RerollAction, EKeys::Gamepad_FaceButton_Left);
 
 	const FKey OptionKeys[4] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four };
 	const FKey OptionPads[4] = { EKeys::Gamepad_DPad_Left, EKeys::Gamepad_DPad_Up, EKeys::Gamepad_DPad_Right, EKeys::Gamepad_DPad_Down };
@@ -165,6 +169,7 @@ void ABabelPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInp
 	Input->BindAction(BlockAction, ETriggerEvent::Completed, this, &ABabelPlayerCharacter::OnBlockReleased);
 	Input->BindAction(LockOnAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnToggleLock);
 	Input->BindAction(SheetAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnToggleSheet);
+	Input->BindAction(RerollAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnReroll);
 	if (OptionActions.Num() == 4)
 	{
 		Input->BindAction(OptionActions[0], ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnOption1);
@@ -250,6 +255,14 @@ void ABabelPlayerCharacter::ChooseOption(int32 Index)
 	if (!TryAction(Action) && IsSkillReady(Index))
 	{
 		Buffer(Action);
+	}
+}
+
+void ABabelPlayerCharacter::OnReroll(const FInputActionValue& Value)
+{
+	if (ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>())
+	{
+		GM->RerollCurrent();
 	}
 }
 

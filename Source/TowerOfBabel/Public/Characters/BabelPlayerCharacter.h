@@ -65,6 +65,7 @@ protected:
 	void OnToggleSheet(const FInputActionValue& Value);
 	/** Keys 1-4 / d-pad: pick a reward card between fights, use a skill during one. */
 	void ChooseOption(int32 Index);
+	void OnReroll(const FInputActionValue& Value);
 
 	bool TryAction(EBabelBufferedAction Action);
 	void Buffer(EBabelBufferedAction Action);
@@ -137,6 +138,10 @@ protected:
 	/** Character sheet (C / Select). Fires while paused. */
 	UPROPERTY(EditAnywhere, Category = "Input")
 	TObjectPtr<UInputAction> SheetAction;
+
+	/** Reroll the reward screen (R / gamepad X). */
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> RerollAction;
 
 	/** How long a press is remembered if it could not fire yet. */
 	UPROPERTY(EditAnywhere, Category = "Input")
