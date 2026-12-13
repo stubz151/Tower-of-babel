@@ -66,13 +66,15 @@ void ABabelHUD::DrawBossBar(ABabelCharacter* Rival, float SW)
 	const float Frac = Rival->GetHealth() / FMath::Max(1.f, Rival->GetMaxHealth());
 	DrawRect(Blood, X, Y, W * Frac, 14.f);
 
-	// Thin stamina line under the bar so you can see when the rival is gassed and punishable.
+	// Thin stamina and poise lines under the bar: see when the rival is gassed or about to break.
 	const float SFrac = FMath::Clamp(Rival->GetStamina() / FMath::Max(1.f, Rival->GetMaxStamina()), 0.f, 1.f);
 	DrawRect(Stone, X, Y + 16.f, W * SFrac, 2.f);
+	const float PFrac = FMath::Clamp(Rival->GetPoise() / FMath::Max(1.f, Rival->GetMaxPoise()), 0.f, 1.f);
+	DrawRect(Gold, X, Y + 20.f, W * PFrac, 2.f);
 
 	if (Rival->HasStateTag(BabelTags::State_Staggered))
 	{
-		DrawCentered(TEXT("STAGGERED"), Gold, SW * 0.5f, Y + 24.f, GEngine->GetSmallFont());
+		DrawCentered(TEXT("STAGGERED - RIPOSTE!"), Gold, SW * 0.5f, Y + 26.f, GEngine->GetSmallFont());
 	}
 }
 
@@ -162,28 +164,55 @@ void ABabelHUD::DrawHUD()
 		DrawOrb(SW * 0.5f + 330.f, OrbY, OrbR, PlayerChar->GetStamina() / FMath::Max(1.f, PlayerChar->GetMaxStamina()), Stone,
 			FString::Printf(TEXT("%.0f/%.0f"), FMath::Max(0.f, PlayerChar->GetStamina()), PlayerChar->GetMaxStamina()));
 
-		// Action bar between the orbs: the two attacks with their dice, and dodge.
+		// Action bar between the orbs: attacks with their dice, dodge, block, lock-on.
 		const FBabelAttack& L = PlayerChar->GetAttack(false);
 		const FBabelAttack& H = PlayerChar->GetAttack(true);
 		const FString Slots[] = {
-			FString::Printf(TEXT("LMB  %d+%dd%d"), L.BaseDamage, L.DiceCount, L.DiceSides),
-			FString::Printf(TEXT("RMB  %d+%dd%d"), H.BaseDamage, H.DiceCount, H.DiceSides),
-			TEXT("SPACE  Dodge")
+			FString::Printf(TEXT("LMB %d+%dd%d"), L.BaseDamage, L.DiceCount, L.DiceSides),
+			FString::Printf(TEXT("RMB %d+%dd%d"), H.BaseDamage, H.DiceCount, H.DiceSides),
+			TEXT("SPACE Dodge"),
+			TEXT("SHIFT Block"),
+			PlayerChar->IsLockedOn() ? TEXT("TAB Unlock") : TEXT("TAB Lock")
 		};
-		const float SlotW = 150.f;
-		const float BarX = SW * 0.5f - SlotW * 1.5f;
+		constexpr int32 NumSlots = UE_ARRAY_COUNT(Slots);
+		const float SlotW = 96.f;
+		const float BarX = SW * 0.5f - SlotW * NumSlots * 0.5f;
 		const float BarY = SH - 70.f;
-		DrawRect(Soot, BarX - 6.f, BarY - 6.f, SlotW * 3.f + 12.f, 46.f);
-		for (int32 i = 0; i < 3; ++i)
+		DrawRect(Soot, BarX - 6.f, BarY - 6.f, SlotW * NumSlots + 12.f, 46.f);
+		for (int32 i = 0; i < NumSlots; ++i)
 		{
-			DrawRect(Iron, BarX + i * SlotW + 2.f, BarY, SlotW - 4.f, 34.f);
+			const bool bActive = (i == 3 && PlayerChar->HasStateTag(BabelTags::State_Blocking)) || (i == 4 && PlayerChar->IsLockedOn());
+			DrawRect(bActive ? FLinearColor(0.35f, 0.28f, 0.12f, 1.f) : Iron, BarX + i * SlotW + 2.f, BarY, SlotW - 4.f, 34.f);
 			DrawCentered(Slots[i], Bone, BarX + i * SlotW + SlotW * 0.5f, BarY + 8.f, GEngine->GetSmallFont());
 		}
+
+		// Combo pips above the bar: which hit of the light chain comes next.
+		const int32 ComboLen = PlayerChar->GetLightCombo().Num();
+		for (int32 i = 0; i < ComboLen; ++i)
+		{
+			const bool bNext = i == PlayerChar->GetComboIndex();
+			DrawRect(bNext ? Gold : Iron, BarX + i * 14.f, BarY - 12.f, 10.f, 4.f);
+		}
+
+		// Poise line under the stats text.
+		const float PFrac = FMath::Clamp(PlayerChar->GetPoise() / FMath::Max(1.f, PlayerChar->GetMaxPoise()), 0.f, 1.f);
+		DrawRect(Iron, SW * 0.5f - 120.f, BarY - 14.f, 240.f, 3.f);
+		DrawRect(Gold, SW * 0.5f - 120.f, BarY - 14.f, 240.f * PFrac, 3.f);
 
 		const FBabelStats& S = PlayerChar->GetStats();
 		DrawCentered(FString::Printf(TEXT("%s   STR %d  DEX %d  INT %d  LUCK %d"),
 			*PlayerChar->GetChampionName().ToString().ToUpper(), S.Strength, S.Dexterity, S.Intelligence, S.Luck),
-			Gold, SW * 0.5f, BarY - 30.f, GEngine->GetSmallFont());
+			Gold, SW * 0.5f, BarY - 34.f, GEngine->GetSmallFont());
+
+		// Lock-on marker: a small gold chevron above the locked target.
+		if (ABabelCharacter* Locked = PlayerChar->GetLockTarget())
+		{
+			FVector2D Screen;
+			if (GetOwningPlayerController() && GetOwningPlayerController()->ProjectWorldLocationToScreen(Locked->GetActorLocation() + FVector(0.f, 0.f, 150.f), Screen))
+			{
+				DrawCentered(TEXT("v"), Gold, Screen.X, Screen.Y - 10.f, GEngine->GetMediumFont(), 1.4f);
+			}
+		}
 	}
 
 	if (Rival)

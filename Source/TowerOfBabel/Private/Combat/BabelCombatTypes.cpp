@@ -41,16 +41,21 @@ FString FBabelDamageResult::Breakdown() const
 		Text += FString::Printf(TEXT(" %s %d"), StatBonus > 0 ? TEXT("+") : TEXT("-"), FMath::Abs(StatBonus));
 	}
 	Text += TEXT(")");
-	if (Final != Raw)
+	if (!FMath::IsNearlyEqual(Multiplier, 1.f))
 	{
-		Text += FString::Printf(TEXT(" -%d resist"), Raw - Final);
+		Text += FString::Printf(TEXT(" x%.1f"), Multiplier);
+	}
+	const int32 Expected = FMath::RoundToInt(Raw * Multiplier);
+	if (Final < Expected)
+	{
+		Text += FString::Printf(TEXT(" -%d"), Expected - Final);
 	}
 	return Text;
 }
 
 namespace BabelDamage
 {
-	FBabelDamageResult Roll(const FBabelAttack& Attack, const FBabelStats& AttackerStats, float TargetResistance, FRandomStream& Rng)
+	FBabelDamageResult Roll(const FBabelAttack& Attack, const FBabelStats& AttackerStats, float TargetResistance, FRandomStream& Rng, float Multiplier)
 	{
 		FBabelDamageResult R;
 		R.Base = Attack.BaseDamage;
@@ -67,7 +72,8 @@ namespace BabelDamage
 
 		R.Raw = FMath::Max(0, R.Base + Sum + R.StatBonus);
 		const float Resist = FMath::Clamp(TargetResistance, 0.f, 0.75f);
-		R.Final = FMath::Max(1, FMath::RoundToInt(R.Raw * (1.f - Resist)));
+		R.Multiplier = FMath::Max(0.f, Multiplier);
+		R.Final = FMath::Max(1, FMath::RoundToInt(R.Raw * R.Multiplier * (1.f - Resist)));
 		return R;
 	}
 

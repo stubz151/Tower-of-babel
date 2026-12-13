@@ -67,4 +67,37 @@ bool FBabelResistanceTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBabelRiposteTest, "Babel.Damage.RiposteMultiplier",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FBabelRiposteTest::RunTest(const FString& Parameters)
+{
+	FBabelAttack Attack;
+	Attack.BaseDamage = 10;
+	Attack.DiceCount = 0;
+
+	FBabelStats Avg;
+	FRandomStream Rng(7);
+
+	const FBabelDamageResult R = BabelDamage::Roll(Attack, Avg, 0.f, Rng, 1.5f);
+	TestEqual(TEXT("x1.5 on 10"), R.Final, 15);
+	TestTrue(TEXT("breakdown shows multiplier"), R.Breakdown().Contains(TEXT("x1.5")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBabelBreakdownTest, "Babel.Damage.Breakdown",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FBabelBreakdownTest::RunTest(const FString& Parameters)
+{
+	FBabelDamageResult R;
+	R.Base = 9;
+	R.Rolls = { 5 };
+	R.StatBonus = 2;
+	R.Raw = 16;
+	R.Final = 16;
+	TestEqual(TEXT("reads like the HUD mockup"), R.Breakdown(), FString(TEXT("(9 + [5] + 2)")));
+	return true;
+}
+
 #endif

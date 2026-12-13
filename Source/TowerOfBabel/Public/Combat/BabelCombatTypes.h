@@ -101,12 +101,49 @@ struct FBabelAttack
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hit")
 	float LungeDistance = 60.f;
 
+	/** Poise removed from the target. When their poise hits 0 they stagger. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hit", meta = (ClampMin = "0"))
+	float PoiseDamage = 15.f;
+
+	/** Push on the target, cm/s. Blocked hits push half as far. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hit", meta = (ClampMin = "0"))
+	float Knockback = 150.f;
+
+	/** Multiplier on the stamina a blocker loses: cost * this. Heavy weapons break guards. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hit", meta = (ClampMin = "0"))
+	float GuardDamage = 1.f;
+
+	/** During the wind-up this attack cannot be staggered (it still takes damage). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hit")
-	bool bStaggers = false;
+	bool bHyperArmor = false;
 
 	/** Optional. With no montage the attack still works on timers (greybox). Use root motion montages. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animation")
 	TObjectPtr<UAnimMontage> Montage = nullptr;
+
+	/**
+	 * When true and a montage is set, the hit lands on the montage's Babel "Event.Attack.Hit" notify and the chain
+	 * window opens on "Event.Attack.ChainOpen", instead of on the Windup/Recovery timers.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animation")
+	bool bMontageDrivesTiming = true;
+
+	/** Montage section to start from, so one montage can hold a whole combo. None = start. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animation")
+	FName MontageSection = NAME_None;
+};
+
+/** What happened when an attack reached a target. */
+UENUM(BlueprintType)
+enum class EBabelHitOutcome : uint8
+{
+	Hit,
+	Staggered,   // poise broken
+	Blocked,     // chip damage, stamina drained
+	GuardBroken, // blocked but out of stamina: staggered
+	Parried,     // no damage, attacker staggered
+	Riposte,     // hit on a staggered target: bonus damage
+	Killed
 };
 
 /** Breakdown of one damage roll, so the HUD can show the dice. */
@@ -135,6 +172,10 @@ struct FBabelDamageResult
 	UPROPERTY(BlueprintReadOnly, Category = "Damage")
 	EBabelDamageType Type = EBabelDamageType::Physical;
 
+	/** Riposte and similar bonuses, applied before resistance. */
+	UPROPERTY(BlueprintReadOnly, Category = "Damage")
+	float Multiplier = 1.f;
+
 	FString Describe(int32 DiceCount, int32 DiceSides) const;
 
 	/** Compact form for floating numbers, e.g. "(6 + [3] + 2)". */
@@ -144,7 +185,7 @@ struct FBabelDamageResult
 namespace BabelDamage
 {
 	/** Pure damage roll. Resistance is a 0..0.75 fraction. Testable without a world. */
-	TOWEROFBABEL_API FBabelDamageResult Roll(const FBabelAttack& Attack, const FBabelStats& AttackerStats, float TargetResistance, FRandomStream& Rng);
+	TOWEROFBABEL_API FBabelDamageResult Roll(const FBabelAttack& Attack, const FBabelStats& AttackerStats, float TargetResistance, FRandomStream& Rng, float Multiplier = 1.f);
 
 	TOWEROFBABEL_API int32 MinDamage(const FBabelAttack& Attack, const FBabelStats& AttackerStats);
 	TOWEROFBABEL_API int32 MaxDamage(const FBabelAttack& Attack, const FBabelStats& AttackerStats);

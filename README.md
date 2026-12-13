@@ -32,20 +32,27 @@ Run the damage tests:
 | Action | Keyboard / mouse | Gamepad |
 | --- | --- | --- |
 | Move | WASD | Left stick |
-| Light attack | Left mouse | RB |
-| Heavy attack (staggers) | Right mouse | RT |
+| Light attack (3-hit chain) | Left mouse | RB |
+| Heavy attack (hyper armor) | Right mouse | RT |
 | Dodge (i-frames) | Space | B |
+| Block, tap to parry | Hold Left Shift | Hold LB |
+| Lock on / off | Tab or middle mouse | Right stick click |
 
 Presses during recovery are buffered for 0.3 s, so a quick follow-up comes out as soon as it can.
 
 ## How combat works
 
-- **Committed attacks.** Each attack has Windup → hit → Recovery. You can't move or dodge until the chain window near the end of Recovery.
-- **Stamina.** Attacks and dodges cost stamina. You can start an action with any stamina left and go negative, then wait longer for it to refill. Regen starts 0.8 s after the last spend.
+- **Committed attacks.** Each attack has Windup, then the hit, then Recovery. You can't move, block or dodge until the chain window near the end of Recovery.
+- **Light chain.** Brawn's light attack is a 3-hit chain (cut, back-cut, driving thrust). Pause longer than 0.6 s and it starts over. The pips above the action bar show the next hit.
+- **Heavy attack.** Slow, costs more stamina, breaks guards, and has hyper armor: it can't be staggered during the wind-up (gold ring).
+- **Stamina.** Attacks, dodges and blocked hits cost stamina. You can start an action with any stamina left and go negative, then wait longer for it to refill. Regen starts 0.8 s after the last spend and is slow while blocking.
 - **Dodge.** 0.4 s roll, the first 0.28 s ignores hits.
-- **Stagger.** Heavy attacks interrupt the target.
-- **Damage.** `base + small die + stat modifier`, then reduced by the target's resistance to that type (physical, crushing, mystical), always at least 1. The stat modifier is `(stat − 10) / 2`. Brawn's light attack is `6 + 1d4 + 2 STR` = 9 to 12.
-- **The rival** wind-ups are 40% slower and show a red ring plus a `!` so they can be read. It circles, steps in to attack, sometimes dodges your swings (better with DEX), and backs off when its stamina is low.
+- **Block and parry.** Hold block to take 20% damage from the front and pay stamina instead. Run out and your guard breaks (long stagger). The first 0.18 s of raising the guard is a **parry**: no damage, and the attacker staggers for 1.1 s.
+- **Poise and stagger.** Every hit removes poise (the gold line). At 0 you stagger and it refills. It regenerates after 2 s without being hit.
+- **Riposte.** Hits on a staggered target deal 1.5x damage.
+- **Damage.** `base + small die + stat modifier`, times any riposte bonus, then reduced by the target's resistance to that type (physical, crushing, mystical), always at least 1. The stat modifier is `(stat - 10) / 2`. Brawn's first light hit is `6 + 1d4 + 2 STR` = 9 to 12.
+- **Hit feel.** Hit-stop on contact, knockback, and camera shake scaled by how big the moment is.
+- **The rival** winds up 40% slower and shows a red ring plus a `!`. It reads your wind-ups after a 0.18 s reaction: it may dodge (better with DEX), block, or time a parry. It punishes your recovery, ripostes when you're staggered, strings 1-2 hit combos, mixes in heavies, and backs off when low on stamina. All of these are tunable on `BabelAIController`.
 
 ## Code map
 
@@ -53,8 +60,10 @@ Presses during recovery are buffered for 0.3 s, so a quick follow-up comes out a
 | --- | --- |
 | `Combat/BabelCombatTypes` | Stats, attack data, damage roll (pure, unit tested) |
 | `GAS/BabelAttributeSet` | Health, stamina, resistances |
-| `GAS/BabelGA_Attack`, `BabelGA_Dodge` | The committed attack and the dodge, as gameplay abilities |
-| `Characters/BabelCharacter` | Shared champion: hit detection, damage, stagger, death, stamina regen |
+| `GAS/BabelGA_Attack`, `BabelGA_Dodge`, `BabelGA_Block` | Committed attack (timer or montage driven), dodge, block/parry, as gameplay abilities |
+| `Animation/BabelAnimInstance` | C++ parent for Anim Blueprints: speed, direction, lean, lock-on strafe, combat states, fatigue |
+| `Animation/BabelAnimNotify_GameplayEvent` | Notify that tells an attack when it hits and when the chain window opens |
+| `Characters/BabelCharacter` | Shared champion: hit detection, parry, block, poise, riposte, knockback, death, regen, lock-on |
 | `Characters/BabelPlayerCharacter` | Brawn: isometric camera, input (built in code), input buffer |
 | `Characters/BabelRivalCharacter` | The AI rival's stats and attacks |
 | `AI/BabelAIController` | Duelist AI, no Behavior Tree or NavMesh needed |
@@ -64,8 +73,10 @@ Presses during recovery are buffered for 0.3 s, so a quick follow-up comes out a
 
 ## Animation plan
 
-Everything runs on timers now, so it works with no animations. To make it look right:
+Everything runs on timers now, so it plays with no animations at all. To make it look right:
 
-1. Import attack, dodge and hit-react animations onto the UE5 Mannequin skeleton (Tripo exports use the same skeleton preset). Turn on **Root Motion** for attacks and dodges.
-2. Make Montages and assign them on a Blueprint child of `BabelPlayerCharacter` (Light/Heavy Attack → Montage, Dodge Montage, Hit React Montage). Match the montage hit frame to the attack's Windup time.
-3. For locomotion, bring in Epic's **Game Animation Sample** (Motion Matching) and use its anim blueprint as the character's anim class. This is the step that removes foot sliding.
+1. **Animations.** Import attack, dodge, block, hit-react and stagger animations onto the UE5 Mannequin skeleton (Tripo exports use the same skeleton preset). Turn on **Root Motion** for attacks and dodges.
+2. **Montages.** Make a Montage per attack. Add a **Babel Gameplay Event** notify with tag `Event.Attack.Hit` on the impact frame, and one with `Event.Attack.ChainOpen` where the next combo hit may start. With these, the animation decides the timing; without them, the Windup/Recovery numbers do.
+3. **Blueprint child.** Create `BP_Brawn` from `BabelPlayerCharacter`. Set the mesh, then fill in each Light Combo entry's Montage, the Heavy Attack Montage, and the Dodge, Block, Block Impact, Hit React and Stagger montages. Set `BP_Brawn` as Default Pawn in a Blueprint child of `BabelGameMode`.
+4. **Anim Blueprint.** Reparent the anim blueprint to `BabelAnimInstance`. It exposes `Speed`, `Direction`, `Lean`, `bIsLockedOn` (switch to strafe locomotion), `bIsBlocking` (upper-body guard layer), `bIsDead` and `Fatigue`.
+5. **Locomotion.** Bring in Epic's **Game Animation Sample** (Motion Matching) for the base locomotion. This is the step that removes foot sliding. Keep its anim blueprint and feed the Babel variables into it for lock-on strafing and the block layer.

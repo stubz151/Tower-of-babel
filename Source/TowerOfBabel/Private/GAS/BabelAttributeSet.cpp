@@ -6,6 +6,8 @@ UBabelAttributeSet::UBabelAttributeSet()
 	InitMaxHealth(100.f);
 	InitStamina(100.f);
 	InitMaxStamina(100.f);
+	InitPoise(50.f);
+	InitMaxPoise(50.f);
 	InitPhysicalResist(0.f);
 	InitCrushingResist(0.f);
 	InitMysticalResist(0.f);
@@ -34,6 +36,10 @@ void UBabelAttributeSet::ClampAttribute(const FGameplayAttribute& Attribute, flo
 		// Stamina may dip below zero like Elden Ring: you can start a swing with a little left,
 		// then you wait longer for it to come back.
 		NewValue = FMath::Clamp(NewValue, -30.f, GetMaxStamina());
+	}
+	else if (Attribute == GetPoiseAttribute())
+	{
+		NewValue = FMath::Clamp(NewValue, 0.f, GetMaxPoise());
 	}
 	else if (Attribute == GetPhysicalResistAttribute() || Attribute == GetCrushingResistAttribute() || Attribute == GetMysticalResistAttribute())
 	{

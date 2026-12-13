@@ -28,41 +28,97 @@ ABabelCharacter* ABabelAIController::GetTarget()
 	return Target.Get();
 }
 
-void ABabelAIController::ScheduleNextThink()
+void ABabelAIController::ScheduleNextThink(float Scale)
 {
-	NextThinkTime = GetWorld()->GetTimeSeconds() + FMath::FRandRange(MinThinkDelay, MaxThinkDelay);
+	NextThinkTime = GetWorld()->GetTimeSeconds() + FMath::FRandRange(MinThinkDelay, MaxThinkDelay) * Scale;
 }
 
-void ABabelAIController::FaceTarget(ABabelCharacter* Self, ABabelCharacter* InTarget, float DeltaSeconds)
+void ABabelAIController::StartAttack(bool bHeavy, float Now, int32 ComboLength)
 {
-	const FVector To = (InTarget->GetActorLocation() - Self->GetActorLocation()).GetSafeNormal2D();
-	const FRotator Desired = To.Rotation();
-	Self->SetActorRotation(FMath::RInterpTo(Self->GetActorRotation(), Desired, DeltaSeconds, 8.f));
+	State = EBabelAIState::Attack;
+	bPendingHeavy = bHeavy;
+	SwingsLeft = FMath::Max(1, ComboLength);
+	PendingAttackGiveUpTime = Now + 1.5f;
+	bSwingStarted = false;
 }
 
-void ABabelAIController::ConsiderDodge(ABabelCharacter* Self, ABabelCharacter* InTarget)
+bool ABabelAIController::TrySwing(ABabelCharacter* Self)
 {
-	// React once per enemy swing, only while that swing is still winding up.
-	const int32 Serial = InTarget->GetAttackSerial();
-	if (Serial == LastSeenAttackSerial || !InTarget->IsTelegraphing())
+	return bPendingHeavy ? Self->TryHeavyAttack() : Self->TryLightAttack();
+}
+
+void ABabelAIController::ReactToThreat(ABabelCharacter* Self, ABabelCharacter* Foe, float Now)
+{
+	// Notice each new enemy swing once, while it is still winding up.
+	const int32 Serial = Foe->GetAttackSerial();
+	if (Serial != LastSeenAttackSerial && Foe->IsTelegraphing())
+	{
+		LastSeenAttackSerial = Serial;
+		ThreatSeenTime = Now;
+		bThreatPending = true;
+	}
+
+	if (!bThreatPending || Now - ThreatSeenTime < ReactionTime)
 	{
 		return;
 	}
-	LastSeenAttackSerial = Serial;
 
-	const float Dist = FVector::Dist2D(Self->GetActorLocation(), InTarget->GetActorLocation());
-	if (Dist > 320.f || Self->GetStamina() < 25.f || !Self->CanMove())
+	const float Dist = FVector::Dist2D(Self->GetActorLocation(), Foe->GetActorLocation());
+	const float FoeReach = Foe->GetAttack(false).Range + 120.f;
+	if (!Foe->IsTelegraphing() || Dist > FoeReach)
 	{
+		bThreatPending = false;
+		return;
+	}
+	if (!Self->CanMove() || Self->HasStateTag(BabelTags::State_Attacking))
+	{
+		// Committed to our own swing: trade.
+		bThreatPending = false;
 		return;
 	}
 
-	const float DexBonus = 0.05f * FBabelStats::Modifier(Self->GetStats().Dexterity);
-	if (FMath::FRand() < BaseDodgeChance + DexBonus)
+	const float TimeToHit = Foe->GetTimeUntilHit();
+
+	if (bPlannedParry)
 	{
-		// Sidestep away from the attacker.
-		const FVector Away = (Self->GetActorLocation() - InTarget->GetActorLocation()).GetSafeNormal2D();
+		// Raise the guard just before the blow lands so the parry window catches it.
+		if (TimeToHit <= 0.1f)
+		{
+			Self->TryBlock();
+			State = EBabelAIState::Guard;
+			GuardReleaseTime = Now + 0.5f;
+			bThreatPending = false;
+			bPlannedParry = false;
+		}
+		return;
+	}
+
+	bThreatPending = false;
+	const float Roll = FMath::FRand();
+	const float Dodge = DodgeChance + 0.05f * FBabelStats::Modifier(Self->GetStats().Dexterity);
+
+	if (Roll < ParryChance && Self->GetStamina() > 10.f)
+	{
+		bPlannedParry = true;
+		bThreatPending = true; // keep watching this swing until the timing is right
+		return;
+	}
+	if (Roll < ParryChance + Dodge && Self->GetStamina() > 25.f)
+	{
+		const FVector Away = (Self->GetActorLocation() - Foe->GetActorLocation()).GetSafeNormal2D();
 		const FVector Side = FVector::CrossProduct(Away, FVector::UpVector) * CircleSign;
-		Self->TryDodge((Away + Side).GetSafeNormal());
+		Self->TryDodge((Away * 0.5f + Side).GetSafeNormal());
+		// After a dodge, look for the punish.
+		ScheduleNextThink(0.3f);
+		return;
+	}
+	if (Roll < ParryChance + Dodge + BlockChance && Self->GetStamina() > 15.f)
+	{
+		if (Self->TryBlock())
+		{
+			State = EBabelAIState::Guard;
+			GuardReleaseTime = Now + TimeToHit + 0.35f;
+		}
 	}
 }
 
@@ -72,19 +128,29 @@ void ABabelAIController::Tick(float DeltaSeconds)
 
 	ABabelCharacter* Self = GetSelf();
 	ABabelCharacter* Foe = GetTarget();
-	if (!Self || Self->IsDead() || !Foe)
+	if (!Self || Self->IsDead())
 	{
 		return;
 	}
-
-	ConsiderDodge(Self, Foe);
+	if (!Foe)
+	{
+		Self->StopBlocking();
+		Self->SetLockTarget(nullptr);
+		return;
+	}
 
 	const float Now = GetWorld()->GetTimeSeconds();
-	const FVector ToFoe = (Foe->GetActorLocation() - Self->GetActorLocation());
+	const FVector ToFoe = Foe->GetActorLocation() - Self->GetActorLocation();
 	const float Dist = ToFoe.Size2D();
 	const FVector Dir = ToFoe.GetSafeNormal2D();
 	const float StaminaFrac = Self->GetStamina() / FMath::Max(1.f, Self->GetMaxStamina());
 
+	// Strafe facing the foe when close; run facing travel when far.
+	Self->SetLockTarget(Dist < 1200.f ? Foe : nullptr);
+
+	ReactToThreat(Self, Foe, Now);
+
+	// Mid-swing: wait, then chain the combo when the window opens.
 	if (Self->HasStateTag(BabelTags::State_Attacking))
 	{
 		bSwingStarted = true;
@@ -97,20 +163,34 @@ void ABabelAIController::Tick(float DeltaSeconds)
 
 	if (bSwingStarted)
 	{
-		// The swing just finished: back to spacing.
 		bSwingStarted = false;
+		--SwingsLeft;
+		if (State == EBabelAIState::Attack && SwingsLeft > 0 && !bPendingHeavy && Self->GetStamina() > 5.f && Dist < Self->GetAttack(false).Range + 60.f)
+		{
+			if (TrySwing(Self))
+			{
+				return;
+			}
+		}
 		State = EBabelAIState::Circle;
 		ScheduleNextThink();
 	}
 
-	if (StaminaFrac < LowStaminaFraction)
+	// Openings: the foe is staggered (riposte) or stuck in recovery (punish).
+	if (State != EBabelAIState::Attack && State != EBabelAIState::Guard)
+	{
+		const bool bStaggered = Foe->HasStateTag(BabelTags::State_Staggered);
+		const bool bRecovering = Foe->IsInRecovery();
+		if ((bStaggered || (bRecovering && FMath::FRand() < PunishChance * DeltaSeconds * 8.f))
+			&& Dist < Self->GetAttack(bStaggered).Range + 150.f && Self->GetStamina() > 10.f)
+		{
+			StartAttack(/*bHeavy*/ bStaggered, Now, bStaggered ? 1 : 2);
+		}
+	}
+
+	if (StaminaFrac < LowStaminaFraction && State != EBabelAIState::Guard && State != EBabelAIState::Attack)
 	{
 		State = EBabelAIState::Recover;
-	}
-	else if (State == EBabelAIState::Recover && StaminaFrac > 0.75f)
-	{
-		State = EBabelAIState::Circle;
-		ScheduleNextThink();
 	}
 
 	switch (State)
@@ -133,7 +213,6 @@ void ABabelAIController::Tick(float DeltaSeconds)
 		const FVector Side = FVector::CrossProduct(Dir, FVector::UpVector) * CircleSign;
 		const float DistError = (Dist - CircleDistance) / CircleDistance;
 		Self->AddMovementInput((Side + Dir * DistError * 2.f).GetSafeNormal(), 0.45f);
-		FaceTarget(Self, Foe, DeltaSeconds);
 
 		if (Dist > CircleDistance * 1.8f)
 		{
@@ -141,11 +220,14 @@ void ABabelAIController::Tick(float DeltaSeconds)
 		}
 		else if (Now >= NextThinkTime)
 		{
-			// Pick an attack, then step in until it reaches.
-			State = EBabelAIState::Attack;
-			bPendingHeavy = FMath::FRand() < HeavyAttackChance;
-			PendingAttackGiveUpTime = Now + 1.5f;
-			if (FMath::FRand() < 0.2f)
+			const bool bHeavy = FMath::FRand() < HeavyAttackChance;
+			int32 Combo = 1;
+			while (!bHeavy && Combo < Self->GetLightCombo().Num() && FMath::FRand() < ComboContinueChance)
+			{
+				++Combo;
+			}
+			StartAttack(bHeavy, Now, Combo);
+			if (FMath::FRand() < 0.25f)
 			{
 				CircleSign *= -1.f;
 			}
@@ -153,22 +235,16 @@ void ABabelAIController::Tick(float DeltaSeconds)
 		break;
 	}
 
-	case EBabelAIState::Recover:
-		Self->AddMovementInput((-Dir + FVector::CrossProduct(Dir, FVector::UpVector) * CircleSign * 0.5f).GetSafeNormal(), 0.6f);
-		FaceTarget(Self, Foe, DeltaSeconds);
-		break;
-
 	case EBabelAIState::Attack:
 	{
 		const float Reach = Self->GetAttack(bPendingHeavy).Range;
 		if (Dist <= Reach + 20.f)
 		{
-			Self->SetActorRotation(Dir.Rotation());
-			const bool bStarted = bPendingHeavy ? Self->TryHeavyAttack() : Self->TryLightAttack();
-			if (!bStarted)
+			Self->StopBlocking();
+			if (!TrySwing(Self))
 			{
 				State = EBabelAIState::Circle;
-				ScheduleNextThink();
+				ScheduleNextThink(0.5f);
 			}
 		}
 		else if (Now > PendingAttackGiveUpTime)
@@ -182,8 +258,25 @@ void ABabelAIController::Tick(float DeltaSeconds)
 		}
 		break;
 	}
-	}
 
-	// Face the movement direction when travelling; face the foe while strafing or backing off.
-	Self->GetCharacterMovement()->bOrientRotationToMovement = (State == EBabelAIState::Approach || State == EBabelAIState::Attack);
+	case EBabelAIState::Guard:
+		// Shuffle sideways behind the guard, drop it when the threat has passed.
+		Self->AddMovementInput(FVector::CrossProduct(Dir, FVector::UpVector) * CircleSign, 0.3f);
+		if (Now >= GuardReleaseTime || !Self->HasStateTag(BabelTags::State_Blocking))
+		{
+			Self->StopBlocking();
+			State = EBabelAIState::Circle;
+			ScheduleNextThink(0.4f);
+		}
+		break;
+
+	case EBabelAIState::Recover:
+		Self->AddMovementInput((-Dir + FVector::CrossProduct(Dir, FVector::UpVector) * CircleSign * 0.5f).GetSafeNormal(), 0.6f);
+		if (StaminaFrac > 0.75f)
+		{
+			State = EBabelAIState::Circle;
+			ScheduleNextThink(0.5f);
+		}
+		break;
+	}
 }

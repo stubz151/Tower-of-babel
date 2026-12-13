@@ -15,6 +15,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GAS/BabelAttributeSet.h"
 #include "GAS/BabelGA_Attack.h"
+#include "GAS/BabelGA_Block.h"
 #include "GAS/BabelGA_Dodge.h"
 #include "TimerManager.h"
 
@@ -27,7 +28,7 @@ ABabelCharacter::ABabelCharacter()
 
 	GetCapsuleComponent()->InitCapsuleSize(38.f, 92.f);
 
-	// Facing follows movement, not the camera: right for an isometric view.
+	// Facing follows movement (or the lock target), not the camera: right for an isometric view.
 	bUseControllerRotationPitch = false;
 	bUseControllerRotationYaw = false;
 	bUseControllerRotationRoll = false;
@@ -49,6 +50,7 @@ ABabelCharacter::ABabelCharacter()
 	LightAttackAbility = UBabelGA_LightAttack::StaticClass();
 	HeavyAttackAbility = UBabelGA_HeavyAttack::StaticClass();
 	DodgeAbility = UBabelGA_Dodge::StaticClass();
+	BlockAbility = UBabelGA_Block::StaticClass();
 
 	DamageRng.GenerateNewSeed();
 }
@@ -61,6 +63,11 @@ UAbilitySystemComponent* ABabelCharacter::GetAbilitySystemComponent() const
 void ABabelCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+
+	if (LightCombo.Num() == 0)
+	{
+		LightCombo.AddDefaulted();
+	}
 
 	ApplyDefaultMeshIfMissing();
 
@@ -75,6 +82,10 @@ void ABabelCharacter::BeginPlay()
 			{
 				AbilitySystem->GiveAbility(FGameplayAbilitySpec(AbilityClass, 1, INDEX_NONE, this));
 			}
+		}
+		if (BlockAbility)
+		{
+			BlockSpecHandle = AbilitySystem->GiveAbility(FGameplayAbilitySpec(BlockAbility, 1, INDEX_NONE, this));
 		}
 	}
 }
@@ -105,14 +116,17 @@ void ABabelCharacter::ApplyDefaultMeshIfMissing()
 
 void ABabelCharacter::InitAttributesFromStats()
 {
-	// Derived vitals. Tuning lives here until we move it into data assets.
+	// Derived vitals. Tuning lives here until it moves into data assets.
 	const float MaxHp = 80.f + Stats.Strength * 2.f;
 	const float MaxSp = 70.f + Stats.Dexterity * 3.f;
+	const float MaxPoise = 30.f + Stats.Strength * 2.f;
 
 	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetMaxHealthAttribute(), MaxHp);
 	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetHealthAttribute(), MaxHp);
 	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetMaxStaminaAttribute(), MaxSp);
 	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetStaminaAttribute(), MaxSp);
+	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetMaxPoiseAttribute(), MaxPoise);
+	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetPoiseAttribute(), MaxPoise);
 	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetPhysicalResistAttribute(), PhysicalResist);
 	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetCrushingResistAttribute(), CrushingResist);
 	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetMysticalResistAttribute(), MysticalResist);
@@ -133,23 +147,73 @@ void ABabelCharacter::Tick(float DeltaSeconds)
 		LastMoveDirection = Accel.GetSafeNormal2D();
 	}
 
-	const bool bBusy = HasStateTag(BabelTags::State_Attacking) || HasStateTag(BabelTags::State_Dodging);
-	const float Now = GetWorld()->GetTimeSeconds();
-	if (!bBusy && Now - LastStaminaSpendTime > StaminaRegenDelay && GetStamina() < GetMaxStamina())
+	if (LockTarget.IsValid() && (LockTarget->IsDead() || FVector::Dist2D(LockTarget->GetActorLocation(), GetActorLocation()) > 2500.f))
 	{
-		const float NewStamina = FMath::Min(GetMaxStamina(), GetStamina() + StaminaRegenPerSecond * DeltaSeconds);
-		AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetStaminaAttribute(), NewStamina);
+		SetLockTarget(nullptr);
 	}
 
+	UpdateFacing(DeltaSeconds);
+	RegenerateVitals(DeltaSeconds);
+
 #if ENABLE_DRAW_DEBUG
-	if (bDrawCombatDebug && bTelegraphing)
+	if (bDrawCombatDebug)
 	{
-		// Placeholder telegraph until VFX exist: a red ring under the attacker.
 		const FVector Feet = GetActorLocation() - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - 2.f);
-		DrawDebugCircle(GetWorld(), Feet, 70.f, 32, FColor::Red, false, -1.f, 0, 4.f, FVector::ForwardVector, FVector::RightVector, false);
+		if (bTelegraphing)
+		{
+			// Placeholder telegraph until VFX exist: a red ring under the attacker, gold if it has hyper armor.
+			const FColor Color = HasStateTag(BabelTags::State_HyperArmor) ? FColor(255, 190, 40) : FColor::Red;
+			DrawDebugCircle(GetWorld(), Feet, 70.f, 32, Color, false, -1.f, 0, 4.f, FVector::ForwardVector, FVector::RightVector, false);
+		}
+		if (HasStateTag(BabelTags::State_Blocking))
+		{
+			const FColor Color = HasStateTag(BabelTags::State_Parrying) ? FColor::White : FColor(90, 140, 255);
+			DrawDebugCircle(GetWorld(), Feet + GetActorForwardVector() * 50.f + FVector(0.f, 0.f, 90.f), 35.f, 16, Color, false, -1.f, 0, 3.f,
+				GetActorRightVector(), FVector::UpVector, false);
+		}
 	}
 #endif
 }
+
+void ABabelCharacter::UpdateFacing(float DeltaSeconds)
+{
+	UCharacterMovementComponent* Move = GetCharacterMovement();
+	const bool bLocked = LockTarget.IsValid();
+	Move->bOrientRotationToMovement = !bLocked;
+
+	const bool bFree = !HasStateTag(BabelTags::State_Attacking) && !HasStateTag(BabelTags::State_Dodging) && !HasStateTag(BabelTags::State_Staggered);
+	if (bLocked && bFree)
+	{
+		const FVector To = (LockTarget->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+		if (!To.IsNearlyZero())
+		{
+			const FRotator Desired = To.Rotation();
+			SetActorRotation(FMath::RInterpConstantTo(GetActorRotation(), Desired, DeltaSeconds, LockTurnRate));
+		}
+	}
+}
+
+void ABabelCharacter::RegenerateVitals(float DeltaSeconds)
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+
+	const bool bBusy = HasStateTag(BabelTags::State_Attacking) || HasStateTag(BabelTags::State_Dodging);
+	if (!bBusy && Now - LastStaminaSpendTime > StaminaRegenDelay && GetStamina() < GetMaxStamina())
+	{
+		const float Rate = StaminaRegenPerSecond * (HasStateTag(BabelTags::State_Blocking) ? BlockingRegenScale : 1.f);
+		const float NewStamina = FMath::Min(GetMaxStamina(), GetStamina() + Rate * DeltaSeconds);
+		AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetStaminaAttribute(), NewStamina);
+	}
+
+	if (Now - LastHitTakenTime > PoiseRegenDelay && GetPoise() < GetMaxPoise())
+	{
+		AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetPoiseAttribute(),
+			FMath::Min(GetMaxPoise(), GetPoise() + PoiseRegenPerSecond * DeltaSeconds));
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Actions
 
 bool ABabelCharacter::TryLightAttack()
 {
@@ -169,8 +233,37 @@ bool ABabelCharacter::TryDodge(FVector WorldDirection)
 	}
 	WorldDirection.Z = 0.f;
 	PendingDodgeDirection = WorldDirection.IsNearlyZero() ? -GetActorForwardVector() : WorldDirection.GetSafeNormal();
+	StopBlocking();
 	return AbilitySystem->TryActivateAbilityByClass(DodgeAbility);
 }
+
+FVector ABabelCharacter::ConsumeDodgeDirection()
+{
+	const FVector Dir = PendingDodgeDirection.IsNearlyZero() ? -GetActorForwardVector() : PendingDodgeDirection;
+	PendingDodgeDirection = FVector::ZeroVector;
+	return Dir;
+}
+
+bool ABabelCharacter::TryBlock()
+{
+	return !bIsDead && BlockSpecHandle.IsValid() && AbilitySystem->TryActivateAbility(BlockSpecHandle);
+}
+
+void ABabelCharacter::StopBlocking()
+{
+	if (BlockSpecHandle.IsValid() && HasStateTag(BabelTags::State_Blocking))
+	{
+		AbilitySystem->CancelAbilityHandle(BlockSpecHandle);
+	}
+}
+
+void ABabelCharacter::SetLockTarget(ABabelCharacter* NewTarget)
+{
+	LockTarget = (NewTarget && NewTarget != this && !NewTarget->IsDead()) ? NewTarget : nullptr;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// State
 
 bool ABabelCharacter::CanMove() const
 {
@@ -185,15 +278,22 @@ bool ABabelCharacter::HasStateTag(FGameplayTag Tag) const
 	return AbilitySystem && AbilitySystem->HasMatchingGameplayTag(Tag);
 }
 
-bool ABabelCharacter::IsDead() const
+float ABabelCharacter::GetTimeUntilHit() const
 {
-	return bIsDead;
+	return bTelegraphing ? FMath::Max(0.f, HitExpectedTime - GetWorld()->GetTimeSeconds()) : 999.f;
+}
+
+bool ABabelCharacter::IsInRecovery() const
+{
+	return bAttackInProgress && !bTelegraphing && HasStateTag(BabelTags::State_Attacking);
 }
 
 float ABabelCharacter::GetHealth() const { return Attributes ? Attributes->GetHealth() : 0.f; }
 float ABabelCharacter::GetMaxHealth() const { return Attributes ? Attributes->GetMaxHealth() : 1.f; }
 float ABabelCharacter::GetStamina() const { return Attributes ? Attributes->GetStamina() : 0.f; }
 float ABabelCharacter::GetMaxStamina() const { return Attributes ? Attributes->GetMaxStamina() : 1.f; }
+float ABabelCharacter::GetPoise() const { return Attributes ? Attributes->GetPoise() : 0.f; }
+float ABabelCharacter::GetMaxPoise() const { return Attributes ? Attributes->GetMaxPoise() : 1.f; }
 
 float ABabelCharacter::GetResistance(EBabelDamageType Type) const
 {
@@ -208,6 +308,15 @@ float ABabelCharacter::GetResistance(EBabelDamageType Type) const
 	case EBabelDamageType::Mystical: return Attributes->GetMysticalResist();
 	}
 	return 0.f;
+}
+
+const FBabelAttack& ABabelCharacter::GetAttack(bool bHeavy) const
+{
+	if (bHeavy || LightCombo.Num() == 0)
+	{
+		return HeavyAttack;
+	}
+	return LightCombo[0];
 }
 
 ABabelCharacter* ABabelCharacter::FindNearestEnemy(float MaxDistance) const
@@ -231,6 +340,34 @@ ABabelCharacter* ABabelCharacter::FindNearestEnemy(float MaxDistance) const
 	return Best;
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Attacking
+
+FBabelAttack ABabelCharacter::ConsumeNextAttack(bool bHeavy)
+{
+	if (bHeavy || LightCombo.Num() == 0)
+	{
+		ComboIndex = 0;
+		return HeavyAttack;
+	}
+
+	const float Now = GetWorld()->GetTimeSeconds();
+	// Starting fresh, or paused too long after the last swing: back to the first hit.
+	if (!bAttackInProgress && Now - LastAttackEndTime > ComboResetTime)
+	{
+		ComboIndex = 0;
+	}
+	const FBabelAttack Attack = LightCombo[ComboIndex % LightCombo.Num()];
+	ComboIndex = (ComboIndex + 1) % LightCombo.Num();
+	return Attack;
+}
+
+void ABabelCharacter::NotifyAttackFinished(bool bWasCancelled)
+{
+	bAttackInProgress = false;
+	LastAttackEndTime = GetWorld()->GetTimeSeconds();
+}
+
 void ABabelCharacter::SpendStamina(float Amount)
 {
 	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetStaminaAttribute(), GetStamina() - Amount);
@@ -239,8 +376,7 @@ void ABabelCharacter::SpendStamina(float Amount)
 
 void ABabelCharacter::FaceBestTarget()
 {
-	// Prefer whatever the stick points at; fall back to the nearest enemy within lunge range.
-	ABabelCharacter* Target = FindNearestEnemy(450.f);
+	ABabelCharacter* Target = LockTarget.IsValid() ? LockTarget.Get() : FindNearestEnemy(450.f);
 	if (!Target)
 	{
 		if (!LastMoveDirection.IsNearlyZero() && IsPlayerControlled())
@@ -256,12 +392,10 @@ void ABabelCharacter::FaceBestTarget()
 void ABabelCharacter::BeginAttack(const FBabelAttack& Attack)
 {
 	++AttackSerial;
+	bAttackInProgress = true;
+	HitExpectedTime = GetWorld()->GetTimeSeconds() + Attack.Windup * WindupMultiplier;
 	bTelegraphing = true;
 	GetCharacterMovement()->StopMovementImmediately();
-	if (Attack.Montage)
-	{
-		PlayAnimMontage(Attack.Montage);
-	}
 }
 
 void ABabelCharacter::EndTelegraph()
@@ -310,9 +444,12 @@ void ABabelCharacter::PerformAttackHit(const FBabelAttack& Attack)
 
 	if (bHitAnything)
 	{
-		StartHitStop(Attack.bStaggers ? HitStopDuration * 1.6f : HitStopDuration);
+		StartHitStop(Attack.PoiseDamage >= 40.f ? HitStopDuration * 1.6f : HitStopDuration);
 	}
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Taking hits
 
 bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& Attack)
 {
@@ -321,41 +458,150 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 		return false;
 	}
 
-	const FBabelDamageResult Result = BabelDamage::Roll(Attack, Attacker->GetStats(), GetResistance(Attack.DamageType), DamageRng);
-	const float NewHealth = FMath::Max(0.f, GetHealth() - Result.Final);
-	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetHealthAttribute(), NewHealth);
+	LastHitTakenTime = GetWorld()->GetTimeSeconds();
 
-	const FString Line = FString::Printf(TEXT("%s %s %s: %s"),
-		*Attacker->GetChampionName().ToString(),
-		*Attack.DisplayName.ToString(),
-		*ChampionName.ToString(),
-		*Result.Describe(Attack.DiceCount, Attack.DiceSides));
-	UE_LOG(LogBabel, Log, TEXT("%s"), *Line);
-	if (ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>())
+	const FVector ToAttacker = (Attacker->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+	const bool bFrontal = FVector::DotProduct(GetActorForwardVector(), ToAttacker) > 0.25f;
+
+	// 1. Parry: no damage, the attacker is wide open.
+	if (bFrontal && HasStateTag(BabelTags::State_Parrying))
 	{
-		GM->ReportCombat(Line);
-		const FLinearColor Color = IsPlayerControlled() ? FLinearColor(1.f, 0.35f, 0.25f) : FLinearColor(0.95f, 0.82f, 0.55f);
-		GM->ReportHit(GetActorLocation() + FVector(0.f, 0.f, 110.f),
-			FString::Printf(TEXT("%d %s"), Result.Final, *BabelDamage::TypeName(Result.Type).ToUpper()),
-			Result.Breakdown(), Color);
+		FBabelDamageResult None;
+		None.Type = Attack.DamageType;
+		Attacker->BeginStagger(ParriedStaggerDuration);
+		StartHitStop(HitStopDuration * 2.f);
+		ReportToGameMode(Attacker, Attack, None, EBabelHitOutcome::Parried);
+		OnHitTaken.Broadcast(Attacker, None, EBabelHitOutcome::Parried);
+		Attacker->OnHitLanded.Broadcast(this, None, EBabelHitOutcome::Parried);
+		return true;
 	}
 
-	StartHitStop(Attack.bStaggers ? HitStopDuration * 1.6f : HitStopDuration);
+	// 2. Roll damage. Staggered targets take riposte damage.
+	const bool bRiposte = HasStateTag(BabelTags::State_Staggered);
+	FBabelDamageResult Result = BabelDamage::Roll(Attack, Attacker->GetStats(), GetResistance(Attack.DamageType), DamageRng,
+		bRiposte ? RiposteMultiplier : 1.f);
+	EBabelHitOutcome Outcome = bRiposte ? EBabelHitOutcome::Riposte : EBabelHitOutcome::Hit;
 
+	if (bFrontal && HasStateTag(BabelTags::State_Blocking))
+	{
+		// 3. Block: chip damage, stamina drain, maybe guard break.
+		Result.Final = FMath::Max(0, FMath::RoundToInt(Result.Final * (1.f - BlockDamageReduction)));
+		SpendStamina(Attack.StaminaCost * Attack.GuardDamage);
+		Outcome = EBabelHitOutcome::Blocked;
+		ApplyKnockback(Attacker->GetActorLocation(), Attack.Knockback * 0.5f);
+
+		if (GetStamina() < 0.f)
+		{
+			StopBlocking();
+			BeginStagger(GuardBreakDuration);
+			Outcome = EBabelHitOutcome::GuardBroken;
+		}
+		else if (BlockImpactMontage)
+		{
+			PlayAnimMontage(BlockImpactMontage);
+		}
+	}
+	else
+	{
+		// 4. Clean hit: poise damage, knockback, maybe stagger.
+		const float NewPoise = GetPoise() - Attack.PoiseDamage;
+		AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetPoiseAttribute(), FMath::Max(0.f, NewPoise));
+
+		const bool bArmored = HasStateTag(BabelTags::State_HyperArmor);
+		if (!bArmored)
+		{
+			ApplyKnockback(Attacker->GetActorLocation(), Attack.Knockback);
+		}
+
+		if (NewPoise <= 0.f && !bArmored)
+		{
+			BeginStagger(StaggerDuration);
+			AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetPoiseAttribute(), GetMaxPoise());
+			if (Outcome == EBabelHitOutcome::Hit)
+			{
+				Outcome = EBabelHitOutcome::Staggered;
+			}
+		}
+		else if (HitReactMontage && !HasStateTag(BabelTags::State_Attacking) && !bArmored)
+		{
+			// Light hits flinch but never cancel a committed swing: trading blows is allowed.
+			PlayAnimMontage(HitReactMontage);
+		}
+	}
+
+	const float NewHealth = FMath::Max(0.f, GetHealth() - Result.Final);
+	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetHealthAttribute(), NewHealth);
 	if (NewHealth <= 0.f)
+	{
+		Outcome = EBabelHitOutcome::Killed;
+	}
+
+	StartHitStop(Attack.PoiseDamage >= 40.f ? HitStopDuration * 1.6f : HitStopDuration);
+	ReportToGameMode(Attacker, Attack, Result, Outcome);
+	OnHitTaken.Broadcast(Attacker, Result, Outcome);
+	Attacker->OnHitLanded.Broadcast(this, Result, Outcome);
+
+	if (Outcome == EBabelHitOutcome::Killed)
 	{
 		Die(Attacker);
 	}
-	else if (Attack.bStaggers)
-	{
-		BeginStagger(StaggerDuration);
-	}
-	else if (HitReactMontage && !HasStateTag(BabelTags::State_Attacking))
-	{
-		// Light hits flinch the upper body but do not interrupt a committed swing (trading is allowed).
-		PlayAnimMontage(HitReactMontage);
-	}
 	return true;
+}
+
+void ABabelCharacter::ReportToGameMode(ABabelCharacter* Attacker, const FBabelAttack& Attack, const FBabelDamageResult& Result, EBabelHitOutcome Outcome)
+{
+	ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>();
+
+	FString Headline;
+	FLinearColor Color = IsPlayerControlled() ? FLinearColor(1.f, 0.35f, 0.25f) : FLinearColor(0.95f, 0.82f, 0.55f);
+	switch (Outcome)
+	{
+	case EBabelHitOutcome::Parried:
+		Headline = TEXT("PARRIED");
+		Color = FLinearColor(0.85f, 0.9f, 1.f);
+		break;
+	case EBabelHitOutcome::Blocked:
+		Headline = FString::Printf(TEXT("BLOCKED  %d"), Result.Final);
+		Color = FLinearColor(0.55f, 0.7f, 1.f);
+		break;
+	case EBabelHitOutcome::GuardBroken:
+		Headline = FString::Printf(TEXT("GUARD BROKEN  %d"), Result.Final);
+		Color = FLinearColor(1.f, 0.6f, 0.2f);
+		break;
+	case EBabelHitOutcome::Riposte:
+		Headline = FString::Printf(TEXT("RIPOSTE  %d %s"), Result.Final, *BabelDamage::TypeName(Result.Type).ToUpper());
+		Color = FLinearColor(1.f, 0.8f, 0.2f);
+		break;
+	case EBabelHitOutcome::Staggered:
+		Headline = FString::Printf(TEXT("%d %s  STAGGER"), Result.Final, *BabelDamage::TypeName(Result.Type).ToUpper());
+		break;
+	default:
+		Headline = FString::Printf(TEXT("%d %s"), Result.Final, *BabelDamage::TypeName(Result.Type).ToUpper());
+		break;
+	}
+
+	const FString Line = Outcome == EBabelHitOutcome::Parried
+		? FString::Printf(TEXT("%s parries %s"), *ChampionName.ToString(), *Attacker->GetChampionName().ToString())
+		: FString::Printf(TEXT("%s %s %s: %s"), *Attacker->GetChampionName().ToString(), *Attack.DisplayName.ToString(),
+			*ChampionName.ToString(), *Result.Describe(Attack.DiceCount, Attack.DiceSides));
+	UE_LOG(LogBabel, Log, TEXT("%s"), *Line);
+
+	if (GM)
+	{
+		GM->ReportCombat(Line);
+		GM->ReportHit(GetActorLocation() + FVector(0.f, 0.f, 110.f), Headline,
+			Outcome == EBabelHitOutcome::Parried ? FString() : Result.Breakdown(), Color);
+	}
+}
+
+void ABabelCharacter::ApplyKnockback(const FVector& From, float Strength)
+{
+	if (Strength <= 0.f)
+	{
+		return;
+	}
+	const FVector Away = (GetActorLocation() - From).GetSafeNormal2D();
+	LaunchCharacter(Away * Strength, true, false);
 }
 
 void ABabelCharacter::StartHitStop(float Duration)
@@ -369,17 +615,25 @@ void ABabelCharacter::StartHitStop(float Duration)
 
 void ABabelCharacter::BeginStagger(float Duration)
 {
+	if (bIsDead)
+	{
+		return;
+	}
 	AbilitySystem->CancelAllAbilities();
 	bTelegraphing = false;
-	AbilitySystem->AddLooseGameplayTag(BabelTags::State_Staggered);
-	GetCharacterMovement()->StopMovementImmediately();
-	if (HitReactMontage)
+	bAttackInProgress = false;
+	if (!HasStateTag(BabelTags::State_Staggered))
 	{
-		PlayAnimMontage(HitReactMontage);
+		AbilitySystem->AddLooseGameplayTag(BabelTags::State_Staggered);
+	}
+	GetCharacterMovement()->StopMovementImmediately();
+	if (UAnimMontage* Montage = StaggerMontage ? StaggerMontage.Get() : HitReactMontage.Get())
+	{
+		PlayAnimMontage(Montage);
 	}
 	GetWorldTimerManager().SetTimer(StaggerTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
 	{
-		AbilitySystem->RemoveLooseGameplayTag(BabelTags::State_Staggered);
+		AbilitySystem->SetLooseGameplayTagCount(BabelTags::State_Staggered, 0);
 	}), Duration, false);
 }
 
@@ -387,6 +641,7 @@ void ABabelCharacter::Die(ABabelCharacter* Killer)
 {
 	bIsDead = true;
 	bTelegraphing = false;
+	LockTarget.Reset();
 	AbilitySystem->CancelAllAbilities();
 	AbilitySystem->AddLooseGameplayTag(BabelTags::State_Dead);
 
@@ -399,8 +654,10 @@ void ABabelCharacter::Die(ABabelCharacter* Killer)
 	{
 		MeshComp->SetCollisionProfileName(TEXT("Ragdoll"));
 		MeshComp->SetSimulatePhysics(true);
+		MeshComp->AddImpulse((GetActorLocation() - (Killer ? Killer->GetActorLocation() : GetActorLocation())).GetSafeNormal2D() * 600.f, NAME_None, true);
 	}
 
+	OnDied.Broadcast(Killer);
 	if (ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>())
 	{
 		GM->OnChampionDied(this, Killer);

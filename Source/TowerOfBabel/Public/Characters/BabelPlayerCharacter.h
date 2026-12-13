@@ -20,9 +20,10 @@ enum class EBabelBufferedAction : uint8
 };
 
 /**
- * Brawn Sterkfoot, the first playable champion. Fixed isometric camera, WASD/stick movement
- * relative to the camera, and a short input buffer so presses during recovery are not lost.
- * Input actions are built in code so the demo runs with no input assets; swap in IA_/IMC_ assets later.
+ * Brawn Sterkfoot, the first playable champion. Fixed isometric camera, WASD/stick movement relative to
+ * the camera, lock-on with strafing, hold-to-block, a short input buffer so presses during recovery are
+ * not lost, and trauma-based camera shake on hits. Input actions are built in code so the demo runs with
+ * no input assets; assign IA_/IMC_ assets on a Blueprint child to override.
  */
 UCLASS()
 class TOWEROFBABEL_API ABabelPlayerCharacter : public ABabelCharacter
@@ -35,16 +36,32 @@ public:
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 	virtual void Tick(float DeltaSeconds) override;
 
+	/** 0..1. Shake strength is trauma squared, so small hits barely move the camera and big ones jolt it. */
+	UFUNCTION(BlueprintCallable, Category = "Camera")
+	void AddTrauma(float Amount);
+
 protected:
+	virtual void BeginPlay() override;
+
 	void BuildDefaultInput();
 
 	void OnMove(const FInputActionValue& Value);
 	void OnLight(const FInputActionValue& Value);
 	void OnHeavy(const FInputActionValue& Value);
 	void OnDodge(const FInputActionValue& Value);
+	void OnBlockStarted(const FInputActionValue& Value);
+	void OnBlockReleased(const FInputActionValue& Value);
+	void OnToggleLock(const FInputActionValue& Value);
 
 	bool TryAction(EBabelBufferedAction Action);
 	void Buffer(EBabelBufferedAction Action);
+	void UpdateCamera(float DeltaSeconds);
+
+	UFUNCTION()
+	void HandleHitTaken(ABabelCharacter* Other, const FBabelDamageResult& Result, EBabelHitOutcome Outcome);
+
+	UFUNCTION()
+	void HandleHitLanded(ABabelCharacter* Other, const FBabelDamageResult& Result, EBabelHitOutcome Outcome);
 
 	FVector CameraRelative(const FVector2D& Input) const;
 
@@ -53,6 +70,21 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
 	TObjectPtr<UCameraComponent> Camera;
+
+	/** Max shake offset in cm at full trauma. */
+	UPROPERTY(EditAnywhere, Category = "Camera")
+	float MaxShakeOffset = 18.f;
+
+	UPROPERTY(EditAnywhere, Category = "Camera")
+	float MaxShakeRoll = 1.5f;
+
+	/** Trauma lost per second. */
+	UPROPERTY(EditAnywhere, Category = "Camera")
+	float TraumaDecay = 1.6f;
+
+	/** When locked on, the camera drifts this far toward the midpoint of the fight (0..1). */
+	UPROPERTY(EditAnywhere, Category = "Camera")
+	float LockFraming = 0.35f;
 
 	/** Optional assets. Left empty, the character builds its own actions and mapping. */
 	UPROPERTY(EditAnywhere, Category = "Input")
@@ -70,6 +102,12 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Input")
 	TObjectPtr<UInputAction> DodgeAction;
 
+	UPROPERTY(EditAnywhere, Category = "Input")
+	TObjectPtr<UInputAction> BlockAction;
+
+	UPROPERTY(EditAnywhere, Category = "Input")
+	TObjectPtr<UInputAction> LockOnAction;
+
 	/** How long a press is remembered if it could not fire yet. */
 	UPROPERTY(EditAnywhere, Category = "Input")
 	float InputBufferSeconds = 0.3f;
@@ -78,4 +116,8 @@ private:
 	FVector2D LastMoveInput = FVector2D::ZeroVector;
 	EBabelBufferedAction BufferedAction = EBabelBufferedAction::None;
 	float BufferedAt = -100.f;
+	bool bBlockHeld = false;
+	float Trauma = 0.f;
+	float ShakeTime = 0.f;
+	FVector FramingOffset = FVector::ZeroVector;
 };

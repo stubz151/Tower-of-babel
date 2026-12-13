@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "AbilitySystemInterface.h"
+#include "GameplayAbilitySpec.h"
 #include "GameplayTagContainer.h"
 #include "Combat/BabelCombatTypes.h"
 #include "BabelCharacter.generated.h"
@@ -14,10 +15,13 @@ class UAnimMontage;
 class UAnimInstance;
 class USkeletalMesh;
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FBabelHitSignature, ABabelCharacter*, Other, const FBabelDamageResult&, Result, EBabelHitOutcome, Outcome);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FBabelDeathSignature, ABabelCharacter*, Killer);
+
 /**
- * Base champion: owns the Ability System Component, stats, attacks and the hit/damage pipeline.
- * The player (ABabelPlayerCharacter) and the AI rival (ABabelRivalCharacter) both derive from this,
- * so they fight by exactly the same rules.
+ * Base champion: owns the Ability System Component, stats, attacks and the whole hit pipeline
+ * (parry, block, poise, stagger, riposte, knockback, death). The player and the AI rival both
+ * derive from this, so they fight by exactly the same rules.
  */
 UCLASS(Abstract)
 class TOWEROFBABEL_API ABabelCharacter : public ACharacter, public IAbilitySystemInterface
@@ -30,7 +34,7 @@ public:
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 	virtual void Tick(float DeltaSeconds) override;
 
-	// ---- Actions (used by player input and AI alike) ----
+	// ---- Actions (player input and AI use the same calls) ----
 	UFUNCTION(BlueprintCallable, Category = "Babel|Actions")
 	bool TryLightAttack();
 
@@ -40,7 +44,24 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Babel|Actions")
 	bool TryDodge(FVector WorldDirection);
 
-	/** False while committed to an attack, dodging, staggered or dead. */
+	UFUNCTION(BlueprintCallable, Category = "Babel|Actions")
+	bool TryBlock();
+
+	UFUNCTION(BlueprintCallable, Category = "Babel|Actions")
+	void StopBlocking();
+
+	// ---- Lock-on ----
+	UFUNCTION(BlueprintCallable, Category = "Babel|Lock On")
+	void SetLockTarget(ABabelCharacter* NewTarget);
+
+	UFUNCTION(BlueprintPure, Category = "Babel|Lock On")
+	ABabelCharacter* GetLockTarget() const { return LockTarget.Get(); }
+
+	UFUNCTION(BlueprintPure, Category = "Babel|Lock On")
+	bool IsLockedOn() const { return LockTarget.IsValid(); }
+
+	// ---- State ----
+	/** False while committed to an attack, dodging, staggered or dead. Blocking still allows a slow walk. */
 	UFUNCTION(BlueprintPure, Category = "Babel|State")
 	bool CanMove() const;
 
@@ -48,10 +69,18 @@ public:
 	bool HasStateTag(FGameplayTag Tag) const;
 
 	UFUNCTION(BlueprintPure, Category = "Babel|State")
-	bool IsDead() const;
+	bool IsDead() const { return bIsDead; }
 
 	UFUNCTION(BlueprintPure, Category = "Babel|State")
 	bool IsTelegraphing() const { return bTelegraphing; }
+
+	/** Seconds until the current wind-up lands, or a large number when not winding up. Lets AI time parries. */
+	UFUNCTION(BlueprintPure, Category = "Babel|State")
+	float GetTimeUntilHit() const;
+
+	/** True during an attack's recovery, before the chain window: the moment to punish. */
+	UFUNCTION(BlueprintPure, Category = "Babel|State")
+	bool IsInRecovery() const;
 
 	UFUNCTION(BlueprintPure, Category = "Babel|Vitals")
 	float GetHealth() const;
@@ -65,9 +94,18 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Babel|Vitals")
 	float GetMaxStamina() const;
 
+	UFUNCTION(BlueprintPure, Category = "Babel|Vitals")
+	float GetPoise() const;
+
+	UFUNCTION(BlueprintPure, Category = "Babel|Vitals")
+	float GetMaxPoise() const;
+
 	float GetResistance(EBabelDamageType Type) const;
 
-	const FBabelAttack& GetAttack(bool bHeavy) const { return bHeavy ? HeavyAttack : LightAttack; }
+	/** First light attack or the heavy, for range checks and the HUD. */
+	const FBabelAttack& GetAttack(bool bHeavy) const;
+	const TArray<FBabelAttack>& GetLightCombo() const { return LightCombo; }
+	int32 GetComboIndex() const { return ComboIndex; }
 	float GetWindupMultiplier() const { return WindupMultiplier; }
 	int32 GetAttackSerial() const { return AttackSerial; }
 	int32 GetTeam() const { return Team; }
@@ -75,21 +113,40 @@ public:
 	const FBabelStats& GetStats() const { return Stats; }
 	FVector GetLastMoveDirection() const { return LastMoveDirection; }
 	UAnimMontage* GetDodgeMontage() const { return DodgeMontage; }
+	UAnimMontage* GetBlockMontage() const { return BlockMontage; }
 
 	/** The closest living enemy, or null. */
 	ABabelCharacter* FindNearestEnemy(float MaxDistance) const;
 
 	// ---- Called by abilities ----
+	/** Returns the attack to perform now and advances the light combo. */
+	FBabelAttack ConsumeNextAttack(bool bHeavy);
+	void NotifyAttackFinished(bool bWasCancelled);
 	void SpendStamina(float Amount);
 	void BeginAttack(const FBabelAttack& Attack);
 	void PerformAttackHit(const FBabelAttack& Attack);
 	void EndTelegraph();
+	FVector ConsumeDodgeDirection();
 
-	/** Turn to face the nearest enemy in front of us (soft lock for isometric play). */
+	/** Turn to face the lock target, or the nearest enemy in reach, or the stick direction. */
 	void FaceBestTarget();
 
-	/** Returns true if the hit landed. */
+	/** Returns true if the attack connected (including blocked and parried). */
 	bool ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& Attack);
+
+	/** Stagger for a duration: cancels everything, opens you to a riposte. */
+	void BeginStagger(float Duration);
+
+	/** Fired on the victim. Bind camera shake, VFX, sounds. */
+	UPROPERTY(BlueprintAssignable, Category = "Babel|Events")
+	FBabelHitSignature OnHitTaken;
+
+	/** Fired on the attacker. */
+	UPROPERTY(BlueprintAssignable, Category = "Babel|Events")
+	FBabelHitSignature OnHitLanded;
+
+	UPROPERTY(BlueprintAssignable, Category = "Babel|Events")
+	FBabelDeathSignature OnDied;
 
 protected:
 	virtual void BeginPlay() override;
@@ -97,8 +154,11 @@ protected:
 	void InitAttributesFromStats();
 	void ApplyDefaultMeshIfMissing();
 	void StartHitStop(float Duration);
-	void BeginStagger(float Duration);
+	void ApplyKnockback(const FVector& From, float Strength);
 	void Die(ABabelCharacter* Killer);
+	void UpdateFacing(float DeltaSeconds);
+	void RegenerateVitals(float DeltaSeconds);
+	void ReportToGameMode(ABabelCharacter* Attacker, const FBabelAttack& Attack, const FBabelDamageResult& Result, EBabelHitOutcome Outcome);
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Babel|GAS")
 	TObjectPtr<UAbilitySystemComponent> AbilitySystem;
@@ -125,11 +185,15 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Champion")
 	float MysticalResist = 0.f;
 
+	/** Light attacks chain through these in order. Pause longer than ComboResetTime and it starts over. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Combat")
-	FBabelAttack LightAttack;
+	TArray<FBabelAttack> LightCombo;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Combat")
 	FBabelAttack HeavyAttack;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Combat")
+	float ComboResetTime = 0.6f;
 
 	/** Wind-ups are multiplied by this. Enemies use > 1 so their attacks read clearly. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Combat", meta = (ClampMin = "0.5"))
@@ -141,11 +205,40 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Combat")
 	float StaminaRegenDelay = 0.8f;
 
+	/** Regen rate multiplier while guarding. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Combat")
-	float StaggerDuration = 0.65f;
+	float BlockingRegenScale = 0.35f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Combat")
+	float PoiseRegenPerSecond = 30.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Combat")
+	float PoiseRegenDelay = 2.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Combat")
+	float StaggerDuration = 0.7f;
+
+	/** Stagger the attacker suffers when parried. Long enough for one riposte. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Combat")
+	float ParriedStaggerDuration = 1.1f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Combat")
+	float GuardBreakDuration = 1.0f;
+
+	/** Fraction of damage a frontal block removes. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Combat", meta = (ClampMin = "0", ClampMax = "1"))
+	float BlockDamageReduction = 0.8f;
+
+	/** Damage multiplier on a staggered target. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Combat")
+	float RiposteMultiplier = 1.5f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Combat")
 	float HitStopDuration = 0.07f;
+
+	/** How fast we turn to face a lock target, degrees per second. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Combat")
+	float LockTurnRate = 540.f;
 
 	UPROPERTY(EditAnywhere, Category = "Babel|Abilities")
 	TSubclassOf<UGameplayAbility> LightAttackAbility;
@@ -156,11 +249,23 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Babel|Abilities")
 	TSubclassOf<UGameplayAbility> DodgeAbility;
 
+	UPROPERTY(EditAnywhere, Category = "Babel|Abilities")
+	TSubclassOf<UGameplayAbility> BlockAbility;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Animation")
 	TObjectPtr<UAnimMontage> DodgeMontage;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Animation")
+	TObjectPtr<UAnimMontage> BlockMontage;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Animation")
 	TObjectPtr<UAnimMontage> HitReactMontage;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Animation")
+	TObjectPtr<UAnimMontage> StaggerMontage;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Animation")
+	TObjectPtr<UAnimMontage> BlockImpactMontage;
 
 	/** Used only when no mesh is set (e.g. before Blueprint children exist). Third Person template mannequin by default. */
 	UPROPERTY(EditAnywhere, Category = "Babel|Animation")
@@ -173,15 +278,20 @@ protected:
 	bool bDrawCombatDebug = true;
 
 private:
+	TWeakObjectPtr<ABabelCharacter> LockTarget;
+	FGameplayAbilitySpecHandle BlockSpecHandle;
 	FVector PendingDodgeDirection = FVector::ZeroVector;
 	FVector LastMoveDirection = FVector::ZeroVector;
 	FRandomStream DamageRng;
 	FTimerHandle HitStopTimer;
 	FTimerHandle StaggerTimer;
 	float LastStaminaSpendTime = -100.f;
+	float LastHitTakenTime = -100.f;
+	float LastAttackEndTime = -100.f;
+	float HitExpectedTime = 0.f;
+	int32 ComboIndex = 0;
 	int32 AttackSerial = 0;
 	bool bTelegraphing = false;
 	bool bIsDead = false;
-
-	friend class UBabelGA_Dodge;
+	bool bAttackInProgress = false;
 };

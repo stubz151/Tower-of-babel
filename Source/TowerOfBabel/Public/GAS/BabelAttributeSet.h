@@ -39,6 +39,15 @@ public:
 	FGameplayAttributeData MaxStamina;
 	BABEL_ATTRIBUTE_ACCESSORS(UBabelAttributeSet, MaxStamina)
 
+	/** Stagger resistance. Hits remove poise; at 0 you stagger and it refills. */
+	UPROPERTY(BlueprintReadOnly, Category = "Vitals")
+	FGameplayAttributeData Poise;
+	BABEL_ATTRIBUTE_ACCESSORS(UBabelAttributeSet, Poise)
+
+	UPROPERTY(BlueprintReadOnly, Category = "Vitals")
+	FGameplayAttributeData MaxPoise;
+	BABEL_ATTRIBUTE_ACCESSORS(UBabelAttributeSet, MaxPoise)
+
 	/** 0..0.75 fraction of physical damage blocked. */
 	UPROPERTY(BlueprintReadOnly, Category = "Resistances")
 	FGameplayAttributeData PhysicalResist;

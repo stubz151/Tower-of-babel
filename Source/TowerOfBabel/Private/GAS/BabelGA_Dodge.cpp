@@ -11,6 +11,8 @@ UBabelGA_Dodge::UBabelGA_Dodge()
 {
 	ActivationBlockedTags.AddTag(BabelTags::State_Attacking);
 	ActivationBlockedTags.AddTag(BabelTags::State_Dodging);
+
+	// Dodging out of a block is allowed (TryDodge drops the guard first).
 }
 
 void UBabelGA_Dodge::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -31,9 +33,7 @@ void UBabelGA_Dodge::ActivateAbility(const FGameplayAbilitySpecHandle Handle, co
 
 	Character->SpendStamina(StaminaCost);
 
-	const FVector Direction = Character->PendingDodgeDirection.IsNearlyZero()
-		? -Character->GetActorForwardVector()
-		: Character->PendingDodgeDirection;
+	const FVector Direction = Character->ConsumeDodgeDirection();
 	Character->SetActorRotation(Direction.Rotation());
 
 	if (UAnimMontage* Montage = Character->GetDodgeMontage())

@@ -71,7 +71,8 @@ ABabelArena::ABabelArena()
 		UPointLightComponent* Light = CreateDefaultSubobject<UPointLightComponent>(*FString::Printf(TEXT("FireLight%d"), i));
 		Light->SetupAttachment(Root);
 		Light->SetRelativeLocation(BrazierSpots[i] + FVector(0.f, 0.f, 140.f));
-		Light->SetIntensity(9000.f);
+		Light->SetIntensityUnits(ELightUnits::Candelas);
+		Light->SetIntensity(40.f);
 		Light->SetAttenuationRadius(1400.f);
 		Light->SetLightColor(EmberColor);
 		Light->SetCastShadows(true);
@@ -109,7 +110,8 @@ UStaticMeshComponent* ABabelArena::MakeShape(const TCHAR* Name, UStaticMesh* Mes
 	Comp->SetRelativeLocation(Location);
 	Comp->SetRelativeScale3D(Scale);
 	Comp->SetCollisionProfileName(TEXT("BlockAll"));
-	Comp->SetMobility(EComponentMobility::Static);
+	// Movable: the arena is spawned at runtime, so nothing can be pre-baked anyway (Lumen lights it).
+	Comp->SetMobility(EComponentMobility::Movable);
 	return Comp;
 }
 
