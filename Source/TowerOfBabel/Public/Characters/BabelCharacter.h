@@ -12,6 +12,7 @@
 #include "Data/BabelSkillTypes.h"
 #include "Data/BabelItemTypes.h"
 #include "Movement/BabelMovementComponent.h"
+#include "Data/BabelEconomyTypes.h"
 #include "BabelCharacter.generated.h"
 
 class UAbilitySystemComponent;
@@ -108,6 +109,19 @@ public:
 	// ---- Special moves: the weapon art and every skill run through one ability ----
 	/** Slot value meaning "the weapon art" rather than a skill. */
 	static constexpr int32 WeaponArtSlot = -1;
+	/** Slot value meaning "the ultimate". */
+	static constexpr int32 UltimateSlot = -2;
+
+	// ---- Ultimate and Wrath ----
+	/** The ultimate (F / left trigger). Needs a full Wrath meter, which empties on use. */
+	UFUNCTION(BlueprintCallable, Category = "Babel|Actions")
+	bool TryUltimate();
+	bool HasUltimate() const { return UltimateMove.IsValid(); }
+	const FBabelWeaponArt& GetUltimateMove() const { return UltimateMove; }
+	float GetWrath() const { return Wrath; }
+	bool IsUltimateReady() const { return HasUltimate() && Wrath >= BabelEconomy::MaxWrath; }
+	void AddWrath(float Amount);
+	float GetBuffLifesteal() const;
 	/** The ability asks: is the move that was just requested off cooldown? */
 	bool IsPendingMoveReady() const;
 	/** Called by the ability: spend stamina, start the cooldown, face the target, play the montage. Returns the move and its slot. */
@@ -328,6 +342,10 @@ protected:
 	void TickSprint(float DeltaSeconds);
 	/** Footsteps from distance travelled (stride length by speed), so they match the legs with or without animation. */
 	void TickFootsteps(float DeltaSeconds);
+	/** Wrath, lifesteal, thorns, bash and the kill streak, for one landed hit. May turn a hit into a stagger. */
+	void ApplyTalismanHitEffects(ABabelCharacter* Attacker, const FBabelAttack& Attack, const FBabelDamageResult& Result, EBabelHitOutcome& Outcome);
+	/** Cleave: splash part of a swing onto enemies around the one it hit. */
+	void ApplyCleave(const FBabelAttack& Attack, const ABabelCharacter* Primary);
 	void PlayHitSounds(const FBabelAttack& Attack, const FBabelDamageResult& Result, EBabelHitOutcome Outcome, bool bCrit, const FVector& HitDirection);
 
 public:
@@ -528,6 +546,8 @@ private:
 	FBabelDodgeShape PendingDodgeShape;
 	bool bWantsSprint = false;
 	float FootstepDistance = 0.f;
+	float Wrath = 0.f;
+	FBabelWeaponArt UltimateMove;
 	float LandRecoveryUntil = -1.f;
 
 	UPROPERTY(Transient)

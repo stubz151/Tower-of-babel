@@ -7,6 +7,7 @@
 #include "Combat/BabelWeaponArt.h"
 #include "Data/BabelItemTypes.h"
 #include "Data/BabelSkillTypes.h"
+#include "Data/BabelEconomyTypes.h"
 #include "BabelBuildComponent.generated.h"
 
 /** One line of the modifier stack: where a number came from. "Ziggurat Bronze (2)  +1 STR". */
@@ -130,6 +131,48 @@ public:
 	/** Up to Count items not owned, weighted toward ones the champion can equip. */
 	TArray<FName> RollGearChoices(int32 Count, FRandomStream& Rng) const;
 
+	// ---- Economy: gold and talismans ----
+	int32 GetGold() const { return Gold; }
+	/** Adds gold (gold find already applied by the caller's bounty maths). */
+	void AddGold(int32 Amount);
+	bool SpendGold(int32 Amount);
+
+	const TArray<FName>& GetTalismans() const { return Talismans; }
+	bool HasTalismanRoom() const { return Talismans.Num() < BabelEconomy::MaxTalismans; }
+
+	/** Price to buy a talisman now, using the components you carry. */
+	int32 GetTalismanPrice(FName TalismanId) const;
+
+	/**
+	 * Buy a talisman: spends the gold, uses up carried components for a finished one.
+	 * Fails without the gold or the room (a finished talisman frees the room its components took).
+	 */
+	bool BuyTalisman(FName TalismanId);
+	/** Sell for half its full price. */
+	int32 SellTalisman(int32 Index);
+
+	/** Kills since you were last hit. Feeds Bounty talismans. */
+	int32 GetKillStreak() const { return KillStreak; }
+	void NotifyKill() { ++KillStreak; }
+	void NotifyHurt() { KillStreak = 0; }
+
+	int32 GetTomesBought() const { return TomesBought; }
+	/** Buy a stat point from the Broker. */
+	void BuyTome() { ++TomesBought; ++UnspentStatPoints; Recalculate(); }
+
+	/** Rivals shop too: spend a floor's worth of gold on talismans. */
+	void AutoBuyTalismans(int32 Budget, FRandomStream& Rng);
+
+	// ---- Ultimate ----
+	FName GetUltimate() const { return Ultimate; }
+	bool QualifiesForUltimate(FName UltimateId) const;
+	void SetUltimate(FName UltimateId);
+	/** Up to Count ultimates you qualify for (all of them if fewer qualify), favouring your primary stat's school. */
+	TArray<FName> RollUltimateChoices(int32 Count, FRandomStream& Rng) const;
+
+	/** Every passive from augments and talismans, for the code that sums effects. */
+	void GatherPassives(TArray<TPair<FString, FBabelPassive>>& Out) const;
+
 	// ---- Skills ----
 	/** The skill bar, slot order. A run starts with the champion's one skill. */
 	const TArray<FBabelLearnedSkill>& GetSkills() const { return Skills; }
@@ -223,6 +266,20 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, Category = "Build")
 	EBabelArmorWeight ArmorWeightTrained = EBabelArmorWeight::Medium;
+
+	UPROPERTY(VisibleAnywhere, Category = "Build")
+	int32 Gold = 0;
+
+	UPROPERTY(VisibleAnywhere, Category = "Build")
+	TArray<FName> Talismans;
+
+	UPROPERTY(VisibleAnywhere, Category = "Build")
+	FName Ultimate;
+
+	UPROPERTY(VisibleAnywhere, Category = "Build")
+	int32 TomesBought = 0;
+
+	int32 KillStreak = 0;
 
 private:
 	void AddStatModifier(const FString& Source, EBabelStat Stat, int32 Amount);

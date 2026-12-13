@@ -6,6 +6,7 @@
 #include "Combat/BabelTelegraphActor.h"
 #include "Data/BabelEnemyCatalog.h"
 #include "Game/BabelEncounter.h"
+#include "Data/BabelEconomyCatalog.h"
 #include "Audio/BabelAudioSubsystem.h"
 #include "Characters/BabelRivalCharacter.h"
 #include "Data/BabelCatalog.h"
@@ -155,6 +156,7 @@ void ABabelGameMode::StartFloor()
 	PendingIds.Reset();
 	WaveReserve.Reset();
 	WaveIndex = 0;
+	FloorEarnings = 0;
 
 	if (ABabelCharacter* Player = GetPlayerChampion())
 	{
@@ -482,6 +484,18 @@ void ABabelGameMode::OnEnemyDied(ABabelEnemyCharacter* Enemy)
 	{
 		ReleaseAttackToken(Enemy);
 		Enemy->SetLifeSpan(3.f);
+		if (const ABabelCharacter* Player = GetPlayerChampion())
+		{
+			if (const UBabelBuildComponent* Build = Player->GetBuild())
+			{
+				const FBabelEnemyDef* Def = BabelEnemyCatalog::FindEnemy(Enemy->GetEnemyId());
+				const int32 Bounty = BabelEconomy::KillBounty(Def ? Def->Threat : 1, Enemy->IsElite(), Enemy->IsSummoned(),
+					Build->GetKillStreak(), Build->SumAugment(EBabelAugmentEffect::Bounty), Build->SumAugment(EBabelAugmentEffect::GoldFind));
+				PayPlayer(Bounty, FString(), false);
+						ReportHit(Enemy->GetActorLocation() + FVector(0.f, 0.f, 140.f), FString::Printf(TEXT("+%d gold"), Bounty),
+					Build->GetKillStreak() >= 3 ? FString::Printf(TEXT("streak %d"), Build->GetKillStreak()) : FString(), FLinearColor(1.f, 0.8f, 0.25f));
+			}
+		}
 		ReportCombat(FString::Printf(TEXT("%s is destroyed."), *Enemy->GetChampionName().ToString()));
 	}
 	AliveEnemies.RemoveAll([](const TWeakObjectPtr<ABabelEnemyCharacter>& E) { return !E.IsValid() || E->IsDead(); });
@@ -501,6 +515,7 @@ void ABabelGameMode::OnEnemyDied(ABabelEnemyCharacter* Enemy)
 
 	GetWorldTimerManager().ClearTimer(DirectorTimer);
 	UBabelAudioSubsystem::Play(this, EBabelSoundCue::WaveClear, FVector::ZeroVector, 1.f);
+	PayPlayer(BabelEconomy::WaveBounty(FloorIndex, 0.f), TEXT("Wave cleared"), true);
 	if (WaveIndex + 1 < NumWaves)
 	{
 		++WaveIndex;
@@ -643,6 +658,17 @@ void ABabelGameMode::SpawnRival()
 			}
 		}
 
+		// Rivals shop at the Broker too, and the later ones carry an ultimate.
+		Build->AutoBuyTalismans(45 * FloorIndex, RunRng);
+		if (Build->GetLevel() >= BabelEconomy::UltimateLevel)
+		{
+			const TArray<FName> Ults = Build->RollUltimateChoices(1, RunRng);
+			if (Ults.Num())
+			{
+				Build->SetUltimate(Ults[0]);
+			}
+		}
+
 		const int32 NumGear = FloorIndex >= 4 ? 2 : (FloorIndex >= 2 ? 1 : 0);
 		for (int32 i = 0; i < NumGear; ++i)
 		{
@@ -696,6 +722,7 @@ void ABabelGameMode::OnChampionDied(ABabelCharacter* Victim, ABabelCharacter* Ki
 
 void ABabelGameMode::EndDuelWon()
 {
+	PayPlayer(BabelEconomy::RivalBounty(FloorIndex, 0.f), TEXT("The rival's purse"), true);
 	if (FloorIndex >= Floors.Num() - 1)
 	{
 		Phase = EBabelRunPhase::Victory;
@@ -742,6 +769,17 @@ void ABabelGameMode::BeginRewards()
 
 	QueueRuneIfPending(Build, RewardQueue.Num());
 
+	if (Build->GetLevel() >= BabelEconomy::UltimateLevel && Build->GetUltimate().IsNone())
+	{
+		FBabelRewardStep Step;
+		Step.Kind = EBabelRewardKind::Ultimate;
+		RollStepOptions(Step, Build);
+		if (Step.Options.Num())
+		{
+			RewardQueue.Insert(Step, 0);
+		}
+	}
+
 	{
 		// A rival duel drops gear: pick one of two, or leave both.
 		FBabelRewardStep Step;
@@ -751,6 +789,20 @@ void ABabelGameMode::BeginRewards()
 		{
 			RewardQueue.Add(Step);
 		}
+	}
+
+	// Last stop before the next floor: the Broker. Savings earn interest first.
+	{
+		LastInterest = BabelEconomy::Interest(Build->GetGold());
+		if (LastInterest > 0)
+		{
+			PayPlayer(LastInterest, TEXT("Interest"), false);
+		}
+		ShopRerolls = 0;
+		RollShopOffers(Build);
+		FBabelRewardStep Step;
+		Step.Kind = EBabelRewardKind::Shop;
+		RewardQueue.Add(Step);
 	}
 
 	if (RewardQueue.Num() == 0)
@@ -840,6 +892,37 @@ void ABabelGameMode::ChooseOption(int32 Index)
 			}
 		}
 		break;
+
+	case EBabelRewardKind::Ultimate:
+		if (Step.Options.IsValidIndex(Index))
+		{
+			Build->SetUltimate(Step.Options[Index]);
+			bAccepted = true;
+			if (const FBabelUltimateDef* Def = BabelEconomyCatalog::FindUltimate(Step.Options[Index]))
+			{
+				ReportCombat(FString::Printf(TEXT("Ultimate: %s. Fill your Wrath to use it (F)."), *Def->GetName().ToString()));
+			}
+		}
+		break;
+
+	case EBabelRewardKind::Shop:
+		if (Index == 3)
+		{
+			bAccepted = true; // leave the Broker
+		}
+		else if (BuyShopOffer(Index, Build, Player))
+		{
+			UBabelAudioSubsystem::Play(this, EBabelSoundCue::DiceRoll, FVector::ZeroVector, 0.7f);
+			// Stay in the shop: buy as much as you can afford. A tome opens the stat screen first.
+			if (Build->GetUnspentStatPoints() > 0)
+			{
+				FBabelRewardStep Points;
+				Points.Kind = EBabelRewardKind::StatPoint;
+				RewardQueue.Insert(Points, 0);
+			}
+			QueueRuneIfPending(Build, 0);
+		}
+		return;
 
 	case EBabelRewardKind::Rune:
 		if (Step.Options.IsValidIndex(Index))
@@ -995,6 +1078,9 @@ void ABabelGameMode::RollStepOptions(FBabelRewardStep& Step, UBabelBuildComponen
 	case EBabelRewardKind::Gear:
 		Step.Options = Build->RollGearChoices(2, RunRng);
 		break;
+	case EBabelRewardKind::Ultimate:
+		Step.Options = Build->RollUltimateChoices(3, RunRng);
+		break;
 	case EBabelRewardKind::Skill:
 	{
 		// Quick Study shows one more (the cards only go up to 4).
@@ -1014,7 +1100,17 @@ int32 ABabelGameMode::StartingRerolls(int32 Luck)
 
 bool ABabelGameMode::CanRerollCurrent() const
 {
-	if (Phase != EBabelRunPhase::Reward || RewardQueue.Num() == 0 || RerollsLeft <= 0)
+	if (Phase != EBabelRunPhase::Reward || RewardQueue.Num() == 0)
+	{
+		return false;
+	}
+	if (RewardQueue[0].Kind == EBabelRewardKind::Shop)
+	{
+		const ABabelCharacter* Player = GetPlayerChampion();
+		const UBabelBuildComponent* Build = Player ? Player->GetBuild() : nullptr;
+		return Build && Build->GetGold() >= GetShopRerollPrice();
+	}
+	if (RerollsLeft <= 0)
 	{
 		return false;
 	}
@@ -1034,6 +1130,17 @@ void ABabelGameMode::RerollCurrent()
 	{
 		return;
 	}
+	if (RewardQueue[0].Kind == EBabelRewardKind::Shop)
+	{
+		// The Broker's table costs gold to turn over, more each time this visit.
+		if (Build->SpendGold(GetShopRerollPrice()))
+		{
+			++ShopRerolls;
+			RollShopOffers(Build);
+			UBabelAudioSubsystem::Play(this, EBabelSoundCue::DiceRoll, FVector::ZeroVector);
+		}
+		return;
+	}
 	const TArray<FName> Before = RewardQueue[0].Options;
 	RollStepOptions(RewardQueue[0], Build);
 	if (RewardQueue[0].Options.Num() == 0)
@@ -1043,4 +1150,204 @@ void ABabelGameMode::RerollCurrent()
 	}
 	--RerollsLeft;
 	ReportCombat(FString::Printf(TEXT("Rerolled. %d left."), RerollsLeft));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Gold and the Broker
+
+void ABabelGameMode::PayPlayer(int32 BaseAmount, const FString& Reason, bool bApplyGoldFind)
+{
+	ABabelCharacter* Player = GetPlayerChampion();
+	UBabelBuildComponent* Build = Player ? Player->GetBuild() : nullptr;
+	if (!Build || BaseAmount <= 0)
+	{
+		return;
+	}
+	const int32 Amount = bApplyGoldFind
+		? FMath::RoundToInt(BaseAmount * (1.f + Build->SumAugment(EBabelAugmentEffect::GoldFind) / 100.f))
+		: BaseAmount;
+	Build->AddGold(Amount);
+	FloorEarnings += Amount;
+	if (!Reason.IsEmpty())
+	{
+		ReportCombat(FString::Printf(TEXT("%s: +%d gold (%d)."), *Reason, Amount, Build->GetGold()));
+	}
+}
+
+void ABabelGameMode::RollShopOffers(UBabelBuildComponent* Build)
+{
+	ShopOffers.Reset();
+	if (!Build)
+	{
+		return;
+	}
+	TArray<FName> Taken;
+	auto AddTalisman = [this, Build, &Taken](FName Id)
+	{
+		FBabelShopOffer Offer;
+		Offer.Kind = EBabelShopKind::Talisman;
+		Offer.Id = Id;
+		Offer.Price = Build->GetTalismanPrice(Id);
+		ShopOffers.Add(Offer);
+		Taken.Add(Id);
+	};
+
+	// 1. Something that finishes what you've started (a recipe your components fit), else any finished talisman.
+	TArray<FName> Upgrades, Finished, Components;
+	for (const FBabelTalismanDef& T : BabelEconomyCatalog::Talismans())
+	{
+		if (Build->GetTalismans().Contains(T.Id))
+		{
+			continue;
+		}
+		if (T.Tier == EBabelTalismanTier::Component)
+		{
+			Components.Add(T.Id);
+			continue;
+		}
+		Finished.Add(T.Id);
+		for (const FName& C : T.Components)
+		{
+			if (Build->GetTalismans().Contains(C))
+			{
+				Upgrades.AddUnique(T.Id);
+			}
+		}
+	}
+	const TArray<FName>& First = Upgrades.Num() ? Upgrades : Finished;
+	if (First.Num())
+	{
+		AddTalisman(First[RunRng.RandRange(0, First.Num() - 1)]);
+	}
+
+	// 2. A component (cheap, starts a new recipe), or a second finished one late in the run.
+	const TArray<FName>& Second = (FloorIndex >= 4 && RunRng.FRand() < 0.5f) ? Finished : Components;
+	for (int32 Try = 0; Try < 8 && Second.Num(); ++Try)
+	{
+		const FName Id = Second[RunRng.RandRange(0, Second.Num() - 1)];
+		if (!Taken.Contains(Id))
+		{
+			AddTalisman(Id);
+			break;
+		}
+	}
+
+	// 3. A service.
+	TArray<FBabelShopOffer> Services;
+	{
+		const ABabelCharacter* Player = Cast<ABabelCharacter>(Build->GetOwner());
+		FBabelShopOffer O;
+		if (Player && Player->GetHealth() < Player->GetMaxHealth() * 0.8f)
+		{
+			O.Kind = EBabelShopKind::Draught;
+			O.Price = BabelEconomy::DraughtPrice(FloorIndex);
+			Services.Add(O);
+		}
+		O = FBabelShopOffer();
+		O.Kind = EBabelShopKind::Tome;
+		O.Price = BabelEconomy::TomePrice(Build->GetTomesBought());
+		Services.Add(O);
+		if (Build->GetSkills().Num() > 0)
+		{
+			const FBabelLearnedSkill& S = Build->GetSkills()[RunRng.RandRange(0, Build->GetSkills().Num() - 1)];
+			if (S.Rank < BabelSkills::MaxRank && Build->GetSkillAwaitingRune().IsNone())
+			{
+				O = FBabelShopOffer();
+				O.Kind = EBabelShopKind::Lesson;
+				O.Id = S.Id;
+				O.Price = BabelEconomy::LessonPrice(FloorIndex);
+				Services.Add(O);
+			}
+		}
+		const TArray<FName> Augs = Build->RollAugmentChoices(1, GetFloor().Force, RunRng);
+		if (Augs.Num())
+		{
+			O = FBabelShopOffer();
+			O.Kind = EBabelShopKind::Blessing;
+			O.Id = Augs[0];
+			O.Price = BabelEconomy::BlessingPrice(FloorIndex);
+			Services.Add(O);
+		}
+		if (!Build->GetUltimate().IsNone())
+		{
+			const TArray<FName> Ults = Build->RollUltimateChoices(1, RunRng);
+			if (Ults.Num() && Build->QualifiesForUltimate(Ults[0]))
+			{
+				O = FBabelShopOffer();
+				O.Kind = EBabelShopKind::Ultimate;
+				O.Id = Ults[0];
+				O.Price = 120 + 10 * FloorIndex;
+				Services.Add(O);
+			}
+		}
+	}
+	if (Services.Num())
+	{
+		ShopOffers.Add(Services[RunRng.RandRange(0, Services.Num() - 1)]);
+	}
+}
+
+bool ABabelGameMode::BuyShopOffer(int32 Index, UBabelBuildComponent* Build, ABabelCharacter* Player)
+{
+	if (!Build || !ShopOffers.IsValidIndex(Index) || ShopOffers[Index].bSold)
+	{
+		return false;
+	}
+	FBabelShopOffer& Offer = ShopOffers[Index];
+	// Talisman prices depend on what you carry: recheck at the till.
+	if (Offer.Kind == EBabelShopKind::Talisman)
+	{
+		Offer.Price = Build->GetTalismanPrice(Offer.Id);
+		if (!Build->BuyTalisman(Offer.Id))
+		{
+			return false;
+		}
+		const FBabelTalismanDef* Def = BabelEconomyCatalog::FindTalisman(Offer.Id);
+		ReportCombat(FString::Printf(TEXT("Bought %s for %d gold."), Def ? *Def->Name.ToString() : *Offer.Id.ToString(), Offer.Price));
+	}
+	else
+	{
+		if (!Build->SpendGold(Offer.Price))
+		{
+			return false;
+		}
+		switch (Offer.Kind)
+		{
+		case EBabelShopKind::Draught:
+			if (Player)
+			{
+				Player->Heal(Player->GetMaxHealth() * 0.5f);
+			}
+			ReportCombat(TEXT("A bitter draught. Half your health back."));
+			break;
+		case EBabelShopKind::Tome:
+			Build->BuyTome();
+			ReportCombat(TEXT("A tome of mastery: +1 stat point."));
+			break;
+		case EBabelShopKind::Lesson:
+			Build->AdvanceSkill(Offer.Id);
+			ReportCombat(TEXT("A lesson: your skill grows."));
+			break;
+		case EBabelShopKind::Blessing:
+			Build->AddAugment(Offer.Id);
+			ReportCombat(TEXT("A blessing bought."));
+			break;
+		case EBabelShopKind::Ultimate:
+			Build->SetUltimate(Offer.Id);
+			ReportCombat(TEXT("A new ultimate."));
+			break;
+		default:
+			break;
+		}
+	}
+	Offer.bSold = true;
+	// Prices of other talismans may change now (components bought or used up).
+	for (FBabelShopOffer& Other : ShopOffers)
+	{
+		if (!Other.bSold && Other.Kind == EBabelShopKind::Talisman)
+		{
+			Other.Price = Build->GetTalismanPrice(Other.Id);
+		}
+	}
+	return true;
 }

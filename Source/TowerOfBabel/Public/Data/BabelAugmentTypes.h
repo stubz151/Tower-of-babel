@@ -68,7 +68,16 @@ enum class EBabelAugmentEffect : uint8
 	FollowThrough,      // after a skill, your next 2 light attacks add 1d6
 	QuickStudy,         // skill shrines offer one more choice
 	Wellspring,         // skills cost Magnitude% less stamina
-	KeenMind            // skill hits crit Magnitude lower on the d20
+	KeenMind,           // skill hits crit Magnitude lower on the d20
+	// ---- Talismans (bought from the Broker) ----
+	Lifesteal,          // heal Magnitude% of the damage you deal
+	Thorns,             // melee attackers take Magnitude damage when they hit you
+	Bash,               // Magnitude% chance for a hit to stagger (not through hyper armor)
+	Cleave,             // light and heavy hits splash Magnitude% of their base damage onto enemies near the target
+	Swiftness,          // +Magnitude% move speed
+	GoldFind,           // +Magnitude% gold from every source
+	Bounty,             // +Magnitude gold per kill for each kill in your current streak (a hit taken resets it)
+	WrathGain           // Wrath (ultimate meter) fills Magnitude% faster
 };
 
 USTRUCT(BlueprintType)

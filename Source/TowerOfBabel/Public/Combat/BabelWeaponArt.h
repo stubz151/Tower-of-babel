@@ -43,6 +43,8 @@ struct FBabelMoveBuff
 	/** Instant on cast. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Buff") float HealOnCast = 0.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Buff") float StaminaOnCast = 0.f;
+	/** Heal this % of the damage you deal while it lasts. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Buff") float LifestealPct = 0.f;
 
 	bool HasDuration() const { return Duration > 0.f; }
 	bool IsSet() const { return HasDuration() || HealOnCast > 0.f || StaminaOnCast > 0.f; }

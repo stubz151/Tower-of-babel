@@ -2,6 +2,7 @@
 
 #include "Data/BabelCatalog.h"
 #include "Data/BabelSkillCatalog.h"
+#include "Data/BabelEconomyCatalog.h"
 #include "TowerOfBabel.h"
 
 UBabelBuildComponent::UBabelBuildComponent()
@@ -306,6 +307,20 @@ bool UBabelBuildComponent::HasAugment(EBabelAugmentEffect Effect) const
 			return true;
 		}
 	}
+	// Talismans carry the same effects.
+	for (const FName& Id : Talismans)
+	{
+		if (const FBabelTalismanDef* T = BabelEconomyCatalog::FindTalisman(Id))
+		{
+			for (const FBabelPassive& P : T->Passives)
+			{
+				if (P.Effect == Effect)
+				{
+					return true;
+				}
+			}
+		}
+	}
 	return false;
 }
 
@@ -320,7 +335,172 @@ float UBabelBuildComponent::SumAugment(EBabelAugmentEffect Effect) const
 			Sum += Def->Magnitude;
 		}
 	}
+	for (const FName& Id : Talismans)
+	{
+		if (const FBabelTalismanDef* T = BabelEconomyCatalog::FindTalisman(Id))
+		{
+			for (const FBabelPassive& P : T->Passives)
+			{
+				if (P.Effect == Effect)
+				{
+					Sum += P.Magnitude;
+				}
+			}
+		}
+	}
 	return Sum;
+}
+
+void UBabelBuildComponent::GatherPassives(TArray<TPair<FString, FBabelPassive>>& Out) const
+{
+	for (const FName& Id : Augments)
+	{
+		if (const FBabelAugmentDef* Aug = BabelCatalog::FindAugment(Id))
+		{
+			Out.Add(TPair<FString, FBabelPassive>(Aug->Name.ToString(), FBabelPassive::Make(Aug->Effect, Aug->Magnitude, Aug->Stat)));
+		}
+	}
+	for (const FName& Id : Talismans)
+	{
+		if (const FBabelTalismanDef* T = BabelEconomyCatalog::FindTalisman(Id))
+		{
+			for (const FBabelPassive& P : T->Passives)
+			{
+				Out.Add(TPair<FString, FBabelPassive>(T->Name.ToString(), P));
+			}
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Economy
+
+void UBabelBuildComponent::AddGold(int32 Amount)
+{
+	Gold = FMath::Max(0, Gold + Amount);
+	OnBuildChanged.Broadcast();
+}
+
+bool UBabelBuildComponent::SpendGold(int32 Amount)
+{
+	if (Amount < 0 || Gold < Amount)
+	{
+		return false;
+	}
+	Gold -= Amount;
+	OnBuildChanged.Broadcast();
+	return true;
+}
+
+int32 UBabelBuildComponent::GetTalismanPrice(FName TalismanId) const
+{
+	return BabelEconomy::BuildPrice(TalismanId, Talismans);
+}
+
+bool UBabelBuildComponent::BuyTalisman(FName TalismanId)
+{
+	const FBabelTalismanDef* Def = BabelEconomyCatalog::FindTalisman(TalismanId);
+	if (!Def)
+	{
+		return false;
+	}
+	TArray<int32> Used;
+	const int32 Price = BabelEconomy::BuildPrice(TalismanId, Talismans, &Used);
+	// Room after the components are used up.
+	if (Talismans.Num() - Used.Num() >= BabelEconomy::MaxTalismans || Gold < Price)
+	{
+		return false;
+	}
+	Gold -= Price;
+	Used.Sort([](int32 A, int32 B) { return A > B; });
+	for (int32 Index : Used)
+	{
+		Talismans.RemoveAt(Index);
+	}
+	Talismans.Add(TalismanId);
+	Recalculate();
+	return true;
+}
+
+int32 UBabelBuildComponent::SellTalisman(int32 Index)
+{
+	if (!Talismans.IsValidIndex(Index))
+	{
+		return 0;
+	}
+	const int32 Refund = BabelEconomy::SellPrice(Talismans[Index]);
+	Talismans.RemoveAt(Index);
+	Gold += Refund;
+	Recalculate();
+	return Refund;
+}
+
+void UBabelBuildComponent::AutoBuyTalismans(int32 Budget, FRandomStream& Rng)
+{
+	Gold += Budget;
+	// A rival builds like a player would: finish what it started, otherwise start something new.
+	for (int32 Guard = 0; Guard < 8; ++Guard)
+	{
+		TArray<FName> Affordable;
+		for (const FBabelTalismanDef& T : BabelEconomyCatalog::Talismans())
+		{
+			if (T.Tier == EBabelTalismanTier::Finished && GetTalismanPrice(T.Id) <= Gold && !Talismans.Contains(T.Id))
+			{
+				Affordable.Add(T.Id);
+			}
+		}
+		if (Affordable.Num() == 0 || !BuyTalisman(Affordable[Rng.RandRange(0, Affordable.Num() - 1)]))
+		{
+			break;
+		}
+	}
+	Gold = 0;
+}
+
+bool UBabelBuildComponent::QualifiesForUltimate(FName UltimateId) const
+{
+	const FBabelUltimateDef* Def = BabelEconomyCatalog::FindUltimate(UltimateId);
+	return Def && Def->Requirement.IsMetBy(FinalStats);
+}
+
+void UBabelBuildComponent::SetUltimate(FName UltimateId)
+{
+	if (BabelEconomyCatalog::FindUltimate(UltimateId))
+	{
+		Ultimate = UltimateId;
+		Recalculate();
+	}
+}
+
+TArray<FName> UBabelBuildComponent::RollUltimateChoices(int32 Count, FRandomStream& Rng) const
+{
+	TArray<FName> Qualified, Rest;
+	for (const FBabelUltimateDef& U : BabelEconomyCatalog::Ultimates())
+	{
+		if (U.Id == Ultimate)
+		{
+			continue;
+		}
+		(U.Requirement.IsMetBy(FinalStats) ? Qualified : Rest).Add(U.Id);
+	}
+	// Shuffle each pool, qualified first; nobody is left without a choice.
+	for (TArray<FName>* Pool : { &Qualified, &Rest })
+	{
+		for (int32 i = Pool->Num() - 1; i > 0; --i)
+		{
+			Pool->Swap(i, Rng.RandRange(0, i));
+		}
+	}
+	TArray<FName> Out = Qualified;
+	if (Out.Num() < Count)
+	{
+		Out.Append(Rest);
+	}
+	if (Out.Num() > Count)
+	{
+		Out.SetNum(Count);
+	}
+	return Out;
 }
 
 TArray<FName> UBabelBuildComponent::RollAugmentChoices(int32 Count, EBabelForce FloorForce, FRandomStream& Rng) const
@@ -491,14 +671,12 @@ void UBabelBuildComponent::Recalculate()
 	float RegenBonus = 0.f;
 	int32 KeenEdge = 0;
 	RiposteMultiplier = 1.5f;
-	for (const FName& Id : Augments)
+	TArray<TPair<FString, FBabelPassive>> Passives;
+	GatherPassives(Passives);
+	for (const TPair<FString, FBabelPassive>& Entry : Passives)
 	{
-		const FBabelAugmentDef* Aug = BabelCatalog::FindAugment(Id);
-		if (!Aug)
-		{
-			continue;
-		}
-		const FString Name = Aug->Name.ToString();
+		const FString& Name = Entry.Key;
+		const FBabelPassive* Aug = &Entry.Value;
 		switch (Aug->Effect)
 		{
 		case EBabelAugmentEffect::StatBoost:   AddStatModifier(Name, Aug->Stat, FMath::RoundToInt(Aug->Magnitude)); break;
@@ -510,6 +688,13 @@ void UBabelBuildComponent::Recalculate()
 		case EBabelAugmentEffect::SecondWind:  RegenBonus += Aug->Magnitude; AddLine(Name, TEXT("Stamina regen %"), Aug->Magnitude); break;
 		case EBabelAugmentEffect::Riposteur:   RiposteMultiplier += Aug->Magnitude / 100.f; AddLine(Name, TEXT("Riposte x"), Aug->Magnitude / 100.f); break;
 		case EBabelAugmentEffect::KeenEdge:    KeenEdge += FMath::RoundToInt(Aug->Magnitude); AddLine(Name, TEXT("Crit range"), Aug->Magnitude); break;
+		case EBabelAugmentEffect::Lifesteal:   AddLine(Name, TEXT("Lifesteal %"), Aug->Magnitude); break;
+		case EBabelAugmentEffect::Thorns:      AddLine(Name, TEXT("Thorns"), Aug->Magnitude); break;
+		case EBabelAugmentEffect::Bash:        AddLine(Name, TEXT("Bash %"), Aug->Magnitude); break;
+		case EBabelAugmentEffect::Cleave:      AddLine(Name, TEXT("Cleave %"), Aug->Magnitude); break;
+		case EBabelAugmentEffect::Swiftness:   AddLine(Name, TEXT("Move speed %"), Aug->Magnitude); break;
+		case EBabelAugmentEffect::GoldFind:    AddLine(Name, TEXT("Gold find %"), Aug->Magnitude); break;
+		case EBabelAugmentEffect::WrathGain:   AddLine(Name, TEXT("Wrath gain %"), Aug->Magnitude); break;
 		default: break;
 		}
 	}

@@ -42,7 +42,8 @@ Run the tests (damage, dice augments, defense curve, catalog integrity, builds a
 | Character sheet | C | View / Select |
 | Skills 1-4 (in a fight) | 1, 2, 3, 4 | D-pad left, up, right, down |
 | Pick a reward (between fights) | 1, 2, 3, 4 | D-pad |
-| Reroll a reward screen | R | X / Square |
+| Reroll a reward screen (restock the Broker for gold) | R | X / Square |
+| Ultimate (when Wrath is full) | F | LT / L2 |
 
 Presses during recovery are buffered for 0.3 s, so a quick follow-up comes out as soon as it can.
 
@@ -81,6 +82,50 @@ After each rival win:
 3. **Take the rival's spoils.** Pick 1 of 2 items, or leave them. Gear you can't equip yet goes to your bag, with the missing stats shown in red on the sheet.
 
 Lose and the run ends (press 1 to climb again). Beat the Summit and the Architect hears your tongue.
+
+## Gold, the Broker and building your champion
+
+A run should feel like a build coming together, so every floor now pays out and every floor ends at a shop.
+
+**Gold.** Kills pay a bounty by threat (elites pay a premium, summoned adds pay 1 so you can't farm a summoner). Clearing a wave pays, and beating a rival pays most. A kill streak (reset when you're hit) adds to each bounty if you carry streak-bounty talismans. **Interest:** when the Broker opens you earn 1 gold per 10 you're holding, up to 8, so saving is a real choice against buying now.
+
+**The Broker** comes last in each floor's rewards: three offers plus key 4 to leave. You can buy as many as you can afford. R restocks the table for gold (8, then 14, 20, ...). Offers are:
+1. a talisman, preferring one that finishes a recipe you've started;
+2. a component, or a second finished talisman late in the run;
+3. one service: a **Kiln Draught** (heal half), a **Tome** (+1 stat point, dearer each time), a **Lesson** (a skill gains a rank), a **Blessing** (an augment you qualify for) or a chance to swap your ultimate.
+
+**Talismans** (6 slots). Cheap components give small stats now. Two components plus a recipe price become a finished talisman with a signature effect. When you buy a finished one, matching components you carry are consumed and their cost is knocked off the price. Rivals shop too: they arrive with a talisman budget that grows each floor.
+
+| Finished talisman | Recipe | Effect |
+| --- | --- | --- |
+| Siege-Breaker's Charm | Bronze Bracer + Iron Nail + 40g | Every hit has a 15% chance to stagger outright. |
+| Leech Idol | Clay Flask + Fox Tooth + 45g | Heal 8% of all damage you deal. |
+| Thornwall Aegis | Thorny Vine + Iron Nail + 35g | Melee attackers take 8 damage. +12 armor. |
+| Kiln Heart | Ember Coal + Clay Flask + 40g | 20% burn chance, +25 max health, and burning ground can't hurt you. |
+| Scholar's Astrolabe | Reed Quill + Lapis Bead + 45g | Skills and weapon arts come back 15% faster. +1 INT, +12 ward. |
+| Reaper's Crescent | Fox Tooth + Bronze Bracer + 50g | Your swings splash 35% of their base damage onto enemies near the one you hit. |
+| Gambler's Purse | Copper Coin + Weighted Knucklebone + 30g | +30% gold, and +2 gold per kill for every kill in your streak. |
+| Hunter's Sandals | Fox Tooth + Copper Coin + 30g | +12% move speed and +1 DEX. |
+| Executioner's Ledger | Reed Quill + Weighted Knucklebone + 50g | Hits on enemies under 25% health add 1d8; crit on 19+. |
+| Frostglass Lens | Lapis Bead + Clay Flask + 40g | 20% chill chance; heavies shatter chilled targets for 1d8. +8 ward, +15 health. |
+| Wrathstone | Ember Coal + Bronze Bracer + 45g | Wrath fills 40% faster. 10% burn chance, +1 STR. |
+| Pilgrim's Lantern | Lapis Bead + Weighted Knucklebone + 40g | Enemy telegraphs last 15% longer and perfect dodges come easier. |
+| Bramble Crown | Thorny Vine + Fox Tooth + 40g | Hits have a 20% chance to bleed; attackers take 5 damage. |
+| Tithe Plate | Copper Coin + Clay Flask + 35g | Every kill heals 6 and pays a little more. |
+
+**Ultimates and Wrath.** At level 4 you choose an ultimate (1 of 3, gated by stats). Wrath fills as you deal damage and faster as you take it, so a losing fight builds toward a comeback. At 100 the ring under your health orb pulses: press F (LT) to unleash it, with a short slow-mo beat. Rivals get ultimates from level 4 too and fire them when you're staggered or recovering.
+
+| Ultimate | School | What it does |
+| --- | --- | --- |
+| Tower Fall | Might | A huge crushing slam that staggers everything around you |
+| Chorus of Tongues | Arcane | Everything near you staggers and is chilled |
+| Ascendance | Might | 10 s: +4 per hit, no stagger, 15% lifesteal, faster; heals 25 now |
+| The Last Word | Shadow | Blink behind your target: 10 + 2d10 plus 30% of its missing health |
+| Fortune's Ledger | Fortune | 8 s: crit on 14+ and +3 per hit |
+| Gilded Cage | Fortune | A 4 s zone that chills, sunders and grinds |
+| Stampede of Shades | Shadow | An untouchable charge down the arena |
+
+New passive effects behind all of this: lifesteal, thorns, bash (stagger chance), cleave (splash), swiftness, gold find, streak bounty and wrath gain. They stack through the same augment code path, so augments and talismans show up together in the modifier stack on the character sheet, and the sheet now lists your talismans, gold, streak and ultimate.
 
 ## Enemies: telegraphed, heavy, dodgeable
 
@@ -300,6 +345,7 @@ Every sound is a **cue** (`EBabelSoundCue`, 33 of them) that code asks for by me
 | `Combat/BabelWeaponArt`, `GAS/BabelGA_WeaponArt` | Special moves (weapon arts and skills): data, and the one ability that winds up, releases, dashes and leaps |
 | `Animation/BabelAnimSet` | One data asset per weapon family holding its whole moveset, skill montages by kind or by skill, and directional hit reacts |
 | `Data/BabelSkillTypes`, `BabelSkillCatalog` | Learnable skills, ranks and runes (rank and rune math is pure and unit tested) |
+| `Data/BabelEconomyTypes`, `BabelEconomyCatalog` | Gold math (bounties, interest, prices, wrath), talisman recipes, ultimates (unit tested) |
 | `Combat/BabelTelegraphShapes` | Circle, cone, lane and ring hit tests and indicator meshes (pure, unit tested) |
 | `Combat/BabelTelegraphActor` | Ground telegraph: fill, flash, land, linger as burning ground |
 | `Combat/BabelProjectile` | Readable projectiles: homing, dodge-through, block, parry, Mirror Ward reflect |

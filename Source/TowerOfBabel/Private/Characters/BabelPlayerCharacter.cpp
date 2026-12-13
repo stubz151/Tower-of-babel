@@ -57,7 +57,7 @@ void ABabelPlayerCharacter::BeginPlay()
 
 void ABabelPlayerCharacter::BuildDefaultInput()
 {
-	if (MappingContext && MoveAction && LightAttackAction && HeavyAttackAction && WeaponArtAction && DodgeAction && BlockAction && LockOnAction && SheetAction && RerollAction && OptionActions.Num() == 4)
+	if (MappingContext && MoveAction && LightAttackAction && HeavyAttackAction && WeaponArtAction && DodgeAction && BlockAction && LockOnAction && SheetAction && RerollAction && UltimateAction && OptionActions.Num() == 4)
 	{
 		return;
 	}
@@ -72,6 +72,7 @@ void ABabelPlayerCharacter::BuildDefaultInput()
 	LockOnAction = NewObject<UInputAction>(this, TEXT("IA_LockOn"));
 	SheetAction = NewObject<UInputAction>(this, TEXT("IA_Sheet"));
 	SheetAction->bTriggerWhenPaused = true;
+	UltimateAction = NewObject<UInputAction>(this, TEXT("IA_Ultimate"));
 	RerollAction = NewObject<UInputAction>(this, TEXT("IA_Reroll"));
 	RerollAction->bTriggerWhenPaused = true;
 	OptionActions.Reset();
@@ -124,6 +125,8 @@ void ABabelPlayerCharacter::BuildDefaultInput()
 	MappingContext->MapKey(LockOnAction, EKeys::Gamepad_RightThumbstick);
 	MappingContext->MapKey(SheetAction, EKeys::C);
 	MappingContext->MapKey(SheetAction, EKeys::Gamepad_Special_Left);
+	MappingContext->MapKey(UltimateAction, EKeys::F);
+	MappingContext->MapKey(UltimateAction, EKeys::Gamepad_LeftTrigger);
 	MappingContext->MapKey(RerollAction, EKeys::R);
 	MappingContext->MapKey(RerollAction, EKeys::Gamepad_FaceButton_Left);
 
@@ -172,6 +175,7 @@ void ABabelPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInp
 	Input->BindAction(LockOnAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnToggleLock);
 	Input->BindAction(SheetAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnToggleSheet);
 	Input->BindAction(RerollAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnReroll);
+	Input->BindAction(UltimateAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnUltimate);
 	if (OptionActions.Num() == 4)
 	{
 		Input->BindAction(OptionActions[0], ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnOption1);
@@ -215,6 +219,14 @@ void ABabelPlayerCharacter::OnDodge(const FInputActionValue& Value)
 	if (!TryAction(EBabelBufferedAction::Dodge))
 	{
 		Buffer(EBabelBufferedAction::Dodge);
+	}
+}
+
+void ABabelPlayerCharacter::OnUltimate(const FInputActionValue& Value)
+{
+	if (TryUltimate())
+	{
+		AddTrauma(0.5f);
 	}
 }
 

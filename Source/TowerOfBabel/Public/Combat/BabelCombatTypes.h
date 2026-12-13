@@ -142,6 +142,10 @@ struct FBabelAttack
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hit")
 	bool bNoHitStop = false;
 
+	/** Execute-style bonus: adds this % of the target's missing health to the hit. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Damage", meta = (ClampMin = "0"))
+	float MissingHealthPct = 0.f;
+
 	/** During the wind-up this attack cannot be staggered (it still takes damage). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hit")
 	bool bHyperArmor = false;

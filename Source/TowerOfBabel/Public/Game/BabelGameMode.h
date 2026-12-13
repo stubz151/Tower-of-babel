@@ -4,6 +4,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "Data/BabelItemTypes.h"
 #include "Game/BabelEncounter.h"
+#include "Data/BabelEconomyTypes.h"
 #include "BabelGameMode.generated.h"
 
 class ABabelCharacter;
@@ -60,8 +61,10 @@ enum class EBabelRewardKind : uint8
 	StatPoint,
 	Augment,
 	Gear,
-	Skill, // learn a new skill or rank one up
-	Rune   // a skill reached rank 3: pick how it changes
+	Skill,    // learn a new skill or rank one up
+	Rune,     // a skill reached rank 3: pick how it changes
+	Ultimate, // level 4: choose your ultimate
+	Shop      // the Broker: spend gold on talismans, draughts, tomes, lessons and blessings
 };
 
 /** One choice screen after a duel: "Assign a stat point", "Choose an augment", "Take gear". */
@@ -152,6 +155,15 @@ public:
 	// ---- Rerolls ----
 	/** Rerolls left this run (R or gamepad X on an augment, skill or gear screen). */
 	int32 GetRerollsLeft() const { return FMath::Max(0, RerollsLeft); }
+
+	// ---- The Broker (shop) ----
+	const TArray<FBabelShopOffer>& GetShopOffers() const { return ShopOffers; }
+	int32 GetShopRerollPrice() const { return BabelEconomy::ShopRerollPrice(ShopRerolls); }
+	/** Gold the player earned this floor (kills, waves, rival, interest), for the shop header. */
+	int32 GetFloorEarnings() const { return FloorEarnings; }
+	int32 GetLastInterest() const { return LastInterest; }
+	/** Pay the player and show it. Applies their gold find. */
+	void PayPlayer(int32 BaseAmount, const FString& Reason, bool bApplyGoldFind);
 	bool CanRerollCurrent() const;
 	/** Roll the current reward screen again. */
 	UFUNCTION(BlueprintCallable, Category = "Babel|Run")
@@ -259,6 +271,9 @@ private:
 	void BeginSkillShrine();
 	/** If a skill is waiting for its rune, put the rune choice at the front of the queue. */
 	void QueueRuneIfPending(UBabelBuildComponent* Build, int32 InsertAt);
+	void RollShopOffers(UBabelBuildComponent* Build);
+	/** Buy offer Index. False if it can't be afforded or is gone. */
+	bool BuyShopOffer(int32 Index, UBabelBuildComponent* Build, ABabelCharacter* Player);
 	void FinishRewards();
 	void SetPaused(bool bPaused);
 	ABabelCharacter* GetPlayerChampion() const;
@@ -285,6 +300,10 @@ private:
 	int32 PendingSpawns = 0;
 	/** Planned enemies not yet sent in this wave, in order. */
 	TArray<FName> WaveReserve;
+	TArray<FBabelShopOffer> ShopOffers;
+	int32 ShopRerolls = 0;
+	int32 FloorEarnings = 0;
+	int32 LastInterest = 0;
 	/** Ids of spawns that are still rising (counted by the director). */
 	TArray<FName> PendingIds;
 	float NextReinforceTime = 0.f;

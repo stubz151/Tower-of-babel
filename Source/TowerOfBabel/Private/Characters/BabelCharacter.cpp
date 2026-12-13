@@ -17,6 +17,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Data/BabelCatalog.h"
 #include "Data/BabelSkillCatalog.h"
+#include "Data/BabelEconomyCatalog.h"
 #include "Progression/BabelBuildComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/SkeletalMesh.h"
@@ -226,8 +227,15 @@ void ABabelCharacter::ApplyBuild()
 			Skills.Add(Move);
 		}
 	}
+	// The ultimate, if one has been chosen. Art Mastery doesn't touch it: Wrath gates it.
+	UltimateMove = FBabelWeaponArt();
+	if (const FBabelUltimateDef* Ult = BabelEconomyCatalog::FindUltimate(Build->GetUltimate()))
+	{
+		UltimateMove = Ult->Move;
+	}
 	ApplyAnimSet();
 	ApplySkillMontages();
+	UpdateWalkSpeed(); // Swiftness talismans
 
 	BuildStaminaRegenScale = Build->GetStaminaRegenScale();
 	BuildRiposteMultiplier = Build->GetRiposteMultiplier();
@@ -673,6 +681,77 @@ void ABabelCharacter::PlayHitSounds(const FBabelAttack& Attack, const FBabelDama
 	}
 }
 
+void ABabelCharacter::ApplyTalismanHitEffects(ABabelCharacter* Attacker, const FBabelAttack& Attack, const FBabelDamageResult& Result, EBabelHitOutcome& Outcome)
+{
+	const float Dealt = static_cast<float>(Result.Final);
+	UBabelBuildComponent* AttackerBuild = Attacker->UsesChampionBuild() ? Attacker->Build.Get() : nullptr;
+	UBabelBuildComponent* MyBuild = UsesChampionBuild() ? Build.Get() : nullptr;
+
+	// Wrath: both sides charge their ultimates. Taking hits charges faster (comebacks).
+	Attacker->AddWrath(BabelEconomy::WrathFromDealing(Dealt, AttackerBuild ? AttackerBuild->SumAugment(EBabelAugmentEffect::WrathGain) : 0.f));
+	AddWrath(BabelEconomy::WrathFromTaking(Dealt, MyBuild ? MyBuild->SumAugment(EBabelAugmentEffect::WrathGain) : 0.f));
+
+	if (MyBuild && Dealt > 0.f && Outcome != EBabelHitOutcome::Blocked)
+	{
+		MyBuild->NotifyHurt(); // the kill streak ends
+	}
+
+	// Lifesteal: talismans plus buffs (Ascendance).
+	const float Steal = (AttackerBuild ? AttackerBuild->SumAugment(EBabelAugmentEffect::Lifesteal) : 0.f) + Attacker->GetBuffLifesteal();
+	if (Steal > 0.f && Dealt > 0.f)
+	{
+		Attacker->Heal(Dealt * Steal / 100.f);
+	}
+
+	// Thorns: melee only (close attackers, not projectiles or ground effects).
+	if (MyBuild && !Attack.bNoHitStop && FVector::Dist2D(Attacker->GetActorLocation(), GetActorLocation()) < 400.f)
+	{
+		const int32 Thorns = FMath::RoundToInt(MyBuild->SumAugment(EBabelAugmentEffect::Thorns));
+		if (Thorns > 0 && !Attacker->IsDead())
+		{
+			Attacker->ApplyDirectDamage(Thorns, this, TEXT("thorns"), FLinearColor(0.5f, 0.8f, 0.3f));
+		}
+	}
+
+	// Bash: a chance to stagger outright (not through hyper armor, not on a block).
+	if (AttackerBuild && Outcome == EBabelHitOutcome::Hit && !HasStateTag(BabelTags::State_HyperArmor) && !HasStateTag(BabelTags::State_Staggered))
+	{
+		const float Chance = AttackerBuild->SumAugment(EBabelAugmentEffect::Bash);
+		if (Chance > 0.f && DamageRng.FRandRange(0.f, 100.f) < Chance)
+		{
+			BeginStagger(StaggerDuration * 0.6f);
+			Outcome = EBabelHitOutcome::Staggered;
+		}
+	}
+}
+
+void ABabelCharacter::ApplyCleave(const FBabelAttack& Attack, const ABabelCharacter* Primary)
+{
+	if (!Build || !UsesChampionBuild() || !Primary)
+	{
+		return;
+	}
+	const float Pct = Build->SumAugment(EBabelAugmentEffect::Cleave);
+	const int32 Splash = FMath::RoundToInt(Attack.BaseDamage * Pct / 100.f);
+	if (Splash <= 0)
+	{
+		return;
+	}
+	const FVector Center = Primary->GetActorLocation();
+	for (TActorIterator<ABabelCharacter> It(GetWorld()); It; ++It)
+	{
+		ABabelCharacter* Other = *It;
+		if (Other == this || Other == Primary || Other->IsDead() || Other->GetTeam() == Team)
+		{
+			continue;
+		}
+		if (FVector::Dist2D(Other->GetActorLocation(), Center) < 220.f)
+		{
+			Other->ApplyDirectDamage(Splash, this, TEXT("cleave"), FLinearColor(0.9f, 0.75f, 0.4f));
+		}
+	}
+}
+
 bool ABabelCharacter::TryBlock()
 {
 	return !bIsDead && BlockSpecHandle.IsValid() && AbilitySystem->TryActivateAbility(BlockSpecHandle);
@@ -714,6 +793,38 @@ bool ABabelCharacter::TrySkill(int32 Slot)
 	return AbilitySystem->TryActivateAbilityByClass(WeaponArtAbility);
 }
 
+bool ABabelCharacter::TryUltimate()
+{
+	if (bIsDead || !IsUltimateReady() || !WeaponArtAbility)
+	{
+		return false;
+	}
+	PendingMoveSlot = UltimateSlot;
+	return AbilitySystem->TryActivateAbilityByClass(WeaponArtAbility);
+}
+
+void ABabelCharacter::AddWrath(float Amount)
+{
+	if (!HasUltimate() || Amount <= 0.f)
+	{
+		return;
+	}
+	const bool bWasReady = IsUltimateReady();
+	Wrath = FMath::Min(BabelEconomy::MaxWrath, Wrath + Amount);
+	if (!bWasReady && IsUltimateReady() && IsPlayerControlled())
+	{
+		Popup(TEXT("WRATH IS FULL"), FString::Printf(TEXT("%s ready"), *UltimateMove.Name.ToString()), FLinearColor(1.f, 0.35f, 0.1f));
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::BuffCast, GetActorLocation(), 0.8f);
+	}
+}
+
+float ABabelCharacter::GetBuffLifesteal() const
+{
+	float Total = 0.f;
+	for (const FBabelActiveBuff& Active : ActiveBuffs) { Total += Active.Buff.LifestealPct; }
+	return Total;
+}
+
 bool ABabelCharacter::IsWeaponArtReady() const
 {
 	return WeaponArt.IsValid() && GetWorld()->GetTimeSeconds() >= WeaponArtReadyTime;
@@ -740,23 +851,41 @@ float ABabelCharacter::GetSkillCooldownRemaining(int32 Slot) const
 
 bool ABabelCharacter::IsPendingMoveReady() const
 {
+	if (PendingMoveSlot == UltimateSlot)
+	{
+		return IsUltimateReady();
+	}
 	return PendingMoveSlot == WeaponArtSlot ? IsWeaponArtReady() : IsSkillReady(PendingMoveSlot);
 }
 
 FBabelWeaponArt ABabelCharacter::BeginSpecialMove(int32& OutSlot)
 {
 	OutSlot = PendingMoveSlot;
-	const bool bSkill = Skills.IsValidIndex(OutSlot) && OutSlot < BabelSkills::MaxSlots;
-	if (!bSkill)
+	const bool bUltimate = OutSlot == UltimateSlot && HasUltimate();
+	const bool bSkill = !bUltimate && Skills.IsValidIndex(OutSlot) && OutSlot < BabelSkills::MaxSlots;
+	if (!bSkill && !bUltimate)
 	{
 		OutSlot = WeaponArtSlot;
 	}
-	const FBabelWeaponArt& Move = bSkill ? Skills[OutSlot] : WeaponArt;
+	const FBabelWeaponArt& Move = bUltimate ? UltimateMove : (bSkill ? Skills[OutSlot] : WeaponArt);
 	const float Now = GetWorld()->GetTimeSeconds();
 
 	StopBlocking();
 	SpendStamina(Move.StaminaCost);
-	if (bSkill)
+	if (bUltimate)
+	{
+		Wrath = 0.f;
+		// The world holds its breath for the big one.
+		if (ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>())
+		{
+			GM->TriggerSlowMo(0.35f, 0.25f);
+		}
+		if (UBabelAudioSubsystem* Audio = GetWorld()->GetSubsystem<UBabelAudioSubsystem>())
+		{
+			Audio->DuckMusic(0.7f, 1.2f);
+		}
+	}
+	else if (bSkill)
 	{
 		SkillReadyTimes[OutSlot] = Now + Move.Cooldown;
 	}
@@ -880,7 +1009,7 @@ void ABabelCharacter::FireMoveHit(const FBabelWeaponArt& Move, const FVector& At
 		}
 		if (HealPer > 0.f) { Self->Heal(HealPer * NumHit); }
 		if (StaminaPer > 0.f) { Self->RefundStamina(StaminaPer * NumHit); }
-		if (RefundPer > 0.f)
+		if (RefundPer > 0.f && Slot != UltimateSlot)
 		{
 			float& ReadyAt = Slot == WeaponArtSlot ? Self->WeaponArtReadyTime : Self->SkillReadyTimes[FMath::Clamp(Slot, 0, BabelSkills::MaxSlots - 1)];
 			ReadyAt -= RefundPer * NumHit;
@@ -1142,6 +1271,10 @@ void ABabelCharacter::UpdateWalkSpeed()
 	for (const FBabelActiveBuff& Active : ActiveBuffs)
 	{
 		Scale *= FMath::Max(0.1f, Active.Buff.MoveSpeedScale);
+	}
+	if (Build && UsesChampionBuild())
+	{
+		Scale *= 1.f + Build->SumAugment(EBabelAugmentEffect::Swiftness) / 100.f;
 	}
 	Move->MaxWalkSpeed = BaseWalkSpeed * Scale;
 }
@@ -1511,6 +1644,7 @@ void ABabelCharacter::PerformAttackHit(const FBabelAttack& Attack)
 	const FVector Forward = GetActorForwardVector();
 	const float CosArc = FMath::Cos(FMath::DegreesToRadians(Attack.ArcDegrees));
 	bool bHitAnything = false;
+	ABabelCharacter* Primary = nullptr;
 
 	for (TActorIterator<ABabelCharacter> It(GetWorld()); It; ++It)
 	{
@@ -1533,9 +1667,15 @@ void ABabelCharacter::PerformAttackHit(const FBabelAttack& Attack)
 		// Twin daggers and the like strike more than once; each strike rolls its own dice.
 		for (int32 Strike = 0; Strike < FMath::Max(1, Attack.HitsPerSwing) && !Other->IsDead(); ++Strike)
 		{
-			bHitAnything |= Other->ReceiveHit(this, Attack);
+			const bool bLanded = Other->ReceiveHit(this, Attack);
+			bHitAnything |= bLanded;
+			if (bLanded && !Primary)
+			{
+				Primary = Other;
+			}
 		}
 	}
+	ApplyCleave(Attack, Primary);
 
 #if ENABLE_DRAW_DEBUG
 	if (bDrawCombatDebug)
@@ -1852,6 +1992,18 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 		}
 	}
 
+	// Execute-style hits: a share of the health already lost.
+	if (Attack.MissingHealthPct > 0.f && Outcome != EBabelHitOutcome::Blocked && Outcome != EBabelHitOutcome::GuardBroken)
+	{
+		const int32 Execute = FMath::RoundToInt((GetMaxHealth() - GetHealth()) * Attack.MissingHealthPct / 100.f);
+		if (Execute > 0)
+		{
+			Result.Final += Execute;
+			Roll.Notes.Add(FString::Printf(TEXT("+%d execute"), Execute));
+		}
+	}
+	ApplyTalismanHitEffects(Attacker, Attack, Result, Outcome);
+
 	float NewHealth = FMath::Max(0.f, GetHealth() - Result.Final);
 	if (NewHealth <= 0.f)
 	{
@@ -2047,6 +2199,12 @@ void ABabelCharacter::NotifyKilledOther(ABabelCharacter* Victim)
 	if (!Build || !UsesChampionBuild())
 	{
 		return;
+	}
+	Build->NotifyKill();
+	const float KillHeal = Build->SumAugment(EBabelAugmentEffect::Bloodthirst);
+	if (KillHeal > 0.f && Victim && !Victim->UsesChampionBuild())
+	{
+		Heal(KillHeal); // against waves, Bloodthirst heals on every kill
 	}
 	const float Rush = Build->SumAugment(EBabelAugmentEffect::Bloodrush);
 	if (Rush > 0.f)

@@ -1,0 +1,137 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Data/BabelAugmentTypes.h"
+#include "Combat/BabelWeaponArt.h"
+#include "Data/BabelSkillTypes.h"
+#include "BabelEconomyTypes.generated.h"
+
+/** One effect a talisman carries. Same effects as augments, so every augment mechanic works on a talisman too. */
+USTRUCT(BlueprintType)
+struct FBabelPassive
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Passive") EBabelAugmentEffect Effect = EBabelAugmentEffect::StatBoost;
+	/** For StatBoost. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Passive") EBabelStat Stat = EBabelStat::Strength;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Passive") float Magnitude = 0.f;
+
+	static FBabelPassive Make(EBabelAugmentEffect InEffect, float InMagnitude, EBabelStat InStat = EBabelStat::Strength)
+	{
+		FBabelPassive P;
+		P.Effect = InEffect;
+		P.Magnitude = InMagnitude;
+		P.Stat = InStat;
+		return P;
+	}
+};
+
+UENUM(BlueprintType)
+enum class EBabelTalismanTier : uint8
+{
+	Component, // cheap, simple: a stat or a small effect
+	Finished   // built from two components plus a recipe price; has a signature effect
+};
+
+/**
+ * Talismans are the run's item build (the MOBA half of the game). You carry up to six. Cheap components
+ * give small stats now; two of them plus a recipe price become a finished talisman with a signature effect.
+ * Buying a finished one uses the components you already carry and only charges the difference.
+ */
+USTRUCT(BlueprintType)
+struct FBabelTalismanDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Talisman") FName Id;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Talisman") FText Name;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Talisman") FText Description;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Talisman") EBabelTalismanTier Tier = EBabelTalismanTier::Component;
+	/** Components: the price. Finished: the recipe price on top of the components. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Talisman") int32 Cost = 30;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Talisman") TArray<FName> Components;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Talisman") TArray<FBabelPassive> Passives;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Talisman") EBabelForce Force = EBabelForce::Neutral;
+};
+
+/** What the Broker sells besides talismans. */
+UENUM(BlueprintType)
+enum class EBabelShopKind : uint8
+{
+	Talisman,
+	Draught,   // heal half your health now
+	Tome,      // +1 stat point (price rises each time)
+	Lesson,    // advance one of your skills
+	Blessing,  // an augment you qualify for
+	Ultimate   // learn (or swap to) an ultimate
+};
+
+USTRUCT(BlueprintType)
+struct FBabelShopOffer
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Shop") EBabelShopKind Kind = EBabelShopKind::Talisman;
+	/** Talisman, skill, augment or ultimate id. */
+	UPROPERTY(BlueprintReadOnly, Category = "Shop") FName Id;
+	UPROPERTY(BlueprintReadOnly, Category = "Shop") int32 Price = 0;
+	UPROPERTY(BlueprintReadOnly, Category = "Shop") bool bSold = false;
+};
+
+/**
+ * Ultimates: one big move per run, on its own button (F / left trigger). It doesn't run on a cooldown:
+ * it charges from Wrath, which you build by dealing and taking damage (like a Hades call). Unlocked at level 4.
+ */
+USTRUCT(BlueprintType)
+struct FBabelUltimateDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ultimate") FName Id;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ultimate") EBabelSkillSchool School = EBabelSkillSchool::Might;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ultimate") FBabelStatRequirement Requirement;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ultimate") EBabelForce Force = EBabelForce::Neutral;
+	/** Cooldown is ignored: Wrath gates it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ultimate") FBabelWeaponArt Move;
+
+	const FText& GetName() const { return Move.Name; }
+};
+
+namespace BabelEconomy
+{
+	/** Wrath needed for an ultimate. */
+	constexpr float MaxWrath = 100.f;
+	/** Talismans carried at once. */
+	constexpr int32 MaxTalismans = 6;
+	/** Level at which the ultimate choice appears. */
+	constexpr int32 UltimateLevel = 4;
+
+	/** Gold for a kill: 3 per threat, +12 for an elite, + the streak bounty, then gold find. Summons pay 1. */
+	TOWEROFBABEL_API int32 KillBounty(int32 Threat, bool bElite, bool bSummoned, int32 Streak, float BountyPerStreak, float GoldFindPct);
+	TOWEROFBABEL_API int32 WaveBounty(int32 FloorIndex, float GoldFindPct);
+	TOWEROFBABEL_API int32 RivalBounty(int32 FloorIndex, float GoldFindPct);
+
+	/** Interest when you reach the Broker: 1 per 10 gold held, at most 8. Saving is a choice. */
+	TOWEROFBABEL_API int32 Interest(int32 Gold);
+
+	/** Full price of a talisman from nothing (components + recipe). */
+	TOWEROFBABEL_API int32 TotalCost(FName TalismanId);
+
+	/** What you pay with what you carry: owned components are used up and their price is taken off. */
+	TOWEROFBABEL_API int32 BuildPrice(FName TalismanId, const TArray<FName>& Carried, TArray<int32>* OutUsedIndices = nullptr);
+
+	/** Half the full price back. */
+	TOWEROFBABEL_API int32 SellPrice(FName TalismanId);
+
+	TOWEROFBABEL_API int32 DraughtPrice(int32 FloorIndex);
+	TOWEROFBABEL_API int32 TomePrice(int32 TomesBought);
+	TOWEROFBABEL_API int32 LessonPrice(int32 FloorIndex);
+	TOWEROFBABEL_API int32 BlessingPrice(int32 FloorIndex);
+	/** Rerolling the Broker's table: 8, then +6 each time this visit. */
+	TOWEROFBABEL_API int32 ShopRerollPrice(int32 RerollsThisVisit);
+
+	/** Wrath from dealing Damage (and from taking it, which fills faster: comebacks). */
+	TOWEROFBABEL_API float WrathFromDealing(float Damage, float WrathGainPct);
+	TOWEROFBABEL_API float WrathFromTaking(float Damage, float WrathGainPct);
+}

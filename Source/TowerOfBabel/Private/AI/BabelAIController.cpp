@@ -248,6 +248,16 @@ void ABabelAIController::Tick(float DeltaSeconds)
 		}
 	}
 
+	// Wrath full: rivals use their ultimate when it will land (close, or the foe is staggered or recovering).
+	if (Self->IsUltimateReady() && State != EBabelAIState::Attack && Now >= NextThinkTime
+		&& (Dist < 450.f || Foe->HasStateTag(BabelTags::State_Staggered) || Foe->IsInRecovery()))
+	{
+		if (Self->TryUltimate())
+		{
+			ScheduleNextThink(1.5f);
+		}
+	}
+
 	if (StaminaFrac < LowStaminaFraction && State != EBabelAIState::Guard && State != EBabelAIState::Attack)
 	{
 		State = EBabelAIState::Recover;
