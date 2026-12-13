@@ -6,7 +6,9 @@
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
 #include "EngineUtils.h"
+#include "Data/BabelCatalog.h"
 #include "Game/BabelGameMode.h"
+#include "Progression/BabelBuildComponent.h"
 #include "GameFramework/PlayerController.h"
 
 namespace
@@ -19,6 +21,9 @@ namespace
 	const FLinearColor Bone(0.93f, 0.88f, 0.78f, 1.f);
 	const FLinearColor Gold(0.85f, 0.65f, 0.25f, 1.f);
 	const FLinearColor Ember(0.95f, 0.35f, 0.08f, 1.f);
+	const FLinearColor Dim(0.65f, 0.62f, 0.56f, 1.f);
+	const FLinearColor Bad(0.95f, 0.3f, 0.25f, 1.f);
+	const FLinearColor Good(0.55f, 0.9f, 0.45f, 1.f);
 }
 
 void ABabelHUD::DrawCentered(const FString& Text, const FLinearColor& Color, float CX, float Y, UFont* Font, float Scale)
@@ -58,7 +63,8 @@ void ABabelHUD::DrawBossBar(ABabelCharacter* Rival, float SW)
 	const float W = FMath::Min(560.f, SW * 0.4f);
 	const float X = SW * 0.5f - W * 0.5f;
 	const float Y = 52.f;
-	const FString Title = FString::Printf(TEXT("RIVAL CHAMPION  -  %s"), *Rival->GetChampionName().ToString().ToUpper());
+	const int32 RivalLevel = Rival->GetBuild() ? Rival->GetBuild()->GetLevel() : 1;
+	const FString Title = FString::Printf(TEXT("RIVAL CHAMPION  -  %s  (LV %d)"), *Rival->GetChampionName().ToString().ToUpper(), RivalLevel);
 	DrawCentered(Title, Bone, SW * 0.5f, 18.f, GEngine->GetMediumFont());
 
 	DrawRect(Iron, X - 4.f, Y - 4.f, W + 8.f, 22.f);
@@ -119,17 +125,18 @@ void ABabelHUD::DrawCombatLog(float SW, float SH)
 	{
 		return;
 	}
-	DrawText(GM->GetFloorTitle(), Bone, SW - 300.f, 18.f, GEngine->GetMediumFont());
+	DrawText(GM->GetFloorTitle(), Bone, SW - 380.f, 18.f, GEngine->GetMediumFont());
+	DrawText(FString::Printf(TEXT("Rival %d of %d"), GM->GetFloorIndex() + 1, GM->GetNumFloors()), Dim, SW - 380.f, 40.f, GEngine->GetSmallFont());
 
-	float Y = 60.f;
+	float Y = 64.f;
 	for (const FBabelCombatLogLine& Line : GM->GetCombatLog())
 	{
-		DrawText(Line.Text, FLinearColor(Bone.R, Bone.G, Bone.B, 0.75f), SW - 520.f, Y, GEngine->GetSmallFont());
+		DrawText(Line.Text.Left(90), FLinearColor(Bone.R, Bone.G, Bone.B, 0.75f), SW - 620.f, Y, GEngine->GetSmallFont());
 		Y += 16.f;
 	}
-	if (!GM->GetBanner().IsEmpty())
+	if (!GM->GetBanner().IsEmpty() && GM->GetPhase() == EBabelRunPhase::Duel)
 	{
-		DrawCentered(GM->GetBanner(), Gold, SW * 0.5f, SH * 0.3f, GEngine->GetLargeFont());
+		DrawCentered(GM->GetBanner(), Gold, SW * 0.5f, SH * 0.24f, GEngine->GetMediumFont());
 	}
 }
 
@@ -172,10 +179,11 @@ void ABabelHUD::DrawHUD()
 			FString::Printf(TEXT("RMB %d+%dd%d"), H.BaseDamage, H.DiceCount, H.DiceSides),
 			TEXT("SPACE Dodge"),
 			TEXT("SHIFT Block"),
-			PlayerChar->IsLockedOn() ? TEXT("TAB Unlock") : TEXT("TAB Lock")
+			PlayerChar->IsLockedOn() ? TEXT("TAB Unlock") : TEXT("TAB Lock"),
+			TEXT("C Sheet")
 		};
 		constexpr int32 NumSlots = UE_ARRAY_COUNT(Slots);
-		const float SlotW = 96.f;
+		const float SlotW = 92.f;
 		const float BarX = SW * 0.5f - SlotW * NumSlots * 0.5f;
 		const float BarY = SH - 70.f;
 		DrawRect(Soot, BarX - 6.f, BarY - 6.f, SlotW * NumSlots + 12.f, 46.f);
@@ -232,4 +240,336 @@ void ABabelHUD::DrawHUD()
 
 	DrawPopups();
 	DrawCombatLog(SW, SH);
+
+	if (const ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>())
+	{
+		switch (GM->GetPhase())
+		{
+		case EBabelRunPhase::Reward:
+			DrawReward(PlayerChar, SW, SH);
+			break;
+		case EBabelRunPhase::RunOver:
+		case EBabelRunPhase::Victory:
+			DrawRunEnd(SW, SH);
+			break;
+		default:
+			break;
+		}
+	}
+
+	if (bShowSheet)
+	{
+		DrawSheet(PlayerChar, SW, SH);
+	}
+}
+
+// =====================================================================================================================
+// Character sheet, rewards, run end
+// =====================================================================================================================
+
+
+namespace
+{
+
+	FLinearColor ForceColor(EBabelForce Force)
+	{
+		switch (Force)
+		{
+		case EBabelForce::Angelic: return FLinearColor(0.95f, 0.85f, 0.45f);
+		case EBabelForce::Demonic: return FLinearColor(0.95f, 0.4f, 0.2f);
+		case EBabelForce::Spirit:  return FLinearColor(0.35f, 0.85f, 0.75f);
+		case EBabelForce::Culture: return FLinearColor(0.8f, 0.6f, 0.4f);
+		default:                   return FLinearColor(0.85f, 0.82f, 0.75f);
+		}
+	}
+
+	FString RangeText(const FBabelAttack& A, int32 Flat)
+	{
+		const int32 Min = FMath::Max(0, A.BaseDamage + A.DiceCount + Flat);
+		const int32 Max = FMath::Max(0, A.BaseDamage + A.DiceCount * A.DiceSides + Flat);
+		return FString::Printf(TEXT("%d + %dd%d %+d = %d-%d"), A.BaseDamage, A.DiceCount, A.DiceSides, Flat, Min, Max);
+	}
+}
+
+void ABabelHUD::DrawPanel(float X, float Y, float W, float H)
+{
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.82f), X, Y, W, H);
+	DrawRect(Iron, X, Y, W, 2.f);
+	DrawRect(Iron, X, Y + H - 2.f, W, 2.f);
+}
+
+float ABabelHUD::DrawLine(const FString& Text, const FLinearColor& Color, float X, float Y, UFont* Font)
+{
+	UFont* Use = Font ? Font : GEngine->GetSmallFont();
+	DrawText(Text, Color, X, Y, Use);
+	float W = 0.f, H = 0.f;
+	GetTextSize(Text, W, H, Use);
+	return Y + FMath::Max(14.f, H + 2.f);
+}
+
+void ABabelHUD::DrawSheet(ABabelCharacter* Champion, float SW, float SH)
+{
+	UBabelBuildComponent* Build = Champion ? Champion->GetBuild() : nullptr;
+	if (!Build)
+	{
+		return;
+	}
+
+	const float X = 30.f;
+	const float W = FMath::Min(620.f, SW * 0.45f);
+	const float Top = 80.f;
+	DrawPanel(X - 10.f, Top - 10.f, W + 20.f, SH - Top - 150.f);
+	float Y = Top;
+
+	const FBabelStats Final = Build->GetFinalStats();
+	const FBabelStats Base = Build->GetBaseStats();
+	const FBabelChampionDef* Def = Build->GetChampion();
+	Y = DrawLine(FString::Printf(TEXT("%s  -  Level %d %s"), *Champion->GetChampionName().ToString().ToUpper(), Build->GetLevel(),
+		Def ? *Def->Role.ToString() : TEXT("")), Gold, X, Y, GEngine->GetMediumFont());
+
+	// ---- Stats ----
+	for (int32 i = 0; i < 4; ++i)
+	{
+		const EBabelStat Stat = static_cast<EBabelStat>(i);
+		const int32 F = Final.Get(Stat);
+		const int32 B = Base.Get(Stat);
+		FString Text = FString::Printf(TEXT("%-5s %2d  (mod %+d)"), *BabelText::StatShort(Stat), F, FBabelStats::Modifier(F));
+		if (F != B)
+		{
+			Text += FString::Printf(TEXT("   base %d %+d"), B, F - B);
+		}
+		DrawLine(Text, Bone, X + (i % 2) * (W * 0.5f), Y + (i / 2) * 16.f);
+	}
+	Y += 36.f;
+
+	// ---- Offense ----
+	Y = DrawLine(TEXT("OFFENSE"), Gold, X, Y);
+	if (const FBabelItemDef* Weapon = Build->GetWeaponItem())
+	{
+		const EBabelProficiency Rank = Build->GetWeaponProficiency(Weapon->Weapon.Family);
+		Y = DrawLine(FString::Printf(TEXT("%s   %s: %s (%+d)"), *Weapon->Name.ToString(), *BabelText::FamilyName(Weapon->Weapon.Family),
+			*BabelText::ProficiencyName(Rank), UBabelBuildComponent::ProficiencyBonus(Rank)), Bone, X, Y);
+	}
+
+	const TArray<FBabelAttack>& Combo = Champion->GetLightCombo();
+	const FBabelAttack& Heavy = Champion->GetAttack(true);
+	auto AttackLine = [&](const TCHAR* Label, const FBabelAttack& A, bool bAvailable)
+	{
+		const FBabelRollContext Ctx = Build->MakeRollContext(A);
+		const int32 Flat = FBabelStats::Modifier(Final.Get(A.ScalingStat)) + Ctx.ProficiencyBonus + Ctx.FlatBonus;
+		const float Avg = Build->AverageHit(A) * FMath::Max(1, A.HitsPerSwing);
+		const float Cycle = FMath::Max(0.1f, (A.Windup + A.Recovery) * Champion->GetWindupMultiplier());
+		const FString Text = bAvailable
+			? FString::Printf(TEXT("%-6s %-9s %s   avg %.1f   %.1f DPS"), Label, *BabelDamage::TypeName(A.DamageType), *RangeText(A, Flat), Avg, Avg / Cycle)
+			: FString::Printf(TEXT("%-6s needs weapon training"), Label);
+		Y = DrawLine(Text, bAvailable ? Bone : Dim, X, Y);
+	};
+	if (Combo.Num())
+	{
+		AttackLine(TEXT("Light"), Combo[0], true);
+	}
+	AttackLine(TEXT("Heavy"), Heavy, Champion->CanHeavyAttack());
+	const int32 Threshold = Build->GetCritThreshold();
+	Y = DrawLine(FString::Printf(TEXT("Crit on %d-20 (%.0f%%) for 1.5x.   Riposte x%.1f"), Threshold, BabelDice::CritChance(Threshold) * 100.f,
+		Build->GetRiposteMultiplier()), Dim, X, Y);
+	Y += 6.f;
+
+	// ---- Defense ----
+	Y = DrawLine(TEXT("DEFENSE"), Gold, X, Y);
+	const float MaxHp = Champion->GetMaxHealth();
+	const struct { const TCHAR* Name; const TCHAR* Vs; EBabelDamageType Type; } Defs[] = {
+		{ TEXT("Armor"), TEXT("physical"), EBabelDamageType::Physical },
+		{ TEXT("Poise"), TEXT("crushing"), EBabelDamageType::Crushing },
+		{ TEXT("Ward"),  TEXT("mystical"), EBabelDamageType::Mystical } };
+	for (const auto& D : Defs)
+	{
+		const float Rating = Champion->GetDefenseRating(D.Type);
+		Y = DrawLine(FString::Printf(TEXT("%-6s %4.0f   -%2.0f%% %s   effective HP %.0f"), D.Name, Rating,
+			BabelDice::DefenseReduction(Rating) * 100.f, D.Vs, BabelDice::EffectiveHealth(MaxHp, Rating)), Bone, X, Y);
+	}
+	Y = DrawLine(FString::Printf(TEXT("HP %.0f   Stamina %.0f   Poise %.0f"), MaxHp, Champion->GetMaxStamina(), Champion->GetMaxPoise()), Dim, X, Y);
+	if (Build->HasArmorPenalty())
+	{
+		Y = DrawLine(TEXT("Wearing armor heavier than trained: -25% stamina regen"), Bad, X, Y);
+	}
+	Y += 6.f;
+
+	// ---- Gear and sets ----
+	Y = DrawLine(TEXT("GEAR"), Gold, X, Y);
+	TSet<EBabelSetId> Sets;
+	for (const TPair<EBabelGearSlot, FName>& Pair : Build->GetEquipped())
+	{
+		const FBabelItemDef* Item = BabelCatalog::FindItem(Pair.Value);
+		if (!Item)
+		{
+			continue;
+		}
+		const FString SetText = Item->Set != EBabelSetId::None ? FString::Printf(TEXT("  [%s]"), *BabelText::SetName(Item->Set)) : FString();
+		Y = DrawLine(FString::Printf(TEXT("%-9s %s%s"), *BabelText::SlotName(Pair.Key), *Item->Name.ToString(), *SetText), ForceColor(Item->Force), X, Y);
+		if (Item->Set != EBabelSetId::None)
+		{
+			Sets.Add(Item->Set);
+		}
+	}
+	for (const EBabelSetId Set : Sets)
+	{
+		const int32 Pieces = Build->CountSetPieces(Set);
+		for (const int32 Need : { 2, 4 })
+		{
+			Y = DrawLine(FString::Printf(TEXT("  %s (%d/%d) %s"), *BabelText::SetName(Set), Pieces, Need, *BabelCatalog::SetBonusText(Set, Need)),
+				Pieces >= Need ? Good : Dim, X, Y);
+		}
+	}
+	for (const FName& Id : Build->GetBag())
+	{
+		const FBabelItemDef* Item = BabelCatalog::FindItem(Id);
+		if (!Item)
+		{
+			continue;
+		}
+		FString Reason;
+		const bool bCan = Build->CanEquip(Id, Reason);
+		Y = DrawLine(FString::Printf(TEXT("bag       %s  %s"), *Item->Name.ToString(), bCan ? TEXT("") : *Reason), bCan ? Dim : Bad, X, Y);
+	}
+	Y += 6.f;
+
+	// ---- Augments ----
+	Y = DrawLine(FString::Printf(TEXT("AUGMENTS (%d)"), Build->GetAugments().Num()), Gold, X, Y);
+	for (const FName& Id : Build->GetAugments())
+	{
+		if (const FBabelAugmentDef* Aug = BabelCatalog::FindAugment(Id))
+		{
+			Y = DrawLine(FString::Printf(TEXT("%s: %s"), *Aug->Name.ToString(), *Aug->Description.ToString()), ForceColor(Aug->Force), X, Y);
+		}
+	}
+
+	// ---- Modifier stack, right column ----
+	const float RX = X + W * 0.62f;
+	float RY = Top + 60.f;
+	RY = DrawLine(TEXT("MODIFIER STACK"), Gold, RX, RY);
+	const TArray<FBabelModifierLine>& Stack = Build->GetModifierStack();
+	const int32 First = FMath::Max(0, Stack.Num() - 18);
+	for (int32 i = First; i < Stack.Num(); ++i)
+	{
+		const FBabelModifierLine& L = Stack[i];
+		RY = DrawLine(FString::Printf(TEXT("%+.0f %s  %s"), L.Value, *L.What, *L.Source.Left(22)), Dim, RX, RY);
+	}
+}
+
+void ABabelHUD::DrawReward(ABabelCharacter* Champion, float SW, float SH)
+{
+	const ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>();
+	const FBabelRewardStep* Step = GM ? GM->GetCurrentReward() : nullptr;
+	UBabelBuildComponent* Build = Champion ? Champion->GetBuild() : nullptr;
+	if (!Step || !Build)
+	{
+		return;
+	}
+
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), 0.f, 0.f, SW, SH);
+	const FBabelStats Stats = Build->GetFinalStats();
+
+	FString Title;
+	TArray<FString> Names, Lines1, Lines2;
+	TArray<FLinearColor> Colors;
+	switch (Step->Kind)
+	{
+	case EBabelRewardKind::StatPoint:
+		Title = FString::Printf(TEXT("LEVEL %d  -  ASSIGN A STAT POINT (%d left)"), Build->GetLevel(), Build->GetUnspentStatPoints());
+		for (int32 i = 0; i < 4; ++i)
+		{
+			const EBabelStat Stat = static_cast<EBabelStat>(i);
+			const int32 Value = Stats.Get(Stat);
+			Names.Add(BabelText::StatShort(Stat));
+			Lines1.Add(FString::Printf(TEXT("%d -> %d"), Value, Value + 1));
+			Lines2.Add(FBabelStats::Modifier(Value + 1) > FBabelStats::Modifier(Value) ? TEXT("modifier goes up!") : TEXT(""));
+			Colors.Add(Bone);
+		}
+		break;
+
+	case EBabelRewardKind::Augment:
+		Title = FString::Printf(TEXT("%s  -  CHOOSE AN AUGMENT"), *GM->GetFloor().Name.ToString().ToUpper());
+		for (const FName& Id : Step->Options)
+		{
+			const FBabelAugmentDef* Aug = BabelCatalog::FindAugment(Id);
+			Names.Add(Aug ? Aug->Name.ToString() : Id.ToString());
+			Lines1.Add(Aug ? Aug->Description.ToString() : FString());
+			const FString Req = Aug ? Aug->Requirement.Describe() : FString();
+			Lines2.Add(FString::Printf(TEXT("%s%s"), Aug ? *BabelText::ForceName(Aug->Force) : TEXT(""), Req.IsEmpty() ? TEXT("") : *FString::Printf(TEXT("  -  needs %s"), *Req)));
+			Colors.Add(Aug ? ForceColor(Aug->Force) : Bone);
+		}
+		break;
+
+	case EBabelRewardKind::Gear:
+		Title = TEXT("THE RIVAL'S SPOILS  -  TAKE ONE");
+		for (const FName& Id : Step->Options)
+		{
+			const FBabelItemDef* Item = BabelCatalog::FindItem(Id);
+			if (!Item)
+			{
+				continue;
+			}
+			FString Reason;
+			const bool bCan = Build->CanEquip(Id, Reason);
+			Names.Add(Item->Name.ToString());
+			FString Summary = BabelText::SlotName(Item->Slot);
+			if (Item->bIsWeapon)
+			{
+				Summary += FString::Printf(TEXT("  %d + %dd%d %s"), Item->Weapon.BaseDamage, Item->Weapon.DiceCount, Item->Weapon.DiceSides,
+					*BabelDamage::TypeName(Item->Weapon.DamageType));
+			}
+			if (Item->Armor) Summary += FString::Printf(TEXT("  Armor %d"), Item->Armor);
+			if (Item->PoiseRating) Summary += FString::Printf(TEXT("  Poise %d"), Item->PoiseRating);
+			if (Item->Ward) Summary += FString::Printf(TEXT("  Ward %d"), Item->Ward);
+			for (const FBabelStatBonus& B : Item->StatBonuses) Summary += FString::Printf(TEXT("  %+d %s"), B.Amount, *BabelText::StatShort(B.Stat));
+			if (Item->Set != EBabelSetId::None) Summary += FString::Printf(TEXT("  [%s]"), *BabelText::SetName(Item->Set));
+			Lines1.Add(Summary);
+			Lines2.Add(bCan ? TEXT("equips now") : FString::Printf(TEXT("%s: goes to your bag"), *Reason));
+			Colors.Add(bCan ? ForceColor(Item->Force) : Bad);
+		}
+		Names.Add(TEXT("Leave it"));
+		Lines1.Add(TEXT("Travel light."));
+		Lines2.Add(FString());
+		Colors.Add(Dim);
+		break;
+	}
+
+	DrawCentered(Title, Gold, SW * 0.5f, SH * 0.2f, GEngine->GetLargeFont());
+
+	const int32 N = Names.Num();
+	const float CardW = FMath::Min(300.f, (SW - 120.f) / FMath::Max(1, N));
+	const float CardH = 150.f;
+	const float StartX = SW * 0.5f - (CardW * N + 20.f * (N - 1)) * 0.5f;
+	const float CardY = SH * 0.32f;
+	for (int32 i = 0; i < N; ++i)
+	{
+		const float CX = StartX + i * (CardW + 20.f);
+		DrawPanel(CX, CardY, CardW, CardH);
+		DrawRect(Colors[i], CX, CardY, CardW, 3.f);
+		DrawText(FString::Printf(TEXT("[%d]"), i + 1), Gold, CX + 10.f, CardY + 10.f, GEngine->GetMediumFont());
+		DrawText(Names[i], Colors[i], CX + 50.f, CardY + 10.f, GEngine->GetMediumFont());
+		// Wrap the description crudely by character count; Canvas has no word wrap.
+		const FString& Desc = Lines1[i];
+		const int32 Wrap = FMath::Max(20, int32(CardW / 7.5f));
+		float LY = CardY + 50.f;
+		for (int32 Start = 0; Start < Desc.Len() && LY < CardY + CardH - 30.f; Start += Wrap)
+		{
+			DrawText(Desc.Mid(Start, Wrap), Bone, CX + 10.f, LY, GEngine->GetSmallFont());
+			LY += 15.f;
+		}
+		DrawText(Lines2[i], Dim, CX + 10.f, CardY + CardH - 22.f, GEngine->GetSmallFont());
+	}
+
+	DrawCentered(TEXT("Press 1-4 (or D-pad)   -   C for your character sheet"), Dim, SW * 0.5f, CardY + CardH + 20.f, GEngine->GetSmallFont());
+}
+
+void ABabelHUD::DrawRunEnd(float SW, float SH)
+{
+	const ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>();
+	if (!GM)
+	{
+		return;
+	}
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), 0.f, SH * 0.35f, SW, 90.f);
+	DrawCentered(GM->GetBanner(), GM->GetPhase() == EBabelRunPhase::Victory ? Gold : Ember, SW * 0.5f, SH * 0.35f + 30.f, GEngine->GetLargeFont());
 }

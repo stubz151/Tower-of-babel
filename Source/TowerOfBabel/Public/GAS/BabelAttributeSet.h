@@ -11,7 +11,7 @@
 	GAMEPLAYATTRIBUTE_VALUE_SETTER(PropertyName) \
 	GAMEPLAYATTRIBUTE_VALUE_INITTER(PropertyName)
 
-/** Vitals and per-type resistances. Stats (STR/DEX/INT/LUCK) live on the character for now. */
+/** Vitals and per-type defense ratings. Stats (STR/DEX/INT/LUCK) live on the build component. */
 UCLASS()
 class TOWEROFBABEL_API UBabelAttributeSet : public UAttributeSet
 {
@@ -48,18 +48,20 @@ public:
 	FGameplayAttributeData MaxPoise;
 	BABEL_ATTRIBUTE_ACCESSORS(UBabelAttributeSet, MaxPoise)
 
-	/** 0..0.75 fraction of physical damage blocked. */
-	UPROPERTY(BlueprintReadOnly, Category = "Resistances")
-	FGameplayAttributeData PhysicalResist;
-	BABEL_ATTRIBUTE_ACCESSORS(UBabelAttributeSet, PhysicalResist)
+	/** Defense ratings. Each cuts its damage type by R / (R + 100): 50 = 33%, 100 = 50%. */
+	UPROPERTY(BlueprintReadOnly, Category = "Defense")
+	FGameplayAttributeData Armor;
+	BABEL_ATTRIBUTE_ACCESSORS(UBabelAttributeSet, Armor)
 
-	UPROPERTY(BlueprintReadOnly, Category = "Resistances")
-	FGameplayAttributeData CrushingResist;
-	BABEL_ATTRIBUTE_ACCESSORS(UBabelAttributeSet, CrushingResist)
+	/** Defends against crushing damage. */
+	UPROPERTY(BlueprintReadOnly, Category = "Defense")
+	FGameplayAttributeData PoiseDefense;
+	BABEL_ATTRIBUTE_ACCESSORS(UBabelAttributeSet, PoiseDefense)
 
-	UPROPERTY(BlueprintReadOnly, Category = "Resistances")
-	FGameplayAttributeData MysticalResist;
-	BABEL_ATTRIBUTE_ACCESSORS(UBabelAttributeSet, MysticalResist)
+	/** Defends against mystical damage. Mystical ignores Armor. */
+	UPROPERTY(BlueprintReadOnly, Category = "Defense")
+	FGameplayAttributeData Ward;
+	BABEL_ATTRIBUTE_ACCESSORS(UBabelAttributeSet, Ward)
 
 private:
 	void ClampAttribute(const FGameplayAttribute& Attribute, float& NewValue) const;

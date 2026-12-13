@@ -20,10 +20,21 @@ class TOWEROFBABEL_API ABabelHUD : public AHUD
 public:
 	virtual void DrawHUD() override;
 
+	/** Character sheet (C): offense per damage type, defense, gear, augments, modifier stack. */
+	UFUNCTION(BlueprintCallable, Category = "Babel|HUD")
+	void ToggleSheet() { bShowSheet = !bShowSheet; }
+
 private:
 	void DrawOrb(float CX, float CY, float Radius, float Fraction, const FLinearColor& Fill, const FString& Label);
 	void DrawBossBar(ABabelCharacter* Rival, float SW);
 	void DrawPopups();
 	void DrawCombatLog(float SW, float SH);
 	void DrawCentered(const FString& Text, const FLinearColor& Color, float CX, float Y, UFont* Font, float Scale = 1.f);
+	void DrawSheet(ABabelCharacter* Champion, float SW, float SH);
+	void DrawReward(ABabelCharacter* Champion, float SW, float SH);
+	void DrawRunEnd(float SW, float SH);
+	void DrawPanel(float X, float Y, float W, float H);
+	float DrawLine(const FString& Text, const FLinearColor& Color, float X, float Y, UFont* Font = nullptr);
+
+	bool bShowSheet = false;
 };

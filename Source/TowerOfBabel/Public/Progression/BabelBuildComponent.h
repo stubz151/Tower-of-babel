@@ -1,0 +1,197 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "Combat/BabelDice.h"
+#include "Data/BabelAugmentTypes.h"
+#include "Data/BabelItemTypes.h"
+#include "BabelBuildComponent.generated.h"
+
+/** One line of the modifier stack: where a number came from. "Ziggurat Bronze (2)  +1 STR". */
+USTRUCT(BlueprintType)
+struct FBabelModifierLine
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Build") FString Source;
+	UPROPERTY(BlueprintReadOnly, Category = "Build") FString What;
+	UPROPERTY(BlueprintReadOnly, Category = "Build") float Value = 0.f;
+};
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FBabelBuildChanged);
+
+/**
+ * A champion's run build: level, stats, gear, training, augments and set bonuses, and the modifier stack
+ * that explains every number ("Readable power" pillar). The character reads its final stats, defense and
+ * weapon from here and rebuilds whenever OnBuildChanged fires. Rivals use the same component, so a rival
+ * is just a champion def plus a level, gear and augments (ghost builds can slot in later).
+ */
+UCLASS(ClassGroup = (Babel), meta = (BlueprintSpawnableComponent))
+class TOWEROFBABEL_API UBabelBuildComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	UBabelBuildComponent();
+
+	UPROPERTY(BlueprintAssignable, Category = "Build")
+	FBabelBuildChanged OnBuildChanged;
+
+	// ---- Setup ----
+	/** Start a run as this champion: base stats, starting kit and training. */
+	UFUNCTION(BlueprintCallable, Category = "Build")
+	void InitFromChampion(FName ChampionId);
+
+	UFUNCTION(BlueprintPure, Category = "Build")
+	bool IsInitialized() const { return !ChampionId.IsNone(); }
+
+	UFUNCTION(BlueprintPure, Category = "Build")
+	FName GetChampionId() const { return ChampionId; }
+
+	const FBabelChampionDef* GetChampion() const;
+
+	// ---- Stats ----
+	UFUNCTION(BlueprintPure, Category = "Build")
+	FBabelStats GetFinalStats() const { return FinalStats; }
+
+	UFUNCTION(BlueprintPure, Category = "Build")
+	FBabelStats GetBaseStats() const { return BaseStats; }
+
+	/** Every modifier, for the character sheet. */
+	const TArray<FBabelModifierLine>& GetModifierStack() const { return Modifiers; }
+
+	// ---- Levels ----
+	UFUNCTION(BlueprintPure, Category = "Build")
+	int32 GetLevel() const { return Level; }
+
+	UFUNCTION(BlueprintPure, Category = "Build")
+	int32 GetUnspentStatPoints() const { return UnspentStatPoints; }
+
+	/** Design doc growth rule: +1 primary stat on even levels, a free point on odd levels, plus max HP. */
+	UFUNCTION(BlueprintCallable, Category = "Build")
+	void GainLevel();
+
+	UFUNCTION(BlueprintCallable, Category = "Build")
+	bool SpendStatPoint(EBabelStat Stat);
+
+	/** Spend all free points on the primary stat (for AI rivals). */
+	void AutoSpendStatPoints();
+
+	// ---- Gear ----
+	UFUNCTION(BlueprintPure, Category = "Build")
+	bool CanEquip(FName ItemId, FString& OutReason) const;
+
+	/** Equips if the stats allow; the replaced item goes to the bag. */
+	UFUNCTION(BlueprintCallable, Category = "Build")
+	bool Equip(FName ItemId);
+
+	/** Adds to the bag and equips it if the slot is empty or it's an upgrade the champion can use. */
+	UFUNCTION(BlueprintCallable, Category = "Build")
+	void GiveItem(FName ItemId, bool bAutoEquip = true);
+
+	const TMap<EBabelGearSlot, FName>& GetEquipped() const { return Equipped; }
+	const TArray<FName>& GetBag() const { return Bag; }
+
+	const FBabelItemDef* GetWeaponItem() const;
+	const FBabelWeaponProfile* GetWeapon() const;
+
+	int32 CountSetPieces(EBabelSetId Set) const;
+	bool HasSetBonus(EBabelSetId Set, int32 Pieces) const { return CountSetPieces(Set) >= Pieces; }
+
+	// ---- Training ----
+	EBabelProficiency GetWeaponProficiency(EBabelWeaponFamily Family) const;
+	static int32 ProficiencyBonus(EBabelProficiency Rank);
+
+	UFUNCTION(BlueprintCallable, Category = "Build")
+	void TrainWeapon(EBabelWeaponFamily Family);
+
+	/** True if wearing armor heavier than trained and Ziggurat 4-piece isn't removing the penalty. */
+	bool HasArmorPenalty() const;
+
+	// ---- Augments ----
+	UFUNCTION(BlueprintPure, Category = "Build")
+	bool Qualifies(FName AugmentId) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Build")
+	bool AddAugment(FName AugmentId);
+
+	bool HasAugment(EBabelAugmentEffect Effect) const;
+	float SumAugment(EBabelAugmentEffect Effect) const;
+	const TArray<FName>& GetAugments() const { return Augments; }
+
+	/**
+	 * Up to Count augments the champion qualifies for, favouring the floor's force, never one already owned
+	 * (unless stackable), never spell-only ones. The design doc rule: you are only offered what you qualify for.
+	 */
+	TArray<FName> RollAugmentChoices(int32 Count, EBabelForce FloorForce, FRandomStream& Rng) const;
+
+	/** Up to Count items not owned, weighted toward ones the champion can equip. */
+	TArray<FName> RollGearChoices(int32 Count, FRandomStream& Rng) const;
+
+	// ---- Derived numbers ----
+	float GetDefenseRating(EBabelDamageType Type) const;
+	float GetMaxHealth() const { return MaxHealth; }
+	float GetMaxStamina() const { return MaxStamina; }
+	float GetMaxPoise() const { return MaxPoise; }
+	float GetStaminaRegenScale() const { return StaminaRegenScale; }
+	float GetRiposteMultiplier() const { return RiposteMultiplier; }
+	int32 GetCritThreshold() const { return CritThreshold; }
+
+	/** Light chain and heavy attack from the equipped weapon and training. */
+	void BuildAttacks(TArray<FBabelAttack>& OutLightCombo, FBabelAttack& OutHeavy) const;
+
+	/** Everything this champion brings to one roll. The target's defense is filled in by the target. */
+	FBabelRollContext MakeRollContext(const FBabelAttack& Attack) const;
+
+	/** Readable average and DPS for the sheet. */
+	float AverageHit(const FBabelAttack& Attack) const;
+
+	/** Rebuild everything and broadcast. Called after any change. */
+	void Recalculate();
+
+protected:
+	UPROPERTY(VisibleAnywhere, Category = "Build")
+	FName ChampionId;
+
+	UPROPERTY(VisibleAnywhere, Category = "Build")
+	FBabelStats BaseStats;
+
+	UPROPERTY(VisibleAnywhere, Category = "Build")
+	int32 Level = 1;
+
+	UPROPERTY(VisibleAnywhere, Category = "Build")
+	int32 UnspentStatPoints = 0;
+
+	UPROPERTY(VisibleAnywhere, Category = "Build")
+	TMap<EBabelGearSlot, FName> Equipped;
+
+	UPROPERTY(VisibleAnywhere, Category = "Build")
+	TArray<FName> Bag;
+
+	UPROPERTY(VisibleAnywhere, Category = "Build")
+	TArray<FName> Augments;
+
+	UPROPERTY(VisibleAnywhere, Category = "Build")
+	TMap<EBabelWeaponFamily, EBabelProficiency> WeaponTraining;
+
+	UPROPERTY(VisibleAnywhere, Category = "Build")
+	EBabelArmorWeight ArmorWeightTrained = EBabelArmorWeight::Medium;
+
+private:
+	void AddStatModifier(const FString& Source, EBabelStat Stat, int32 Amount);
+	void AddLine(const FString& Source, const FString& What, float Value);
+	bool SlotFor(const FBabelItemDef& Item, EBabelGearSlot& OutSlot) const;
+
+	// Derived
+	FBabelStats FinalStats;
+	TArray<FBabelModifierLine> Modifiers;
+	float Armor = 0.f;
+	float PoiseDefense = 0.f;
+	float Ward = 0.f;
+	float MaxHealth = 100.f;
+	float MaxStamina = 100.f;
+	float MaxPoise = 50.f;
+	float StaminaRegenScale = 1.f;
+	float RiposteMultiplier = 1.5f;
+	int32 CritThreshold = 20;
+};

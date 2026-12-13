@@ -2,6 +2,8 @@
 
 #include "Camera/CameraComponent.h"
 #include "Core/BabelTags.h"
+#include "Game/BabelGameMode.h"
+#include "UI/BabelHUD.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
@@ -12,69 +14,14 @@
 #include "InputModifiers.h"
 #include "TowerOfBabel.h"
 
-namespace
-{
-	FBabelAttack MakeAttack(const FText& Name, int32 Base, int32 Dice, int32 Sides, EBabelDamageType Type,
-		float Cost, float Windup, float Recovery, float Range, float Poise, float Knockback)
-	{
-		FBabelAttack A;
-		A.DisplayName = Name;
-		A.BaseDamage = Base;
-		A.DiceCount = Dice;
-		A.DiceSides = Sides;
-		A.DamageType = Type;
-		A.ScalingStat = EBabelStat::Strength;
-		A.StaminaCost = Cost;
-		A.Windup = Windup;
-		A.Recovery = Recovery;
-		A.Range = Range;
-		A.PoiseDamage = Poise;
-		A.Knockback = Knockback;
-		return A;
-	}
-}
-
 ABabelPlayerCharacter::ABabelPlayerCharacter()
 {
+	// Brawn Sterkfoot, the bruiser: STR 17 DEX 14 INT 10 LUCK 12, greatsword 9 + 1d6, Blades: Expert.
+	// Stats, kit and training come from the champion catalog via the build component; the light chain and
+	// heavy attack are built from the equipped weapon.
+	ChampionId = TEXT("Brawn");
 	ChampionName = NSLOCTEXT("Babel", "Brawn", "Brawn Sterkfoot");
 	Team = 0;
-
-	// Brawn: a strength fighter with a greatsword. Sturdy, hits hard, average speed, low magic.
-	Stats.Strength = 15;
-	Stats.Dexterity = 11;
-	Stats.Intelligence = 7;
-	Stats.Luck = 9;
-	PhysicalResist = 0.10f;
-	CrushingResist = 0.05f;
-
-	// Three-hit light chain: two quick cuts, then a slower finisher that pushes and breaks poise.
-	LightCombo.Reset();
-	{
-		FBabelAttack A = MakeAttack(NSLOCTEXT("Babel", "BrawnL1", "cuts"), 6, 1, 4, EBabelDamageType::Physical, 18.f, 0.28f, 0.40f, 170.f, 15.f, 120.f);
-		A.ArcDegrees = 65.f;
-		A.LungeDistance = 50.f;
-		LightCombo.Add(A);
-	}
-	{
-		FBabelAttack A = MakeAttack(NSLOCTEXT("Babel", "BrawnL2", "cuts back at"), 6, 1, 4, EBabelDamageType::Physical, 18.f, 0.24f, 0.40f, 170.f, 15.f, 120.f);
-		A.ArcDegrees = 70.f;
-		A.LungeDistance = 40.f;
-		LightCombo.Add(A);
-	}
-	{
-		FBabelAttack A = MakeAttack(NSLOCTEXT("Babel", "BrawnL3", "drives into"), 8, 1, 4, EBabelDamageType::Physical, 22.f, 0.38f, 0.60f, 190.f, 25.f, 260.f);
-		A.ArcDegrees = 45.f;
-		A.LungeDistance = 90.f;
-		A.ChainWindow = 0.15f;
-		LightCombo.Add(A);
-	}
-
-	HeavyAttack = MakeAttack(NSLOCTEXT("Babel", "BrawnHeavy", "slams"), 11, 1, 6, EBabelDamageType::Crushing, 32.f, 0.70f, 0.70f, 190.f, 45.f, 380.f);
-	HeavyAttack.ArcDegrees = 50.f;
-	HeavyAttack.LungeDistance = 80.f;
-	HeavyAttack.ChainWindow = 0.15f;
-	HeavyAttack.GuardDamage = 1.6f;
-	HeavyAttack.bHyperArmor = true;
 
 	// Fixed isometric camera matching the reference shots: about 45 degrees down, long arm, narrow FOV.
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
@@ -107,7 +54,7 @@ void ABabelPlayerCharacter::BeginPlay()
 
 void ABabelPlayerCharacter::BuildDefaultInput()
 {
-	if (MappingContext && MoveAction && LightAttackAction && HeavyAttackAction && DodgeAction && BlockAction && LockOnAction)
+	if (MappingContext && MoveAction && LightAttackAction && HeavyAttackAction && DodgeAction && BlockAction && LockOnAction && SheetAction && OptionActions.Num() == 4)
 	{
 		return;
 	}
@@ -119,6 +66,15 @@ void ABabelPlayerCharacter::BuildDefaultInput()
 	DodgeAction = NewObject<UInputAction>(this, TEXT("IA_Dodge"));
 	BlockAction = NewObject<UInputAction>(this, TEXT("IA_Block"));
 	LockOnAction = NewObject<UInputAction>(this, TEXT("IA_LockOn"));
+	SheetAction = NewObject<UInputAction>(this, TEXT("IA_Sheet"));
+	SheetAction->bTriggerWhenPaused = true;
+	OptionActions.Reset();
+	for (int32 i = 0; i < 4; ++i)
+	{
+		UInputAction* Option = NewObject<UInputAction>(this, *FString::Printf(TEXT("IA_Option%d"), i + 1));
+		Option->bTriggerWhenPaused = true;
+		OptionActions.Add(Option);
+	}
 
 	MappingContext = NewObject<UInputMappingContext>(this, TEXT("IMC_Default"));
 
@@ -158,6 +114,16 @@ void ABabelPlayerCharacter::BuildDefaultInput()
 	MappingContext->MapKey(LockOnAction, EKeys::Tab);
 	MappingContext->MapKey(LockOnAction, EKeys::MiddleMouseButton);
 	MappingContext->MapKey(LockOnAction, EKeys::Gamepad_RightThumbstick);
+	MappingContext->MapKey(SheetAction, EKeys::C);
+	MappingContext->MapKey(SheetAction, EKeys::Gamepad_Special_Left);
+
+	const FKey OptionKeys[4] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four };
+	const FKey OptionPads[4] = { EKeys::Gamepad_DPad_Left, EKeys::Gamepad_DPad_Up, EKeys::Gamepad_DPad_Right, EKeys::Gamepad_DPad_Down };
+	for (int32 i = 0; i < 4; ++i)
+	{
+		MappingContext->MapKey(OptionActions[i], OptionKeys[i]);
+		MappingContext->MapKey(OptionActions[i], OptionPads[i]);
+	}
 }
 
 void ABabelPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -191,6 +157,14 @@ void ABabelPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInp
 	Input->BindAction(BlockAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnBlockStarted);
 	Input->BindAction(BlockAction, ETriggerEvent::Completed, this, &ABabelPlayerCharacter::OnBlockReleased);
 	Input->BindAction(LockOnAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnToggleLock);
+	Input->BindAction(SheetAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnToggleSheet);
+	if (OptionActions.Num() == 4)
+	{
+		Input->BindAction(OptionActions[0], ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnOption1);
+		Input->BindAction(OptionActions[1], ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnOption2);
+		Input->BindAction(OptionActions[2], ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnOption3);
+		Input->BindAction(OptionActions[3], ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnOption4);
+	}
 }
 
 FVector ABabelPlayerCharacter::CameraRelative(const FVector2D& Input) const
@@ -238,6 +212,25 @@ void ABabelPlayerCharacter::OnToggleLock(const FInputActionValue& Value)
 	else
 	{
 		SetLockTarget(FindNearestEnemy(2000.f));
+	}
+}
+
+void ABabelPlayerCharacter::ChooseOption(int32 Index)
+{
+	if (ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>())
+	{
+		GM->ChooseOption(Index);
+	}
+}
+
+void ABabelPlayerCharacter::OnToggleSheet(const FInputActionValue& Value)
+{
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		if (ABabelHUD* HUD = Cast<ABabelHUD>(PC->GetHUD()))
+		{
+			HUD->ToggleSheet();
+		}
 	}
 }
 

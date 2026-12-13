@@ -113,6 +113,14 @@ struct FBabelAttack
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hit", meta = (ClampMin = "0"))
 	float GuardDamage = 1.f;
 
+	/** Set by the weapon builder. Heavy Hand and Infernal Contract care. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hit")
+	bool bIsHeavy = false;
+
+	/** Twin daggers strike twice per swing. Each strike rolls separately. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hit", meta = (ClampMin = "1", ClampMax = "3"))
+	int32 HitsPerSwing = 1;
+
 	/** During the wind-up this attack cannot be staggered (it still takes damage). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hit")
 	bool bHyperArmor = false;

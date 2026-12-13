@@ -21,7 +21,7 @@ Command-line build (editor closed):
 "C:\Program Files\Epic Games\UE_5.8\Engine\Build\BatchFiles\Build.bat" TowerOfBabelEditor Win64 Development -Project="%CD%\TowerOfBabel.uproject" -WaitMutex
 ```
 
-Run the damage tests:
+Run the tests (damage, dice augments, defense curve, catalog integrity, builds and gear requirements):
 
 ```
 "C:\Program Files\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "%CD%\TowerOfBabel.uproject" -ExecCmds="Automation RunTest Babel;Quit" -unattended -nullrhi -nosplash
@@ -37,6 +37,8 @@ Run the damage tests:
 | Dodge (i-frames) | Space | B |
 | Block, tap to parry | Hold Left Shift | Hold LB |
 | Lock on / off | Tab or middle mouse | Right stick click |
+| Character sheet | C | View / Select |
+| Pick a reward | 1, 2, 3, 4 | D-pad |
 
 Presses during recovery are buffered for 0.3 s, so a quick follow-up comes out as soon as it can.
 
@@ -54,11 +56,38 @@ Presses during recovery are buffered for 0.3 s, so a quick follow-up comes out a
 - **Hit feel.** Hit-stop on contact, knockback, and camera shake scaled by how big the moment is.
 - **The rival** winds up 40% slower and shows a red ring plus a `!`. It reads your wind-ups after a 0.18 s reaction: it may dodge (better with DEX), block, or time a parry. It punishes your recovery, ripostes when you're staggered, strings 1-2 hit combos, mixes in heavies, and backs off when low on stamina. All of these are tunable on `BabelAIController`.
 
+## The run: a duel ladder up the Tower
+
+Until event-card floors exist, a run is 8 duels, one per floor (Foundations, Kilns, Hanging Terraces, Hall of Scribes, Confusion, Stair of Stars, Unfinished Crown, Summit). Each rival is one of the other six base champions, a level higher each floor, carrying augments from that floor's force and more gear. Their AI also gets sharper: faster reactions, more parries, more punishes.
+
+After each win:
+1. **Level up.** Even levels give +1 to your primary stat. Odd levels give a free point you assign (1-4 = STR, DEX, INT, LUCK).
+2. **Choose 1 of 3 augments.** You are only offered augments you meet the stat requirements for. The floor's force (angelic, demonic, spirit) is favoured.
+3. **Take the rival's spoils.** Pick 1 of 2 items, or leave them. Gear you can't equip yet goes to your bag, with the missing stats shown in red on the sheet.
+
+Lose and the run ends (press 1 to climb again). Beat the Summit and the Architect hears your tongue.
+
+## Stats, gear and augments
+
+- **Champions** (`Data/BabelCatalog.cpp`): all seven base champions from the design doc, with their stat spreads, starting kits and weapon training. Brawn is STR 17 / DEX 14 / INT 10 / LUCK 12 with a greatsword (9 + 1d6) at Blades: Expert.
+- **Stats** run 8-20 with a modifier of (score - 10) / 2. STR adds poise defense and HP per level, DEX stamina and regen, INT ward, LUCK widens the crit range at 16.
+- **Weapons** have a shape: steady (high base + small die), quick (low base, many hits, twin daggers strike twice) or swingy (no base, big dice). The light chain and heavy attack are built from the weapon. Focus weapons, cards and bows reach 5 m in a narrow line as a stand-in for projectiles.
+- **Training:** Untrained -2 and slower, and no heavy attack. Trained +0. Expert +1 and one die step up. Master +2.
+- **Defense:** Armor vs physical, Poise vs crushing, Ward vs mystical. Each cuts damage by R / (R + 100), so 50 = 33% and 100 = 50%. Mystical ignores armor.
+- **Crits:** a hidden d20 per hit crits on 20 for 1.5x. LUCK 16+ and Keen Edge widen it.
+- **Gear:** 9 slots (main hand, off hand, head, chest, hands, feet, relic, 2 trinkets), every piece with stat requirements. Armor heavier than you're trained for costs 25% stamina regen.
+- **Sets:** Seraph's Vigil, Infernal Contract, Ancestor's Breath and Ziggurat Bronze, each with 2-piece and 4-piece bonuses.
+- **Augments:** every dice augment from the design doc (Loaded Die, Second Chance, Weighted Dice, Sixes Explode, Snake Eyes, Heavy Hand, Brutal Rolls, Quick Hands, Perfect Read, Spellblade, Gambler's Edge, Juggernaut's Fortune, Tower's Favor), plus combat and stat augments. The spell-only ones (Arcane Dice, Echo Cast, Trickshot Scholar) are listed but not offered until spells exist.
+- **Readable power:** the character sheet (C) shows hit range, average and DPS per attack, crit chance, each defense with its % and effective HP, all gear and set progress, augments, and the modifier stack that explains every number. Every hit's popup shows its dice, e.g. `CRIT 24 PHYSICAL (9 + [6] + 4) x1.5  6! +1`.
+
 ## Code map
 
 | Path | What it does |
 | --- | --- |
-| `Combat/BabelCombatTypes` | Stats, attack data, damage roll (pure, unit tested) |
+| `Combat/BabelCombatTypes` | Stats, attack data, simple damage roll |
+| `Combat/BabelDice` | The full roll: dice augments, crits, proficiency, extra dice, defense curve (pure, unit tested) |
+| `Data/BabelItemTypes`, `BabelAugmentTypes`, `BabelCatalog` | Champions, weapons, armor, trinkets, sets and augments as data |
+| `Progression/BabelBuildComponent` | Level, stats, gear, training, augments, set bonuses, modifier stack, reward rolls |
 | `GAS/BabelAttributeSet` | Health, stamina, resistances |
 | `GAS/BabelGA_Attack`, `BabelGA_Dodge`, `BabelGA_Block` | Committed attack (timer or montage driven), dodge, block/parry, as gameplay abilities |
 | `Animation/BabelAnimInstance` | C++ parent for Anim Blueprints: speed, direction, lean, lock-on strafe, combat states, fatigue |
@@ -67,9 +96,9 @@ Presses during recovery are buffered for 0.3 s, so a quick follow-up comes out a
 | `Characters/BabelPlayerCharacter` | Brawn: isometric camera, input (built in code), input buffer |
 | `Characters/BabelRivalCharacter` | The AI rival's stats and attacks |
 | `AI/BabelAIController` | Duelist AI, no Behavior Tree or NavMesh needed |
-| `Game/BabelGameMode` | Spawns arena and rival, combat log, restarts the duel |
+| `Game/BabelGameMode` | The duel ladder: floors, scaled rivals, level-ups, augment and gear rewards, run end |
 | `Game/BabelArena` | Greybox Kilns arena from engine shapes, fire lighting and fog |
-| `UI/BabelHUD` | Health and stamina orbs, rival bar, floating dice damage |
+| `UI/BabelHUD` | Orbs, rival bar, floating dice damage, reward cards, character sheet |
 
 ## Animation plan
 

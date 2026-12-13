@@ -8,9 +8,9 @@ UBabelAttributeSet::UBabelAttributeSet()
 	InitMaxStamina(100.f);
 	InitPoise(50.f);
 	InitMaxPoise(50.f);
-	InitPhysicalResist(0.f);
-	InitCrushingResist(0.f);
-	InitMysticalResist(0.f);
+	InitArmor(0.f);
+	InitPoiseDefense(0.f);
+	InitWard(0.f);
 }
 
 void UBabelAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue)
@@ -41,8 +41,8 @@ void UBabelAttributeSet::ClampAttribute(const FGameplayAttribute& Attribute, flo
 	{
 		NewValue = FMath::Clamp(NewValue, 0.f, GetMaxPoise());
 	}
-	else if (Attribute == GetPhysicalResistAttribute() || Attribute == GetCrushingResistAttribute() || Attribute == GetMysticalResistAttribute())
+	else if (Attribute == GetArmorAttribute() || Attribute == GetPoiseDefenseAttribute() || Attribute == GetWardAttribute())
 	{
-		NewValue = FMath::Clamp(NewValue, 0.f, 0.75f);
+		NewValue = FMath::Clamp(NewValue, 0.f, 1000.f);
 	}
 }

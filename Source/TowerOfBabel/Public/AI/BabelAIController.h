@@ -38,6 +38,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Babel|AI")
 	EBabelAIState GetState() const { return State; }
 
+	/** 0 = floor 1 rival, 1 = summit. Sharpens reactions, defense and aggression. */
+	UFUNCTION(BlueprintCallable, Category = "Babel|AI")
+	void SetDifficulty(float Difficulty);
+
 protected:
 	UPROPERTY(EditAnywhere, Category = "Babel|AI")
 	float CircleDistance = 320.f;

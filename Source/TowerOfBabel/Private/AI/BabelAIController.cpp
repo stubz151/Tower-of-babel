@@ -9,6 +9,19 @@ ABabelAIController::ABabelAIController()
 	PrimaryActorTick.bCanEverTick = true;
 }
 
+void ABabelAIController::SetDifficulty(float Difficulty)
+{
+	const float D = FMath::Clamp(Difficulty, 0.f, 1.f);
+	ReactionTime = FMath::Lerp(0.26f, 0.12f, D);
+	DodgeChance = FMath::Lerp(0.15f, 0.35f, D);
+	BlockChance = FMath::Lerp(0.2f, 0.35f, D);
+	ParryChance = FMath::Lerp(0.05f, 0.22f, D);
+	PunishChance = FMath::Lerp(0.35f, 0.85f, D);
+	ComboContinueChance = FMath::Lerp(0.4f, 0.75f, D);
+	MinThinkDelay = FMath::Lerp(0.7f, 0.35f, D);
+	MaxThinkDelay = FMath::Lerp(1.6f, 0.9f, D);
+}
+
 ABabelCharacter* ABabelAIController::GetSelf() const
 {
 	return Cast<ABabelCharacter>(GetPawn());

@@ -6,6 +6,7 @@
 #include "GameplayAbilitySpec.h"
 #include "GameplayTagContainer.h"
 #include "Combat/BabelCombatTypes.h"
+#include "Combat/BabelDice.h"
 #include "BabelCharacter.generated.h"
 
 class UAbilitySystemComponent;
@@ -14,6 +15,7 @@ class UGameplayAbility;
 class UAnimMontage;
 class UAnimInstance;
 class USkeletalMesh;
+class UBabelBuildComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FBabelHitSignature, ABabelCharacter*, Other, const FBabelDamageResult&, Result, EBabelHitOutcome, Outcome);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FBabelDeathSignature, ABabelCharacter*, Killer);
@@ -71,6 +73,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Babel|State")
 	bool IsDead() const { return bIsDead; }
 
+	/** Perfect Read is primed: the next hit rolls max. */
+	bool IsPerfectReadReady() const { return bPerfectReadReady; }
+
 	UFUNCTION(BlueprintPure, Category = "Babel|State")
 	bool IsTelegraphing() const { return bTelegraphing; }
 
@@ -100,13 +105,34 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Babel|Vitals")
 	float GetMaxPoise() const;
 
-	float GetResistance(EBabelDamageType Type) const;
+	float GetDefenseRating(EBabelDamageType Type) const;
+
+	UFUNCTION(BlueprintPure, Category = "Babel|Build")
+	UBabelBuildComponent* GetBuild() const { return Build; }
+
+	/** Untrained weapons only get their basic attack (design doc training table). */
+	bool CanHeavyAttack() const;
+
+	/** Stamina an attack really costs, after set bonuses. */
+	float GetAttackStaminaCost(const FBabelAttack& Attack) const;
+
+	void RefundStamina(float Amount);
+	void Heal(float Amount);
+
+	/** Full heal and clear once-per-duel effects (Tower's Favor, Seraph's Vigil). */
+	UFUNCTION(BlueprintCallable, Category = "Babel|Build")
+	void ResetForDuel();
+
+	/** Choose the champion before BeginPlay (e.g. with SpawnActorDeferred). */
+	void SetChampionId(FName InId) { ChampionId = InId; }
+	FName GetChampionId() const { return ChampionId; }
 
 	/** First light attack or the heavy, for range checks and the HUD. */
 	const FBabelAttack& GetAttack(bool bHeavy) const;
 	const TArray<FBabelAttack>& GetLightCombo() const { return LightCombo; }
 	int32 GetComboIndex() const { return ComboIndex; }
 	float GetWindupMultiplier() const { return WindupMultiplier; }
+	void SetWindupMultiplier(float Value) { WindupMultiplier = FMath::Max(0.5f, Value); }
 	int32 GetAttackSerial() const { return AttackSerial; }
 	int32 GetTeam() const { return Team; }
 	const FText& GetChampionName() const { return ChampionName; }
@@ -151,20 +177,32 @@ public:
 protected:
 	virtual void BeginPlay() override;
 
-	void InitAttributesFromStats();
+	UFUNCTION()
+	void ApplyBuild();
+
+	FBabelRollContext MakeAttackRollContext(const FBabelAttack& Attack);
+	bool TryDeathSave(float& InOutHealth);
+	void Popup(const FString& Headline, const FString& Sub, const FLinearColor& Color);
 	void ApplyDefaultMeshIfMissing();
 	void StartHitStop(float Duration);
 	void ApplyKnockback(const FVector& From, float Strength);
 	void Die(ABabelCharacter* Killer);
 	void UpdateFacing(float DeltaSeconds);
 	void RegenerateVitals(float DeltaSeconds);
-	void ReportToGameMode(ABabelCharacter* Attacker, const FBabelAttack& Attack, const FBabelDamageResult& Result, EBabelHitOutcome Outcome);
+	void ReportToGameMode(ABabelCharacter* Attacker, const FBabelAttack& Attack, const FBabelRollResult& Roll, EBabelHitOutcome Outcome);
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Babel|GAS")
 	TObjectPtr<UAbilitySystemComponent> AbilitySystem;
 
 	UPROPERTY()
 	TObjectPtr<UBabelAttributeSet> Attributes;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Babel|Build")
+	TObjectPtr<UBabelBuildComponent> Build;
+
+	/** Which champion from the catalog this is: stats, starting kit and training come from it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Champion")
+	FName ChampionId = TEXT("Brawn");
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Champion")
 	FText ChampionName;
@@ -173,17 +211,9 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Champion")
 	int32 Team = 0;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Champion")
+	/** Final stats, copied from the build component whenever it changes. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Babel|Champion")
 	FBabelStats Stats;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Champion")
-	float PhysicalResist = 0.f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Champion")
-	float CrushingResist = 0.f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Champion")
-	float MysticalResist = 0.f;
 
 	/** Light attacks chain through these in order. Pause longer than ComboResetTime and it starts over. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Babel|Combat")
@@ -294,4 +324,12 @@ private:
 	bool bTelegraphing = false;
 	bool bIsDead = false;
 	bool bAttackInProgress = false;
+	bool bBuildApplied = false;
+	bool bPerfectReadReady = false;
+	bool bTowersFavorUsed = false;
+	bool bDeathSaveUsed = false;
+	int32 LightAttackCounter = 0;
+	int32 LandedHitCounter = 0;
+	float BuildStaminaRegenScale = 1.f;
+	float BuildRiposteMultiplier = 1.5f;
 };

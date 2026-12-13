@@ -52,6 +52,12 @@ protected:
 	void OnBlockStarted(const FInputActionValue& Value);
 	void OnBlockReleased(const FInputActionValue& Value);
 	void OnToggleLock(const FInputActionValue& Value);
+	void OnOption1(const FInputActionValue& Value) { ChooseOption(0); }
+	void OnOption2(const FInputActionValue& Value) { ChooseOption(1); }
+	void OnOption3(const FInputActionValue& Value) { ChooseOption(2); }
+	void OnOption4(const FInputActionValue& Value) { ChooseOption(3); }
+	void OnToggleSheet(const FInputActionValue& Value);
+	void ChooseOption(int32 Index);
 
 	bool TryAction(EBabelBufferedAction Action);
 	void Buffer(EBabelBufferedAction Action);
@@ -107,6 +113,14 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category = "Input")
 	TObjectPtr<UInputAction> LockOnAction;
+
+	/** Reward and menu choices 1-4 (also D-pad). These fire while the game is paused. */
+	UPROPERTY(EditAnywhere, Category = "Input")
+	TArray<TObjectPtr<UInputAction>> OptionActions;
+
+	/** Character sheet (C / Select). Fires while paused. */
+	UPROPERTY(EditAnywhere, Category = "Input")
+	TObjectPtr<UInputAction> SheetAction;
 
 	/** How long a press is remembered if it could not fire yet. */
 	UPROPERTY(EditAnywhere, Category = "Input")

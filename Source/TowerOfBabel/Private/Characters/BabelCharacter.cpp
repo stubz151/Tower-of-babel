@@ -8,6 +8,8 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Core/BabelTags.h"
+#include "Data/BabelCatalog.h"
+#include "Progression/BabelBuildComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/SkeletalMesh.h"
 #include "EngineUtils.h"
@@ -25,6 +27,7 @@ ABabelCharacter::ABabelCharacter()
 
 	AbilitySystem = CreateDefaultSubobject<UAbilitySystemComponent>(TEXT("AbilitySystem"));
 	Attributes = CreateDefaultSubobject<UBabelAttributeSet>(TEXT("Attributes"));
+	Build = CreateDefaultSubobject<UBabelBuildComponent>(TEXT("Build"));
 
 	GetCapsuleComponent()->InitCapsuleSize(38.f, 92.f);
 
@@ -64,15 +67,24 @@ void ABabelCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
+	ApplyDefaultMeshIfMissing();
+
+	AbilitySystem->InitAbilityActorInfo(this, this);
+
+	// The build drives stats, vitals, defense and the weapon's attacks. Init fires OnBuildChanged -> ApplyBuild.
+	Build->OnBuildChanged.AddDynamic(this, &ABabelCharacter::ApplyBuild);
+	if (!Build->IsInitialized())
+	{
+		Build->InitFromChampion(ChampionId);
+	}
+	if (!bBuildApplied)
+	{
+		ApplyBuild();
+	}
 	if (LightCombo.Num() == 0)
 	{
 		LightCombo.AddDefaulted();
 	}
-
-	ApplyDefaultMeshIfMissing();
-
-	AbilitySystem->InitAbilityActorInfo(this, this);
-	InitAttributesFromStats();
 
 	if (HasAuthority())
 	{
@@ -114,22 +126,110 @@ void ABabelCharacter::ApplyDefaultMeshIfMissing()
 	}
 }
 
-void ABabelCharacter::InitAttributesFromStats()
+void ABabelCharacter::ApplyBuild()
 {
-	// Derived vitals. Tuning lives here until it moves into data assets.
-	const float MaxHp = 80.f + Stats.Strength * 2.f;
-	const float MaxSp = 70.f + Stats.Dexterity * 3.f;
-	const float MaxPoise = 30.f + Stats.Strength * 2.f;
+	if (!Build || !AbilitySystem)
+	{
+		return;
+	}
 
-	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetMaxHealthAttribute(), MaxHp);
-	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetHealthAttribute(), MaxHp);
-	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetMaxStaminaAttribute(), MaxSp);
-	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetStaminaAttribute(), MaxSp);
-	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetMaxPoiseAttribute(), MaxPoise);
-	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetPoiseAttribute(), MaxPoise);
-	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetPhysicalResistAttribute(), PhysicalResist);
-	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetCrushingResistAttribute(), CrushingResist);
-	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetMysticalResistAttribute(), MysticalResist);
+	Stats = Build->GetFinalStats();
+	if (const FBabelChampionDef* Def = Build->GetChampion())
+	{
+		ChampionName = Def->Name;
+		if (Def->Id == TEXT("Lizard"))
+		{
+			SetActorScale3D(FVector(1.15f));
+		}
+	}
+
+	// Attacks come from the weapon. Keep any montages a Blueprint child assigned, slot by slot.
+	if (Build->GetWeapon())
+	{
+		TArray<FBabelAttack> NewLight;
+		FBabelAttack NewHeavy;
+		Build->BuildAttacks(NewLight, NewHeavy);
+		for (int32 i = 0; i < NewLight.Num(); ++i)
+		{
+			if (LightCombo.IsValidIndex(i) && LightCombo[i].Montage)
+			{
+				NewLight[i].Montage = LightCombo[i].Montage;
+				NewLight[i].bMontageDrivesTiming = LightCombo[i].bMontageDrivesTiming;
+				NewLight[i].MontageSection = LightCombo[i].MontageSection;
+			}
+		}
+		if (HeavyAttack.Montage)
+		{
+			NewHeavy.Montage = HeavyAttack.Montage;
+			NewHeavy.bMontageDrivesTiming = HeavyAttack.bMontageDrivesTiming;
+			NewHeavy.MontageSection = HeavyAttack.MontageSection;
+		}
+		LightCombo = NewLight;
+		HeavyAttack = NewHeavy;
+		ComboIndex = 0;
+	}
+
+	// Vitals: keep the current fractions when the maximums change mid-run.
+	const float HealthFrac = bBuildApplied ? GetHealth() / FMath::Max(1.f, GetMaxHealth()) : 1.f;
+	const float StaminaFrac = bBuildApplied ? GetStamina() / FMath::Max(1.f, GetMaxStamina()) : 1.f;
+
+	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetMaxHealthAttribute(), Build->GetMaxHealth());
+	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetHealthAttribute(), Build->GetMaxHealth() * HealthFrac);
+	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetMaxStaminaAttribute(), Build->GetMaxStamina());
+	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetStaminaAttribute(), Build->GetMaxStamina() * StaminaFrac);
+	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetMaxPoiseAttribute(), Build->GetMaxPoise());
+	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetPoiseAttribute(), Build->GetMaxPoise());
+	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetArmorAttribute(), Build->GetDefenseRating(EBabelDamageType::Physical));
+	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetPoiseDefenseAttribute(), Build->GetDefenseRating(EBabelDamageType::Crushing));
+	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetWardAttribute(), Build->GetDefenseRating(EBabelDamageType::Mystical));
+
+	BuildStaminaRegenScale = Build->GetStaminaRegenScale();
+	BuildRiposteMultiplier = Build->GetRiposteMultiplier();
+	bBuildApplied = true;
+}
+
+void ABabelCharacter::ResetForDuel()
+{
+	bTowersFavorUsed = false;
+	bDeathSaveUsed = false;
+	bPerfectReadReady = false;
+	LightAttackCounter = 0;
+	LandedHitCounter = 0;
+	if (AbilitySystem)
+	{
+		AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetHealthAttribute(), GetMaxHealth());
+		AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetStaminaAttribute(), GetMaxStamina());
+		AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetPoiseAttribute(), GetMaxPoise());
+	}
+}
+
+bool ABabelCharacter::CanHeavyAttack() const
+{
+	const FBabelWeaponProfile* W = Build ? Build->GetWeapon() : nullptr;
+	return !W || Build->GetWeaponProficiency(W->Family) != EBabelProficiency::Untrained;
+}
+
+float ABabelCharacter::GetAttackStaminaCost(const FBabelAttack& Attack) const
+{
+	// Infernal Contract (4): heavy attacks are free while you're below 30% HP.
+	if (Attack.bIsHeavy && Build && Build->HasSetBonus(EBabelSetId::InfernalContract, 4) && GetHealth() < GetMaxHealth() * 0.3f)
+	{
+		return 0.f;
+	}
+	return Attack.StaminaCost;
+}
+
+void ABabelCharacter::RefundStamina(float Amount)
+{
+	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetStaminaAttribute(), FMath::Min(GetMaxStamina(), GetStamina() + Amount));
+}
+
+void ABabelCharacter::Heal(float Amount)
+{
+	if (!bIsDead)
+	{
+		AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetHealthAttribute(), FMath::Min(GetMaxHealth(), GetHealth() + Amount));
+	}
 }
 
 void ABabelCharacter::Tick(float DeltaSeconds)
@@ -200,7 +300,7 @@ void ABabelCharacter::RegenerateVitals(float DeltaSeconds)
 	const bool bBusy = HasStateTag(BabelTags::State_Attacking) || HasStateTag(BabelTags::State_Dodging);
 	if (!bBusy && Now - LastStaminaSpendTime > StaminaRegenDelay && GetStamina() < GetMaxStamina())
 	{
-		const float Rate = StaminaRegenPerSecond * (HasStateTag(BabelTags::State_Blocking) ? BlockingRegenScale : 1.f);
+		const float Rate = StaminaRegenPerSecond * BuildStaminaRegenScale * (HasStateTag(BabelTags::State_Blocking) ? BlockingRegenScale : 1.f);
 		const float NewStamina = FMath::Min(GetMaxStamina(), GetStamina() + Rate * DeltaSeconds);
 		AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetStaminaAttribute(), NewStamina);
 	}
@@ -295,7 +395,7 @@ float ABabelCharacter::GetMaxStamina() const { return Attributes ? Attributes->G
 float ABabelCharacter::GetPoise() const { return Attributes ? Attributes->GetPoise() : 0.f; }
 float ABabelCharacter::GetMaxPoise() const { return Attributes ? Attributes->GetMaxPoise() : 1.f; }
 
-float ABabelCharacter::GetResistance(EBabelDamageType Type) const
+float ABabelCharacter::GetDefenseRating(EBabelDamageType Type) const
 {
 	if (!Attributes)
 	{
@@ -303,9 +403,9 @@ float ABabelCharacter::GetResistance(EBabelDamageType Type) const
 	}
 	switch (Type)
 	{
-	case EBabelDamageType::Physical: return Attributes->GetPhysicalResist();
-	case EBabelDamageType::Crushing: return Attributes->GetCrushingResist();
-	case EBabelDamageType::Mystical: return Attributes->GetMysticalResist();
+	case EBabelDamageType::Physical: return Attributes->GetArmor();
+	case EBabelDamageType::Crushing: return Attributes->GetPoiseDefense();
+	case EBabelDamageType::Mystical: return Attributes->GetWard();
 	}
 	return 0.f;
 }
@@ -359,6 +459,7 @@ FBabelAttack ABabelCharacter::ConsumeNextAttack(bool bHeavy)
 	}
 	const FBabelAttack Attack = LightCombo[ComboIndex % LightCombo.Num()];
 	ComboIndex = (ComboIndex + 1) % LightCombo.Num();
+	++LightAttackCounter;
 	return Attack;
 }
 
@@ -430,7 +531,11 @@ void ABabelCharacter::PerformAttackHit(const FBabelAttack& Attack)
 		{
 			continue;
 		}
-		bHitAnything |= Other->ReceiveHit(this, Attack);
+		// Twin daggers and the like strike more than once; each strike rolls its own dice.
+		for (int32 Strike = 0; Strike < FMath::Max(1, Attack.HitsPerSwing) && !Other->IsDead(); ++Strike)
+		{
+			bHitAnything |= Other->ReceiveHit(this, Attack);
+		}
 	}
 
 #if ENABLE_DRAW_DEBUG
@@ -451,10 +556,92 @@ void ABabelCharacter::PerformAttackHit(const FBabelAttack& Attack)
 // ---------------------------------------------------------------------------------------------------------------------
 // Taking hits
 
+FBabelRollContext ABabelCharacter::MakeAttackRollContext(const FBabelAttack& Attack)
+{
+	FBabelRollContext Ctx = Build ? Build->MakeRollContext(Attack) : FBabelRollContext();
+
+	if (Build)
+	{
+		// Quick Hands: every 4th light attack adds 1d4.
+		if (!Attack.bIsHeavy && Build->HasAugment(EBabelAugmentEffect::QuickHands) && LightAttackCounter > 0 && LightAttackCounter % 4 == 0)
+		{
+			Ctx.ExtraDiceSides.Add(4);
+			Ctx.ExtraDiceLabels.Add(TEXT("quick hands"));
+		}
+		// Ancestor's Breath (4): every 4th landed hit brings an ancestor echo for 1d10 mystical.
+		if (Build->HasSetBonus(EBabelSetId::AncestorsBreath, 4) && (LandedHitCounter + 1) % 4 == 0)
+		{
+			Ctx.ExtraDiceSides.Add(10);
+			Ctx.ExtraDiceLabels.Add(TEXT("ancestor echo"));
+		}
+		// Tower's Favor: once per duel, the first hit sets every die to max.
+		if (Build->HasAugment(EBabelAugmentEffect::TowersFavor) && !bTowersFavorUsed)
+		{
+			Ctx.bForceMax = true;
+			bTowersFavorUsed = true;
+		}
+	}
+	// Perfect Read: primed by dodging through a hit.
+	if (bPerfectReadReady)
+	{
+		Ctx.bForceMax = true;
+		bPerfectReadReady = false;
+	}
+	return Ctx;
+}
+
+bool ABabelCharacter::TryDeathSave(float& InOutHealth)
+{
+	if (!Build || InOutHealth > 0.f)
+	{
+		return false;
+	}
+	// Seraph's Vigil (4): once per duel, a killing blow leaves you at 1 HP.
+	if (Build->HasSetBonus(EBabelSetId::SeraphsVigil, 4) && !bDeathSaveUsed)
+	{
+		bDeathSaveUsed = true;
+		InOutHealth = 1.f;
+		Popup(TEXT("SERAPH'S VIGIL"), TEXT("saved at 1 HP"), FLinearColor(1.f, 0.95f, 0.7f));
+		return true;
+	}
+	// Juggernaut's Fortune: roll a d20, 15+ leaves you at 1 HP.
+	if (Build->HasAugment(EBabelAugmentEffect::JuggernautsFortune))
+	{
+		const int32 D20 = DamageRng.RandRange(1, 20);
+		if (D20 >= 15)
+		{
+			InOutHealth = 1.f;
+			Popup(FString::Printf(TEXT("JUGGERNAUT  d20: %d"), D20), TEXT("saved at 1 HP"), FLinearColor(1.f, 0.7f, 0.3f));
+			return true;
+		}
+		Popup(FString::Printf(TEXT("JUGGERNAUT  d20: %d"), D20), TEXT("not enough"), FLinearColor(0.6f, 0.6f, 0.6f));
+	}
+	return false;
+}
+
+void ABabelCharacter::Popup(const FString& Headline, const FString& Sub, const FLinearColor& Color)
+{
+	if (ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>())
+	{
+		GM->ReportHit(GetActorLocation() + FVector(0.f, 0.f, 150.f), Headline, Sub, Color);
+	}
+}
+
 bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& Attack)
 {
-	if (bIsDead || !Attacker || HasStateTag(BabelTags::State_Invulnerable))
+	if (bIsDead || !Attacker)
 	{
+		return false;
+	}
+
+	// Dodged through it. With Perfect Read, the next hit rolls max.
+	if (HasStateTag(BabelTags::State_Invulnerable))
+	{
+		if (Build && Build->HasAugment(EBabelAugmentEffect::PerfectRead) && !bPerfectReadReady)
+		{
+			bPerfectReadReady = true;
+			Popup(TEXT("PERFECT READ"), TEXT("next hit rolls max"), FLinearColor(0.7f, 0.9f, 1.f));
+		}
 		return false;
 	}
 
@@ -466,21 +653,40 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 	// 1. Parry: no damage, the attacker is wide open.
 	if (bFrontal && HasStateTag(BabelTags::State_Parrying))
 	{
-		FBabelDamageResult None;
-		None.Type = Attack.DamageType;
+		FBabelRollResult None;
+		None.Damage.Type = Attack.DamageType;
 		Attacker->BeginStagger(ParriedStaggerDuration);
 		StartHitStop(HitStopDuration * 2.f);
 		ReportToGameMode(Attacker, Attack, None, EBabelHitOutcome::Parried);
-		OnHitTaken.Broadcast(Attacker, None, EBabelHitOutcome::Parried);
-		Attacker->OnHitLanded.Broadcast(this, None, EBabelHitOutcome::Parried);
+		OnHitTaken.Broadcast(Attacker, None.Damage, EBabelHitOutcome::Parried);
+		Attacker->OnHitLanded.Broadcast(this, None.Damage, EBabelHitOutcome::Parried);
 		return true;
 	}
 
-	// 2. Roll damage. Staggered targets take riposte damage.
+	// 2. Roll with the attacker's whole build: augments, training, crit range. Staggered targets take riposte damage.
 	const bool bRiposte = HasStateTag(BabelTags::State_Staggered);
-	FBabelDamageResult Result = BabelDamage::Roll(Attack, Attacker->GetStats(), GetResistance(Attack.DamageType), DamageRng,
-		bRiposte ? RiposteMultiplier : 1.f);
+	FBabelRollContext Ctx = Attacker->MakeAttackRollContext(Attack);
+	Ctx.Multiplier = bRiposte ? Attacker->BuildRiposteMultiplier : 1.f;
+	Ctx.DefenseRating = GetDefenseRating(Attack.DamageType);
+	FBabelRollResult Roll = BabelDice::RollAttack(Attack, Attacker->GetStats(), Ctx, DamageRng);
+	FBabelDamageResult& Result = Roll.Damage;
 	EBabelHitOutcome Outcome = bRiposte ? EBabelHitOutcome::Riposte : EBabelHitOutcome::Hit;
+	++Attacker->LandedHitCounter;
+
+	// Dice side effects on the attacker.
+	if (Attacker->Build)
+	{
+		if (Roll.bRolledOne && Attacker->Build->HasAugment(EBabelAugmentEffect::SnakeEyes))
+		{
+			Attacker->RefundStamina(Attack.StaminaCost);
+			Roll.Notes.Add(TEXT("snake eyes: stamina back"));
+		}
+		if (Roll.bCrit && Attacker->Build->HasAugment(EBabelAugmentEffect::GamblersEdge))
+		{
+			Attacker->RefundStamina(22.f);
+			Roll.Notes.Add(TEXT("gambler's edge: dodge back"));
+		}
+	}
 
 	if (bFrontal && HasStateTag(BabelTags::State_Blocking))
 	{
@@ -503,8 +709,9 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 	}
 	else
 	{
-		// 4. Clean hit: poise damage, knockback, maybe stagger.
-		const float NewPoise = GetPoise() - Attack.PoiseDamage;
+		// 4. Clean hit: poise damage (crushing hits harder on poise), knockback, maybe stagger.
+		const float PoiseHit = Attack.PoiseDamage * (Attack.DamageType == EBabelDamageType::Crushing ? 1.25f : 1.f);
+		const float NewPoise = GetPoise() - PoiseHit;
 		AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetPoiseAttribute(), FMath::Max(0.f, NewPoise));
 
 		const bool bArmored = HasStateTag(BabelTags::State_HyperArmor);
@@ -529,15 +736,29 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 		}
 	}
 
-	const float NewHealth = FMath::Max(0.f, GetHealth() - Result.Final);
+	// Bloodthirst: the attacker heals when they break someone.
+	if ((Outcome == EBabelHitOutcome::Staggered || Outcome == EBabelHitOutcome::GuardBroken) && Attacker->Build)
+	{
+		const float Heal = Attacker->Build->SumAugment(EBabelAugmentEffect::Bloodthirst);
+		if (Heal > 0.f)
+		{
+			Attacker->Heal(Heal);
+		}
+	}
+
+	float NewHealth = FMath::Max(0.f, GetHealth() - Result.Final);
+	if (NewHealth <= 0.f)
+	{
+		TryDeathSave(NewHealth);
+	}
 	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetHealthAttribute(), NewHealth);
 	if (NewHealth <= 0.f)
 	{
 		Outcome = EBabelHitOutcome::Killed;
 	}
 
-	StartHitStop(Attack.PoiseDamage >= 40.f ? HitStopDuration * 1.6f : HitStopDuration);
-	ReportToGameMode(Attacker, Attack, Result, Outcome);
+	StartHitStop(Attack.PoiseDamage >= 40.f || Roll.bCrit ? HitStopDuration * 1.6f : HitStopDuration);
+	ReportToGameMode(Attacker, Attack, Roll, Outcome);
 	OnHitTaken.Broadcast(Attacker, Result, Outcome);
 	Attacker->OnHitLanded.Broadcast(this, Result, Outcome);
 
@@ -548,9 +769,12 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 	return true;
 }
 
-void ABabelCharacter::ReportToGameMode(ABabelCharacter* Attacker, const FBabelAttack& Attack, const FBabelDamageResult& Result, EBabelHitOutcome Outcome)
+void ABabelCharacter::ReportToGameMode(ABabelCharacter* Attacker, const FBabelAttack& Attack, const FBabelRollResult& Roll, EBabelHitOutcome Outcome)
 {
 	ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>();
+	const FBabelDamageResult& Result = Roll.Damage;
+	const FString TypeText = BabelDamage::TypeName(Result.Type).ToUpper();
+	const FString CritText = Roll.bCrit ? TEXT("CRIT ") : TEXT("");
 
 	FString Headline;
 	FLinearColor Color = IsPlayerControlled() ? FLinearColor(1.f, 0.35f, 0.25f) : FLinearColor(0.95f, 0.82f, 0.55f);
@@ -569,28 +793,32 @@ void ABabelCharacter::ReportToGameMode(ABabelCharacter* Attacker, const FBabelAt
 		Color = FLinearColor(1.f, 0.6f, 0.2f);
 		break;
 	case EBabelHitOutcome::Riposte:
-		Headline = FString::Printf(TEXT("RIPOSTE  %d %s"), Result.Final, *BabelDamage::TypeName(Result.Type).ToUpper());
+		Headline = FString::Printf(TEXT("%sRIPOSTE  %d %s"), *CritText, Result.Final, *TypeText);
 		Color = FLinearColor(1.f, 0.8f, 0.2f);
 		break;
 	case EBabelHitOutcome::Staggered:
-		Headline = FString::Printf(TEXT("%d %s  STAGGER"), Result.Final, *BabelDamage::TypeName(Result.Type).ToUpper());
+		Headline = FString::Printf(TEXT("%s%d %s  STAGGER"), *CritText, Result.Final, *TypeText);
 		break;
 	default:
-		Headline = FString::Printf(TEXT("%d %s"), Result.Final, *BabelDamage::TypeName(Result.Type).ToUpper());
+		Headline = FString::Printf(TEXT("%s%d %s"), *CritText, Result.Final, *TypeText);
 		break;
+	}
+	if (Roll.bCrit && Outcome != EBabelHitOutcome::Parried)
+	{
+		Color = FLinearColor(1.f, 0.9f, 0.35f);
 	}
 
 	const FString Line = Outcome == EBabelHitOutcome::Parried
 		? FString::Printf(TEXT("%s parries %s"), *ChampionName.ToString(), *Attacker->GetChampionName().ToString())
-		: FString::Printf(TEXT("%s %s %s: %s"), *Attacker->GetChampionName().ToString(), *Attack.DisplayName.ToString(),
-			*ChampionName.ToString(), *Result.Describe(Attack.DiceCount, Attack.DiceSides));
+		: FString::Printf(TEXT("%s (%s) -> %s: %d %s  %s"), *Attacker->GetChampionName().ToString(), *Attack.DisplayName.ToString(),
+			*ChampionName.ToString(), Result.Final, *BabelDamage::TypeName(Result.Type), *Roll.Breakdown());
 	UE_LOG(LogBabel, Log, TEXT("%s"), *Line);
 
 	if (GM)
 	{
 		GM->ReportCombat(Line);
 		GM->ReportHit(GetActorLocation() + FVector(0.f, 0.f, 110.f), Headline,
-			Outcome == EBabelHitOutcome::Parried ? FString() : Result.Breakdown(), Color);
+			Outcome == EBabelHitOutcome::Parried ? FString() : Roll.Breakdown(), Color);
 	}
 }
 

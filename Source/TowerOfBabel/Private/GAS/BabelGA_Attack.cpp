@@ -17,6 +17,18 @@ UBabelGA_Attack::UBabelGA_Attack()
 	ActivationBlockedTags.AddTag(BabelTags::State_Dodging);
 }
 
+bool UBabelGA_Attack::CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayTagContainer* SourceTags, const FGameplayTagContainer* TargetTags, FGameplayTagContainer* OptionalRelevantTags) const
+{
+	if (!Super::CanActivateAbility(Handle, ActorInfo, SourceTags, TargetTags, OptionalRelevantTags))
+	{
+		return false;
+	}
+	const ABabelCharacter* Character = ActorInfo ? Cast<ABabelCharacter>(ActorInfo->AvatarActor.Get()) : nullptr;
+	// Untrained weapons only get their basic attack.
+	return !bHeavy || (Character && Character->CanHeavyAttack());
+}
+
 void UBabelGA_Attack::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
 {
@@ -42,7 +54,7 @@ void UBabelGA_Attack::ActivateAbility(const FGameplayAbilitySpecHandle Handle, c
 
 	// Leaving a block to attack drops the guard.
 	Character->StopBlocking();
-	Character->SpendStamina(CurrentAttack.StaminaCost);
+	Character->SpendStamina(Character->GetAttackStaminaCost(CurrentAttack));
 	Character->FaceBestTarget();
 	Character->BeginAttack(CurrentAttack);
 
