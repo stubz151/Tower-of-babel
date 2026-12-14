@@ -395,6 +395,21 @@ After the Broker you choose one of three stairs to the next floor (Game/BabelPat
 
 Wave stairs never show before the Summit, which has no waves. The HUD shows which stair you took under the floor rule.
 
+## The Architect (final boss)
+
+Beat the Summit's rival and the Architect descends (Data/BabelEnemyCatalog `Bosses()`, Characters/BabelEnemyCharacter boss phases).
+It has 750 health, armor and ward, and three phases split at 66% and 33%, each adding new geometry to read:
+
+| Phase | New attacks |
+|---|---|
+| 1 Measuring | Plumb Lines (a plus of lanes), Set Square (cone), Cornerstone (leap slam) |
+| 2 Building | Scaffold Rain (7-circle barrage), Blueprint (8 narrow spokes), Surveyor's Orbs (homing) |
+| 3 Unbuilding | Collapse (pull then burst), Foundations Give Way (ring with a safe heart), Confusion of Tongues (9-way fan) |
+
+At each phase change the Architect turns untouchable, rises, speaks a line, calls two Kiln Thralls and fires an
+unblockable 420 cm shockwave you have 1.4 s to leave. The Summit's decrees keep coming during the fight.
+A full-width boss bar shows the phase notches and the attack being wound up.
+
 ## Between runs: the conqueror
 
 The Tower remembers (Game/BabelSaveGame, slot `BabelTower`): climbs, summits and best floor per champion.

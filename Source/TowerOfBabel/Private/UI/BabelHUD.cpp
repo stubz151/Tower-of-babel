@@ -331,6 +331,7 @@ void ABabelHUD::DrawHUD()
 	}
 
 	DrawEnemyBars();
+	DrawBossBar(SW, SH);
 	DrawPopups();
 	DrawCombatLog(SW, SH);
 	if (PlayerChar)
@@ -1352,5 +1353,54 @@ void ABabelHUD::DrawFlow(ABabelCharacter* Champion, float SW, float SH)
 		DrawCentered(TEXT("Dash (Space / B) comes in charges: chain them, they refill"), Hint, SW * 0.5f, SH * 0.12f, GEngine->GetSmallFont());
 		DrawCentered(TEXT("Attack out of a dash for a dash strike. Once a hit lands, cancel into a dash or a skill"), Hint, SW * 0.5f, SH * 0.12f + 18.f, GEngine->GetSmallFont());
 		DrawCentered(TEXT("Riposte a staggered champion to borrow their best move, then E to cast it.  Esc / P pauses"), Hint, SW * 0.5f, SH * 0.12f + 36.f, GEngine->GetSmallFont());
+	}
+}
+
+void ABabelHUD::DrawBossBar(float SW, float SH)
+{
+	const ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>();
+	const ABabelEnemyCharacter* BossChar = GM ? GM->GetBoss() : nullptr;
+	if (!BossChar || BossChar->IsDead() || !GM->IsBossFight())
+	{
+		return;
+	}
+	const FBabelEnemyDef* Def = BossChar->GetDef();
+	const float Max = FMath::Max(1.f, BossChar->GetMaxHealth());
+	const float Frac = FMath::Clamp(BossChar->GetHealth() / Max, 0.f, 1.f);
+
+	const float W = FMath::Min(900.f, SW * 0.6f);
+	const float X = SW * 0.5f - W * 0.5f;
+	const float Y = 58.f;
+	const float H = 14.f;
+
+	DrawCentered(BossChar->GetChampionName().ToString().ToUpper(), Gold, SW * 0.5f, Y - 24.f, GEngine->GetMediumFont());
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.7f), X - 3.f, Y - 3.f, W + 6.f, H + 6.f);
+	DrawRect(FLinearColor(0.18f, 0.05f, 0.04f, 1.f), X, Y, W, H);
+	const bool bShifting = BossChar->GetEnemyState() == EBabelEnemyState::PhaseShift;
+	const FLinearColor Fill = bShifting ? FLinearColor(1.f, 0.95f, 0.8f) : FLinearColor(0.85f, 0.62f, 0.2f);
+	DrawRect(Fill, X, Y, W * Frac, H);
+
+	// Notches where the next phases begin.
+	if (Def)
+	{
+		for (const float T : Def->PhaseThresholds)
+		{
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.9f), X + W * T - 1.5f, Y - 4.f, 3.f, H + 8.f);
+		}
+	}
+
+	// Phase pips under the bar.
+	const int32 Phases = BossChar->GetBossPhaseCount();
+	const float PipW = 26.f;
+	const float PipX = SW * 0.5f - (Phases * (PipW + 6.f) - 6.f) * 0.5f;
+	for (int32 i = 0; i < Phases; ++i)
+	{
+		const bool bReached = i <= BossChar->GetBossPhase();
+		DrawRect(bReached ? Gold : Dim * 0.6f, PipX + i * (PipW + 6.f), Y + H + 6.f, PipW, 4.f);
+	}
+	const FText Attack = BossChar->GetCurrentAttackName();
+	if (!Attack.IsEmpty())
+	{
+		DrawCentered(Attack.ToString(), Bone, SW * 0.5f, Y + H + 14.f, GEngine->GetSmallFont());
 	}
 }

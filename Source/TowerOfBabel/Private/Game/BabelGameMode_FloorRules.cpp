@@ -169,7 +169,8 @@ void ABabelGameMode::TickFloorRule()
 		}
 		break;
 	case EBabelFloorRule::Decrees:
-		if (Phase == EBabelRunPhase::Duel && Now >= NextHazardTime)
+		// The Architect speaks over the rival's duel, and over its own judgement.
+		if ((Phase == EBabelRunPhase::Duel || bBossFight) && Now >= NextHazardTime)
 		{
 			NextHazardTime = Now + DecreeEvery;
 			SpeakDecree();

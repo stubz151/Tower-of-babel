@@ -522,7 +522,134 @@ namespace BabelEnemyCatalog
 
 	const FBabelEnemyDef* FindEnemy(FName Id)
 	{
-		return Enemies().FindByPredicate([Id](const FBabelEnemyDef& E) { return E.Id == Id; });
+		if (const FBabelEnemyDef* E = Enemies().FindByPredicate([Id](const FBabelEnemyDef& D) { return D.Id == Id; }))
+		{
+			return E;
+		}
+		return Bosses().FindByPredicate([Id](const FBabelEnemyDef& D) { return D.Id == Id; });
+	}
+
+	int32 BossPhaseFor(float HealthFraction, const TArray<float>& Thresholds)
+	{
+		int32 Phase = 0;
+		for (const float T : Thresholds)
+		{
+			if (HealthFraction <= T)
+			{
+				++Phase;
+			}
+		}
+		return Phase;
+	}
+
+	const TArray<FBabelEnemyDef>& Bosses()
+	{
+		static TArray<FBabelEnemyDef> List = []()
+		{
+			TArray<FBabelEnemyDef> L;
+
+			// =========================================================================================== THE ARCHITECT
+			// Judge of the Summit. Measures, plans, builds and unbuilds: every attack is drawn on the floor first
+			// like a blueprint, and each phase adds a new kind of geometry to read.
+			{
+				FBabelEnemyDef E = Enemy("Architect", LOCTEXT("Architect", "The Architect"),
+					LOCTEXT("ArchitectL", "Who drew the Tower, and who decides whose tongue it speaks. It does not fight you. It corrects you."),
+					EBabelForce::Neutral, EBabelEnemyBody::Floater, Gold * 0.9f, 750.f, 260.f, 240.f, 420.f, 10);
+				E.bBoss = true;
+				E.bElite = true;
+				E.Scale = 2.1f;
+				E.Armor = 30.f;
+				E.Ward = 30.f;
+				E.PoiseDefense = 20.f;
+				E.Stats.Strength = 16;
+				E.Stats.Intelligence = 18;
+				E.PhaseThresholds = { 0.66f, 0.33f };
+				E.PhaseLines = {
+					LOCTEXT("ArchitectP1", "\"A draft. Let me show you the plan.\""),
+					LOCTEXT("ArchitectP2", "\"Then it all comes down, and I begin again.\"") };
+				E.PhaseSummonId = "KilnThrall";
+				E.PhaseSummonCount = 2;
+
+				// ---- Phase 1: measuring ----
+				{
+					// A plus of lanes from the Architect: stand between the spokes.
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("PlumbLines", "Plumb Lines"), M::Cross, Lane(1100.f, 140.f), 1.1f, 9, 1, 8, D::Mystical, 0.f, 1100.f, 4.5f, 1.2f, 35.f, 350.f);
+					A.Count = 4;
+					A.bHyperArmor = true;
+					E.Attacks.Add(A);
+				}
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("SetSquare", "Set Square"), M::Strike, Cone(360.f, 45.f), 0.8f, 10, 1, 6, D::Crushing, 0.f, 360.f, 2.6f, 1.0f, 35.f, 450.f);
+					A.TrackFraction = 0.55f;
+					E.Attacks.Add(A);
+				}
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("Cornerstone", "Cornerstone"), M::Leap, Circle(260.f), 1.15f, 12, 1, 8, D::Crushing, 350.f, 1100.f, 6.f, 1.5f, 50.f, 550.f);
+					A.bHyperArmor = true;
+					E.Attacks.Add(A);
+				}
+
+				// ---- Phase 2: building ----
+				{
+					// Scaffolding rains where you stand and where you're running to.
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("ScaffoldRain", "Scaffold Rain"), M::Barrage, Circle(130.f), 0.9f, 7, 1, 6, D::Crushing, 0.f, 1400.f, 5.5f, 1.0f, 25.f, 200.f);
+					A.Count = 7;
+					A.Spread = 320.f;
+					A.Stagger = 0.18f;
+					A.MinPhase = 1;
+					E.Attacks.Add(A);
+				}
+				{
+					// Eight spokes, turned to an X and a plus at once: the gaps are narrow, so dodge through.
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("Blueprint", "Blueprint"), M::Cross, Lane(1100.f, 110.f), 1.3f, 10, 1, 8, D::Mystical, 0.f, 1100.f, 7.f, 1.4f, 35.f, 350.f);
+					A.Count = 8;
+					A.Spread = 22.5f;
+					A.bHyperArmor = true;
+					A.MinPhase = 1;
+					E.Attacks.Add(A);
+				}
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("SurveyorsOrbs", "Surveyor's Orbs"), M::Projectile, Lane(900.f, 40.f), 0.8f, 6, 1, 6, D::Mystical, 300.f, 1400.f, 5.f, 0.9f, 12.f, 200.f);
+					A.Count = 3;
+					A.Spread = 40.f;
+					A.Speed = 650.f;
+					A.HomingRate = 70.f;
+					A.ProjectileRadius = 30.f;
+					A.MinPhase = 1;
+					E.Attacks.Add(A);
+				}
+
+				// ---- Phase 3: unbuilding ----
+				{
+					// Everything falls toward it, then the floor bursts: run out before the circle fills.
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("Collapse", "Collapse"), M::Vortex, Circle(420.f), 1.4f, 14, 2, 6, D::Crushing, 0.f, 900.f, 9.f, 1.8f, 60.f, 650.f);
+					A.Speed = 260.f;
+					A.bHyperArmor = true;
+					A.MinPhase = 2;
+					E.Attacks.Add(A);
+				}
+				{
+					// The floor cracks in a ring with a safe heart: get under it.
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("Foundations", "Foundations Give Way"), M::Nova, Ring(200.f, 900.f), 1.25f, 11, 1, 8, D::Crushing, 0.f, 900.f, 7.5f, 1.5f, 45.f, 500.f);
+					A.bHyperArmor = true;
+					A.LingerSeconds = 2.f;
+					A.MinPhase = 2;
+					E.Attacks.Add(A);
+				}
+				{
+					// Many tongues at once: a wide fan of slow words.
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("Tongues", "Confusion of Tongues"), M::Projectile, Lane(900.f, 40.f), 0.85f, 5, 1, 4, D::Mystical, 0.f, 1400.f, 6.f, 1.0f, 10.f, 150.f);
+					A.Count = 9;
+					A.Spread = 120.f;
+					A.Speed = 700.f;
+					A.MinPhase = 2;
+					E.Attacks.Add(A);
+				}
+				L.Add(E);
+			}
+			return L;
+		}();
+		return List;
 	}
 
 	TArray<FName> PoolForForce(EBabelForce Force)

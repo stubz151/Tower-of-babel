@@ -62,6 +62,18 @@ bool ABabelEnemyCharacter::IsElite() const
 	return Def && Def->bElite;
 }
 
+bool ABabelEnemyCharacter::IsBoss() const
+{
+	const FBabelEnemyDef* Def = GetDef();
+	return Def && Def->bBoss;
+}
+
+int32 ABabelEnemyCharacter::GetBossPhaseCount() const
+{
+	const FBabelEnemyDef* Def = GetDef();
+	return Def && Def->bBoss ? Def->PhaseThresholds.Num() + 1 : 1;
+}
+
 const FBabelEnemyAttackDef* ABabelEnemyCharacter::GetCurrentAttack() const
 {
 	return Kit.IsValidIndex(CurrentAttackIndex) ? &Kit[CurrentAttackIndex] : nullptr;
@@ -350,6 +362,22 @@ void ABabelEnemyCharacter::Tick(float DeltaSeconds)
 		return;
 	}
 
+	// Bosses: crossing a health threshold starts the next phase, even mid-stagger.
+	if (State == EBabelEnemyState::PhaseShift)
+	{
+		TickPhaseShift(DeltaSeconds);
+		return;
+	}
+	if (const FBabelEnemyDef* BossDef = GetDef(); BossDef && BossDef->bBoss && GetMaxHealth() > 0.f)
+	{
+		const int32 Phase = BabelEnemyCatalog::BossPhaseFor(GetHealth() / GetMaxHealth(), BossDef->PhaseThresholds);
+		if (Phase > BossPhase)
+		{
+			BeginPhaseShift(Phase);
+			return;
+		}
+	}
+
 	if (HasStateTag(BabelTags::State_Staggered))
 	{
 		return;
@@ -582,7 +610,7 @@ bool ABabelEnemyCharacter::TryStartAttack(ABabelCharacter* Target)
 	for (int32 i = 0; i < Kit.Num(); ++i)
 	{
 		const FBabelEnemyAttackDef& A = Kit[i];
-		if (Now >= CooldownUntil[i] && Dist >= A.MinRange && Dist <= A.MaxRange)
+		if (A.MinPhase <= BossPhase && Now >= CooldownUntil[i] && Dist >= A.MinRange && Dist <= A.MaxRange)
 		{
 			Options.Add(i);
 			TotalWeight += BabelTactics::AttackWeight(A.Weight, i == LastAttackIndex, Dist, A.MinRange, A.MaxRange);
@@ -1291,4 +1319,97 @@ void ABabelEnemyCharacter::TriggerDeathAffixes()
 			T->SetOutlivesSource(true);
 		}
 	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Boss phases
+
+void ABabelEnemyCharacter::BeginPhaseShift(int32 NewPhase)
+{
+	const FBabelEnemyDef* Def = GetDef();
+	if (!Def)
+	{
+		return;
+	}
+	BossPhase = NewPhase;
+	CancelAttack();
+	if (ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>())
+	{
+		GM->ReleaseAttackToken(this);
+		bHoldsToken = false;
+		const int32 LineIndex = NewPhase - 1;
+		const FString Line = Def->PhaseLines.IsValidIndex(LineIndex) ? Def->PhaseLines[LineIndex].ToString() : FString();
+		GM->AnnounceBossPhase(this, Line);
+		GM->TriggerSlowMo(0.35f, 0.5f);
+		// Help arrives as the phase turns: risen out of violet circles either side.
+		if (!Def->PhaseSummonId.IsNone())
+		{
+			for (int32 i = 0; i < Def->PhaseSummonCount; ++i)
+			{
+				const float Angle = (2.f * PI * i) / FMath::Max(1, Def->PhaseSummonCount) + Rng.FRandRange(-0.4f, 0.4f);
+				const FVector Spot = ClampToArena(GetFeet() + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.f) * 420.f);
+				GM->SummonEnemy(Def->PhaseSummonId, Spot, 0.6f + 0.2f * i);
+			}
+		}
+	}
+
+	State = EBabelEnemyState::PhaseShift;
+	StateTime = 0.f;
+	bPhaseShockwaveDone = false;
+	CurrentAttackIndex = INDEX_NONE;
+	AbilitySystem->AddLooseGameplayTag(BabelTags::State_Invulnerable);
+	AbilitySystem->SetLooseGameplayTagCount(BabelTags::State_Staggered, 0);
+	SetBodyColor(FLinearColor(1.f, 0.95f, 0.8f), 14.f);
+	Popup(FString::Printf(TEXT("PHASE %d"), NewPhase + 1), FString(), FLinearColor(1.f, 0.85f, 0.4f));
+	UBabelAudioSubsystem::Play(this, EBabelSoundCue::TelegraphUnblockable, GetActorLocation(), 1.f);
+
+	// The shockwave that clears space around it: a wide circle you have 1.4 s to leave.
+	FBabelAttack Hit;
+	Hit.DisplayName = FText::FromString(TEXT("Correction"));
+	Hit.BaseDamage = 6 + DamageBonus;
+	Hit.DiceCount = 1;
+	Hit.DiceSides = 6;
+	Hit.DamageType = EBabelDamageType::Mystical;
+	Hit.PoiseDamage = 40.f;
+	Hit.Knockback = 800.f;
+	Hit.bUnparryable = true;
+	Hit.bUnblockable = true;
+	FBabelShapeParams Shape;
+	Shape.Shape = EBabelTelegraphShape::Circle;
+	Shape.Radius = 420.f;
+	SpawnHazard(GetFeet(), GetActorRotation().Yaw, Shape, 1.4f, Hit, EBabelTelegraphStyle::Unblockable, true, 0.f);
+}
+
+void ABabelEnemyCharacter::TickPhaseShift(float DeltaSeconds)
+{
+	constexpr float RiseTime = 0.6f;
+	constexpr float ShiftTime = 2.2f;
+	// Rise, hang while the shockwave fills, then settle.
+	const float Rise = FMath::Clamp(StateTime / RiseTime, 0.f, 1.f);
+	const float Settle = FMath::Clamp((StateTime - (ShiftTime - 0.4f)) / 0.4f, 0.f, 1.f);
+	ProceduralAnim->SetLift(FMath::Lerp(0.f, 120.f, FMath::InterpEaseOut(0.f, 1.f, Rise, 2.f)) * (1.f - Settle)
+		+ 8.f * FMath::Sin(StateTime * 9.f) * (1.f - Settle));
+
+	if (!bPhaseShockwaveDone && StateTime >= 1.4f)
+	{
+		bPhaseShockwaveDone = true;
+		SetBodyColor(BaseColor, 6.f);
+		ProceduralAnim->Land(1.5f);
+	}
+	if (StateTime < ShiftTime)
+	{
+		return;
+	}
+
+	AbilitySystem->SetLooseGameplayTagCount(BabelTags::State_Invulnerable, 0);
+	ProceduralAnim->SetLift(0.f);
+	// The new phase opens with its own moves: fresh cooldowns for them, a short wait for the old ones.
+	const float Now = GetWorld()->GetTimeSeconds();
+	for (int32 i = 0; i < Kit.Num() && i < CooldownUntil.Num(); ++i)
+	{
+		CooldownUntil[i] = Now + (Kit[i].MinPhase == BossPhase ? Rng.FRandRange(0.2f, 0.8f) : Rng.FRandRange(1.5f, 3.f));
+	}
+	State = EBabelEnemyState::Reposition;
+	StateTime = 0.f;
+	NextDecisionTime = Now + 0.3f;
 }

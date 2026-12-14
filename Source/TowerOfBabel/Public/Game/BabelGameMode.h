@@ -199,6 +199,13 @@ public:
 
 	ABabelCharacter* GetCurrentRival() const { return CurrentRival.Get(); }
 
+	// ---- The Architect ----
+	/** The boss on the field, if any (for the boss bar). */
+	ABabelEnemyCharacter* GetBoss() const { return Boss.Get(); }
+	bool IsBossFight() const { return bBossFight; }
+	/** A boss crossed into a new phase: banner, line, music duck. */
+	void AnnounceBossPhase(ABabelEnemyCharacter* Who, const FString& Line);
+
 	// ---- Floor rules ----
 	EBabelFloorRule GetFloorRule() const;
 	EBabelDecree GetActiveDecree() const;
@@ -428,6 +435,14 @@ private:
 	TArray<FBabelRewardStep> RewardQueue;
 	/** The current reward screen is the skill shrine: the rival follows it, not the next floor. */
 	bool bDuelAfterRewards = false;
+
+	// ---- The Architect: after the Summit's rival, the judge itself ----
+	TWeakObjectPtr<ABabelEnemyCharacter> Boss;
+	bool bBossFight = false;
+	bool bBossBeaten = false;
+	void BeginArchitect();
+	void SpawnArchitect();
+	void WinRun();
 
 	// ---- Stairs between floors ----
 	FBabelFloorMods CurrentFloorMods;

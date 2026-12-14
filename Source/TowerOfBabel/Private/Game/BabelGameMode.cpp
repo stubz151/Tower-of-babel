@@ -622,13 +622,14 @@ void ABabelGameMode::SpawnEnemyAt(FName EnemyId, FVector Location, bool bSummone
 	}
 	Enemy->SetEnemyId(EnemyId);
 	Enemy->SetSummoned(bSummoned);
-	if (!bSummoned)
+	const FBabelEnemyDef* SpawnDef = BabelEnemyCatalog::FindEnemy(EnemyId);
+	const bool bIsBoss = SpawnDef && SpawnDef->bBoss;
+	if (!bSummoned && !bIsBoss)
 	{
-		const FBabelEnemyDef* Def = BabelEnemyCatalog::FindEnemy(EnemyId);
-		Enemy->SetAffixes(BabelEnemyCatalog::RollAffixes(Def && Def->bElite, FloorIndex, RunRng));
+		Enemy->SetAffixes(BabelEnemyCatalog::RollAffixes(SpawnDef && SpawnDef->bElite, FloorIndex, RunRng));
 	}
-	// Each floor: +15% health and +1 damage every two floors.
-	Enemy->SetFloorScale(1.f + 0.15f * FloorIndex, FloorIndex / 2);
+	// Each floor: +15% health and +1 damage every two floors. Bosses are tuned at their catalog health.
+	Enemy->SetFloorScale(bIsBoss ? 1.f : 1.f + 0.15f * FloorIndex, FloorIndex / 2);
 	UGameplayStatics::FinishSpawningActor(Enemy, Xf);
 	if (GetFloorRule() == EBabelFloorRule::ForcesWar)
 	{
@@ -639,6 +640,10 @@ void ABabelGameMode::SpawnEnemyAt(FName EnemyId, FVector Location, bool bSummone
 		}
 	}
 	AliveEnemies.Add(Enemy);
+	if (bIsBoss)
+	{
+		Boss = Enemy;
+	}
 }
 
 int32 ABabelGameMode::GetEnemiesRemaining() const
@@ -676,6 +681,28 @@ void ABabelGameMode::OnEnemyDied(ABabelEnemyCharacter* Enemy)
 	if (Phase != EBabelRunPhase::Encounter)
 	{
 		return;
+	}
+	if (bBossFight)
+	{
+		if (Enemy && Enemy->IsBoss())
+		{
+			bBossBeaten = true;
+			bBossFight = false;
+			// Its works crumble with it.
+			for (const TWeakObjectPtr<ABabelEnemyCharacter>& E : AliveEnemies)
+			{
+				if (E.IsValid() && !E->IsDead())
+				{
+					E->SetLifeSpan(0.6f);
+					E->SetActorHiddenInGame(true);
+				}
+			}
+			AliveEnemies.Reset();
+			TriggerSlowMo(0.25f, 1.2f);
+			Banner = TEXT("THE ARCHITECT FALLS.");
+			GetWorldTimerManager().SetTimer(PhaseTimer, this, &ABabelGameMode::WinRun, 2.5f, false);
+		}
+		return; // a boss fight has no waves to count
 	}
 	if (GetEnemiesRemaining() > 0)
 	{
@@ -930,13 +957,72 @@ void ABabelGameMode::EndDuelWon()
 	PayPlayer(BabelEconomy::RivalBounty(FloorIndex, 0.f), TEXT("The rival's purse"), true);
 	if (FloorIndex >= Floors.Num() - 1)
 	{
-		Phase = EBabelRunPhase::Victory;
-		RunStats.EndRealTime = static_cast<float>(FPlatformTime::Seconds());
-		Banner = TEXT("The Architect hears your tongue. The Tower is yours.");
-		RecordRunEnd(true, nullptr);
+		// The rival was only the last voice in the way. Now the judge itself.
+		if (!bBossBeaten && EnemyClass && BabelEnemyCatalog::FindEnemy(TEXT("Architect")))
+		{
+			BeginArchitect();
+			return;
+		}
+		WinRun();
 		return;
 	}
 	BeginRewards();
+}
+
+void ABabelGameMode::WinRun()
+{
+	Phase = EBabelRunPhase::Victory;
+	RunStats.EndRealTime = static_cast<float>(FPlatformTime::Seconds());
+	Banner = TEXT("The Architect hears your tongue. The Tower is yours.");
+	RecordRunEnd(true, nullptr);
+}
+
+void ABabelGameMode::BeginArchitect()
+{
+	Phase = EBabelRunPhase::Encounter;
+	bBossFight = true;
+	AliveEnemies.Reset();
+	AttackTokens.Reset();
+	if (ABabelCharacter* Player = GetPlayerChampion())
+	{
+		Player->Heal(Player->GetMaxHealth()); // a breath before the judgement
+	}
+	Banner = TEXT("THE ARCHITECT DESCENDS");
+	ReportCombat(TEXT("The Summit's floor rearranges itself. Something measures you."));
+	if (UBabelAudioSubsystem* Audio = GetWorld()->GetSubsystem<UBabelAudioSubsystem>())
+	{
+		Audio->DuckMusic(0.8f, 2.5f);
+	}
+	UBabelAudioSubsystem::Play(this, EBabelSoundCue::WaveStart, FVector::ZeroVector, 1.f);
+	GetWorldTimerManager().SetTimer(PhaseTimer, this, &ABabelGameMode::SpawnArchitect, 2.f, false);
+}
+
+void ABabelGameMode::SpawnArchitect()
+{
+	// Opposite the player, at the far side of the arena centre.
+	const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(this, 0);
+	const FVector PlayerLoc = PlayerPawn ? PlayerPawn->GetActorLocation() : FVector::ZeroVector;
+	FVector Away = -PlayerLoc.GetSafeNormal2D();
+	if (Away.IsNearlyZero())
+	{
+		Away = FVector::ForwardVector;
+	}
+	const FVector Spot = Away * 500.f;
+	QueueSpawn(TEXT("Architect"), Spot, 1.5f, false);
+}
+
+void ABabelGameMode::AnnounceBossPhase(ABabelEnemyCharacter* Who, const FString& Line)
+{
+	if (!Who)
+	{
+		return;
+	}
+	Banner = Line.IsEmpty() ? FString::Printf(TEXT("%s CHANGES"), *Who->GetChampionName().ToString().ToUpper()) : Line;
+	ReportCombat(FString::Printf(TEXT("%s: %s"), *Who->GetChampionName().ToString(), Line.IsEmpty() ? TEXT("...") : *Line));
+	if (UBabelAudioSubsystem* Audio = GetWorld()->GetSubsystem<UBabelAudioSubsystem>())
+	{
+		Audio->DuckMusic(0.6f, 1.5f);
+	}
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

@@ -10,7 +10,14 @@
 namespace BabelEnemyCatalog
 {
 	TOWEROFBABEL_API const TArray<FBabelEnemyDef>& Enemies();
+	/** Finds wave enemies and bosses alike. */
 	TOWEROFBABEL_API const FBabelEnemyDef* FindEnemy(FName Id);
+
+	/** Bosses live apart from the wave roster: never rolled into a wave. */
+	TOWEROFBABEL_API const TArray<FBabelEnemyDef>& Bosses();
+
+	/** The boss phase for a health fraction: how many thresholds it has fallen below. */
+	TOWEROFBABEL_API int32 BossPhaseFor(float HealthFraction, const TArray<float>& Thresholds);
 
 	/** Enemies a floor of this force spawns. Neutral floors (the Crown) draw from every force. */
 	TOWEROFBABEL_API TArray<FName> PoolForForce(EBabelForce Force);

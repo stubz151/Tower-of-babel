@@ -100,6 +100,9 @@ struct FBabelEnemyAttackDef
 
 	/** Summon: which enemy it calls (Count of them). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pattern") FName SummonId;
+
+	/** Bosses: the attack joins the kit from this phase on (0 = from the start). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Boss", meta = (ClampMin = "0")) int32 MinPhase = 0;
 };
 
 /** Silhouette parts for the greybox body, so every enemy reads at a glance before art exists. */
@@ -146,4 +149,18 @@ struct FBabelEnemyDef
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy") int32 Threat = 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Enemy") TArray<FBabelEnemyAttackDef> Attacks;
+
+	// ---- Bosses ----
+	/** A boss: never in a wave, a full-width health bar, phases, always gets a turn to attack. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Boss") bool bBoss = false;
+
+	/** Health fractions where the next phase begins, highest first (0.66, 0.33 = three phases). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Boss") TArray<float> PhaseThresholds;
+
+	/** Spoken on each phase change, one per threshold. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Boss") TArray<FText> PhaseLines;
+
+	/** Called to its side as each new phase begins (Count = PhaseSummonCount). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Boss") FName PhaseSummonId;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Boss") int32 PhaseSummonCount = 0;
 };

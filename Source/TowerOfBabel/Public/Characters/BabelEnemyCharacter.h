@@ -21,6 +21,7 @@ enum class EBabelEnemyState : uint8
 	Telegraph,  // winding up: the ground shape fills, the body crouches and flashes
 	Active,     // charging or mid-leap
 	Recover,    // the punish window
+	PhaseShift, // bosses: untouchable while the next phase begins
 	Dead
 };
 
@@ -61,6 +62,10 @@ public:
 	const FBabelEnemyDef* GetDef() const;
 	EBabelEnemyState GetEnemyState() const { return State; }
 	bool IsElite() const;
+	bool IsBoss() const;
+	/** Bosses: 0 for the first phase, +1 for each threshold crossed. */
+	int32 GetBossPhase() const { return BossPhase; }
+	int32 GetBossPhaseCount() const;
 
 	/** The attack being wound up or performed, or empty. */
 	FText GetCurrentAttackName() const;
@@ -95,6 +100,9 @@ protected:
 	/** Vortex: drag the target toward us while the circle fills. */
 	void TickVortexPull(float DeltaSeconds, ABabelCharacter* Target, const FBabelEnemyAttackDef& A);
 	void Reappear(ABabelCharacter* Target);
+	/** Bosses: a threshold was crossed. Cancel, rise, shockwave, call help, then come back with new moves. */
+	void BeginPhaseShift(int32 NewPhase);
+	void TickPhaseShift(float DeltaSeconds);
 
 	// ---- Helpers ----
 	ABabelTelegraphActor* SpawnTelegraph(const FVector& Feet, const FRotator& Facing, const FBabelShapeParams& Shape, float Duration,
@@ -206,4 +214,6 @@ private:
 	TArray<EBabelEliteAffix> Affixes;
 	bool bSummoned = false;
 	TArray<FVector> SummonSpots;
+	int32 BossPhase = 0;
+	bool bPhaseShockwaveDone = false;
 };

@@ -39,6 +39,8 @@ private:
 	/** Dash pips, borrowed move, intrinsic readout and first-floor hints. */
 	void DrawFlow(ABabelCharacter* Champion, float SW, float SH);
 	void DrawRunEnd(float SW, float SH);
+	/** A full-width bar for a boss: name, phase pips, and the threshold notches you're racing to. */
+	void DrawBossBar(float SW, float SH);
 	void DrawPanel(float X, float Y, float W, float H);
 	float DrawLine(const FString& Text, const FLinearColor& Color, float X, float Y, UFont* Font = nullptr);
 
