@@ -239,6 +239,10 @@ void ABabelGameMode::RecordHit(const ABabelCharacter* Attacker, const ABabelChar
 		RunStats.BiggestHit = FMath::Max(RunStats.BiggestHit, Damage);
 		RunStats.Crits += bCrit ? 1 : 0;
 		RunStats.Ripostes += Outcome == EBabelHitOutcome::Riposte ? 1 : 0;
+		if (bCrit && Damage >= 20)
+		{
+			Bark(EBabelBark::BigCrit);
+		}
 	}
 	else if (Victim == Player)
 	{
@@ -249,6 +253,10 @@ void ABabelGameMode::RecordHit(const ABabelCharacter* Attacker, const ABabelChar
 		else
 		{
 			RunStats.DamageTaken += FMath::Max(0, Damage);
+			if (!Player->IsDead() && Player->GetHealth() < Player->GetMaxHealth() * 0.3f)
+			{
+				Bark(EBabelBark::LowHealth);
+			}
 		}
 	}
 }
@@ -261,7 +269,7 @@ void ABabelGameMode::RecordPlayerEvent(const ABabelCharacter* Who, EBabelRunEven
 	}
 	switch (Event)
 	{
-	case EBabelRunEvent::PerfectDodge: ++RunStats.PerfectDodges; break;
+	case EBabelRunEvent::PerfectDodge: ++RunStats.PerfectDodges; Bark(EBabelBark::PerfectDodge); break;
 	case EBabelRunEvent::DashStrike: ++RunStats.DashStrikes; break;
 	case EBabelRunEvent::Borrowed: ++RunStats.MovesBorrowed; break;
 	case EBabelRunEvent::Ultimate: ++RunStats.Ultimates; break;
@@ -331,6 +339,7 @@ void ABabelGameMode::StartFloor()
 		return;
 	}
 
+	Bark(EBabelBark::FloorStart);
 	Phase = EBabelRunPhase::Encounter;
 	NumWaves = FMath::Max(1, WavesPerFloor + (FloorIndex >= 4 ? 1 : 0) + CurrentFloorMods.ExtraWaves);
 	Banner = FString::Printf(TEXT("%s  -  %s"), *GetFloorTitle(), *GetFloor().Rule.ToString());
@@ -661,6 +670,10 @@ void ABabelGameMode::OnEnemyDied(ABabelEnemyCharacter* Enemy)
 		{
 			++RunStats.Kills;
 			RunStats.EliteKills += Enemy->IsElite() ? 1 : 0;
+			if (!Enemy->IsBoss())
+			{
+				Bark(Enemy->IsElite() ? EBabelBark::EliteKill : EBabelBark::Kill);
+			}
 		}
 		if (const ABabelCharacter* Player = GetPlayerChampion())
 		{
@@ -778,6 +791,7 @@ void ABabelGameMode::StartDuel()
 	{
 		PickRivalOrder();
 	}
+	GetWorldTimerManager().SetTimer(BarkTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { Bark(EBabelBark::RivalMeet); }), 1.2f, false);
 	Banner = FString::Printf(TEXT("%s  -  %s"), *GetFloorTitle(), *GetFloor().Rule.ToString());
 
 	if (ABabelCharacter* Player = GetPlayerChampion())
@@ -911,6 +925,7 @@ void ABabelGameMode::OnChampionDied(ABabelCharacter* Victim, ABabelCharacter* Ki
 		Banner = FString::Printf(TEXT("%s has fallen on %s."),
 			*Victim->GetChampionName().ToString(), *GetFloor().Name.ToString());
 		ReportCombat(Banner);
+		Bark(EBabelBark::Death);
 		RecordRunEnd(false, Killer);
 		return;
 	}
@@ -923,6 +938,7 @@ void ABabelGameMode::OnChampionDied(ABabelCharacter* Victim, ABabelCharacter* Ki
 
 	Victim->SetLifeSpan(4.f);
 	ReportCombat(FString::Printf(TEXT("%s falls."), *Victim->GetChampionName().ToString()));
+	Bark(EBabelBark::RivalBeaten);
 	GetWorldTimerManager().SetTimer(PhaseTimer, this, &ABabelGameMode::EndDuelWon, 1.5f, false);
 }
 
@@ -975,6 +991,7 @@ void ABabelGameMode::WinRun()
 	RunStats.EndRealTime = static_cast<float>(FPlatformTime::Seconds());
 	Banner = TEXT("The Architect hears your tongue. The Tower is yours.");
 	RecordRunEnd(true, nullptr);
+	Bark(EBabelBark::Victory);
 }
 
 void ABabelGameMode::BeginArchitect()
@@ -989,6 +1006,7 @@ void ABabelGameMode::BeginArchitect()
 	}
 	Banner = TEXT("THE ARCHITECT DESCENDS");
 	ReportCombat(TEXT("The Summit's floor rearranges itself. Something measures you."));
+	GetWorldTimerManager().SetTimer(BarkTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { Bark(EBabelBark::BossMeet); }), 3.8f, false);
 	if (UBabelAudioSubsystem* Audio = GetWorld()->GetSubsystem<UBabelAudioSubsystem>())
 	{
 		Audio->DuckMusic(0.8f, 2.5f);
@@ -1023,6 +1041,37 @@ void ABabelGameMode::AnnounceBossPhase(ABabelEnemyCharacter* Who, const FString&
 	{
 		Audio->DuckMusic(0.6f, 1.5f);
 	}
+	// Your champion answers once the line has landed.
+	GetWorldTimerManager().SetTimer(BarkTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { Bark(EBabelBark::BossPhase); }), 1.8f, false);
+}
+
+void ABabelGameMode::Bark(EBabelBark Moment)
+{
+	const ABabelCharacter* Player = GetPlayerChampion();
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (!Player || !BarkGate.CanSpeak(Moment, Now) || RunRng.FRand() > FBabelBarkGate::ChanceFor(Moment))
+	{
+		return;
+	}
+	const FString Line = BabelBarks::Pick(Player->GetChampionId(), Moment, RunRng, BarkLastIndex[static_cast<int32>(Moment)]);
+	if (Line.IsEmpty())
+	{
+		return;
+	}
+	BarkGate.NoteSpoken(Moment, Now);
+	BarkText = FString::Printf(TEXT("%s:  \"%s\""), *Player->GetChampionName().ToString(), *Line);
+	// Long enough to read: a second plus a bit per word.
+	BarkUntil = Now + 1.6f + 0.06f * Line.Len();
+}
+
+float ABabelGameMode::GetBarkAlpha() const
+{
+	if (BarkText.IsEmpty())
+	{
+		return 0.f;
+	}
+	const float Left = BarkUntil - GetWorld()->GetTimeSeconds();
+	return FMath::Clamp(Left / 0.5f, 0.f, 1.f);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1202,7 +1251,10 @@ void ABabelGameMode::ChooseOption(int32 Index)
 			bAccepted = Build->AddAugment(Step.Options[Index]);
 			if (const FBabelAugmentDef* Def = BabelCatalog::FindAugment(Step.Options[Index]))
 			{
-				ReportCombat(FString::Printf(TEXT("Augment: %s"), *Def->Name.ToString()));
+				const FBabelAugmentDef* Old = BabelCatalog::FindAugment(Build->GetLastReplacedAugment());
+				ReportCombat(Old
+					? FString::Printf(TEXT("Augment: %s (replaces %s)"), *Def->Name.ToString(), *Old->Name.ToString())
+					: FString::Printf(TEXT("Augment: %s"), *Def->Name.ToString()));
 			}
 		}
 		break;

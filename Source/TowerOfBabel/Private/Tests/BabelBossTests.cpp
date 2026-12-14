@@ -84,3 +84,41 @@ bool FBabelBossNotInWavesTest::RunTest(const FString& Parameters)
 }
 
 #endif
+
+#if WITH_DEV_AUTOMATION_TESTS
+// Not a bullet hell: fewer, heavier, readable attacks. Every enemy and boss obeys these caps.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBabelNotBulletHellTest, "Babel.Enemies.NotBulletHell", BabelBossTestFlags)
+bool FBabelNotBulletHellTest::RunTest(const FString& Parameters)
+{
+	TArray<const FBabelEnemyDef*> All;
+	for (const FBabelEnemyDef& E : BabelEnemyCatalog::Enemies()) All.Add(&E);
+	for (const FBabelEnemyDef& E : BabelEnemyCatalog::Bosses()) All.Add(&E);
+	for (const FBabelEnemyDef* E : All)
+	{
+		int32 Shooters = 0;
+		for (const FBabelEnemyAttackDef& A : E->Attacks)
+		{
+			const FString Name = FString::Printf(TEXT("%s %s"), *E->Id.ToString(), *A.Name.ToString());
+			switch (A.Move)
+			{
+			case EBabelEnemyMove::Projectile:
+				++Shooters;
+				TestTrue(*(Name + TEXT(": one projectile at a time")), A.Count <= 1);
+				break;
+			case EBabelEnemyMove::Barrage:
+				TestTrue(*(Name + TEXT(": at most 3 circles")), A.Count <= 3);
+				TestTrue(*(Name + TEXT(": circles are big and slow")), A.Shape.Radius >= 110.f && A.Stagger >= 0.15f);
+				break;
+			case EBabelEnemyMove::Cross:
+				TestTrue(*(Name + TEXT(": at most 4 spokes")), A.Count <= 4);
+				TestTrue(*(Name + TEXT(": spokes leave gaps")), A.Shape.Width >= 110.f);
+				break;
+			default:
+				break;
+			}
+		}
+		TestTrue(*FString::Printf(TEXT("%s: at most one shooting attack"), *E->Id.ToString()), Shooters <= 1);
+	}
+	return true;
+}
+#endif

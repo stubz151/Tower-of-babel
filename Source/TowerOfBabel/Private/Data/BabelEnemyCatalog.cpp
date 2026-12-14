@@ -196,8 +196,8 @@ namespace BabelEnemyCatalog
 					LOCTEXT("SeraphArcherL", "Draws a bow of light. Its volleys can be parried straight back."),
 					EBabelForce::Angelic, EBabelEnemyBody::Humanoid, Gold * 0.9f, 30.f, 20.f, 320.f, 750.f, 2);
 				{
-					FBabelEnemyAttackDef A = Atk(LOCTEXT("VolleyOfLight", "Volley of Light"), M::Projectile, Lane(900.f, 40.f), 0.7f, 5, 1, 4, D::Mystical, 250.f, 1300.f, 2.8f, 0.7f, 10.f, 200.f);
-					A.Count = 3;
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("VolleyOfLight", "Lance of Light"), M::Projectile, Lane(900.f, 60.f), 0.8f, 8, 1, 6, D::Mystical, 250.f, 1300.f, 3.4f, 0.9f, 25.f, 350.f);
+					A.Count = 1; // one heavy lance you can read and sidestep, not a spray
 					A.Spread = 28.f;
 					A.Speed = 1400.f;
 					E.Attacks.Add(A);
@@ -242,10 +242,10 @@ namespace BabelEnemyCatalog
 				E.Ward = 30.f;
 				E.Stats.Strength = 16;
 				{
-					FBabelEnemyAttackDef A = Atk(LOCTEXT("BrimstoneRain", "Brimstone Rain"), M::Barrage, Circle(135.f), 1.0f, 6, 1, 6, D::Mystical, 0.f, 1200.f, 6.f, 1.0f, 20.f, 250.f);
-					A.Count = 7;
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("BrimstoneRain", "Brimstone Rain"), M::Barrage, Circle(190.f), 1.05f, 9, 1, 6, D::Mystical, 0.f, 1200.f, 6.f, 1.0f, 30.f, 350.f);
+					A.Count = 3;
 					A.Spread = 320.f;
-					A.Stagger = 0.16f;
+					A.Stagger = 0.3f;
 					A.LingerSeconds = 2.f;
 					A.Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Burn, 1.f);
 					A.bHyperArmor = true;
@@ -305,8 +305,8 @@ namespace BabelEnemyCatalog
 					LOCTEXT("WispMotherL", "Releases slow wisps that follow you. Dodge late and they overshoot."),
 					EBabelForce::Spirit, EBabelEnemyBody::Floater, Teal, 34.f, 20.f, 280.f, 650.f, 2);
 				{
-					FBabelEnemyAttackDef A = Atk(LOCTEXT("Wisps", "Wisps"), M::Projectile, Lane(450.f, 30.f), 0.8f, 4, 1, 4, D::Mystical, 200.f, 1300.f, 3.f, 0.8f, 8.f, 120.f);
-					A.Count = 3;
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("Wisps", "Wisp"), M::Projectile, Lane(450.f, 40.f), 0.85f, 7, 1, 6, D::Mystical, 200.f, 1300.f, 4.f, 0.9f, 15.f, 200.f);
+					A.Count = 1;
 					A.Spread = 80.f;
 					A.Speed = 620.f;
 					A.HomingRate = 75.f;
@@ -314,8 +314,8 @@ namespace BabelEnemyCatalog
 					E.Attacks.Add(A);
 				}
 				{
-					FBabelEnemyAttackDef A = Atk(LOCTEXT("LanternBurst", "Lantern Burst"), M::Barrage, Circle(125.f), 0.9f, 5, 1, 4, D::Mystical, 0.f, 1100.f, 4.5f, 0.9f, 15.f, 200.f);
-					A.Count = 4;
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("LanternBurst", "Lantern Burst"), M::Barrage, Circle(160.f), 0.95f, 6, 1, 6, D::Mystical, 0.f, 1100.f, 4.5f, 0.9f, 20.f, 250.f);
+					A.Count = 3;
 					A.Spread = 220.f;
 					A.Stagger = 0.2f;
 					E.Attacks.Add(A);
@@ -410,17 +410,17 @@ namespace BabelEnemyCatalog
 				E.Scale = 1.4f;
 				E.Ward = 40.f;
 				{
-					FBabelEnemyAttackDef A = Atk(LOCTEXT("WheelOfEyes", "Wheel of Eyes"), M::Cross, Lane(800.f, 110.f), 1.15f, 9, 1, 8, D::Mystical, 0.f, 800.f, 6.f, 1.2f, 30.f, 300.f);
-					A.Count = 6;
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("WheelOfEyes", "Wheel of Eyes"), M::Cross, Lane(800.f, 140.f), 1.15f, 10, 1, 8, D::Mystical, 0.f, 800.f, 6.f, 1.2f, 35.f, 350.f);
+					A.Count = 4;
 					A.Spread = 15.f;
 					A.bHyperArmor = true;
 					E.Attacks.Add(A);
 				}
 				{
-					FBabelEnemyAttackDef A = Atk(LOCTEXT("Ophanim", "Ophanim Rain"), M::Barrage, Circle(120.f), 1.0f, 7, 1, 6, D::Mystical, 300.f, 1400.f, 6.f, 1.0f, 20.f, 200.f);
-					A.Count = 6;
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("Ophanim", "Ophanim Rain"), M::Barrage, Circle(170.f), 1.05f, 9, 1, 6, D::Mystical, 300.f, 1400.f, 6.f, 1.0f, 30.f, 300.f);
+					A.Count = 3;
 					A.Spread = 260.f;
-					A.Stagger = 0.18f;
+					A.Stagger = 0.3f;
 					E.Attacks.Add(A);
 				}
 				{
@@ -591,30 +591,28 @@ namespace BabelEnemyCatalog
 
 				// ---- Phase 2: building ----
 				{
-					// Scaffolding rains where you stand and where you're running to.
-					FBabelEnemyAttackDef A = Atk(LOCTEXT("ScaffoldRain", "Scaffold Rain"), M::Barrage, Circle(130.f), 0.9f, 7, 1, 6, D::Crushing, 0.f, 1400.f, 5.5f, 1.0f, 25.f, 200.f);
-					A.Count = 7;
-					A.Spread = 320.f;
-					A.Stagger = 0.18f;
+					// Three great beams fall: where you stand, then where you ran. Big, slow, deadly if ignored.
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("ScaffoldRain", "Scaffold Fall"), M::Barrage, Circle(210.f), 1.0f, 11, 1, 8, D::Crushing, 0.f, 1400.f, 6.f, 1.2f, 45.f, 450.f);
+					A.Count = 3;
+					A.Spread = 300.f;
+					A.Stagger = 0.35f;
 					A.MinPhase = 1;
 					E.Attacks.Add(A);
 				}
 				{
-					// Eight spokes, turned to an X and a plus at once: the gaps are narrow, so dodge through.
-					FBabelEnemyAttackDef A = Atk(LOCTEXT("Blueprint", "Blueprint"), M::Cross, Lane(1100.f, 110.f), 1.3f, 10, 1, 8, D::Mystical, 0.f, 1100.f, 7.f, 1.4f, 35.f, 350.f);
-					A.Count = 8;
-					A.Spread = 22.5f;
+					// The plus turned to an X, wider and heavier: read which way it's drawn, then stand in a gap.
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("Blueprint", "Blueprint"), M::Cross, Lane(1100.f, 170.f), 1.2f, 12, 1, 8, D::Mystical, 0.f, 1100.f, 7.f, 1.4f, 45.f, 450.f);
+					A.Count = 4;
+					A.Spread = 45.f;
 					A.bHyperArmor = true;
 					A.MinPhase = 1;
 					E.Attacks.Add(A);
 				}
 				{
-					FBabelEnemyAttackDef A = Atk(LOCTEXT("SurveyorsOrbs", "Surveyor's Orbs"), M::Projectile, Lane(900.f, 40.f), 0.8f, 6, 1, 6, D::Mystical, 300.f, 1400.f, 5.f, 0.9f, 12.f, 200.f);
-					A.Count = 3;
-					A.Spread = 40.f;
-					A.Speed = 650.f;
-					A.HomingRate = 70.f;
-					A.ProjectileRadius = 30.f;
+					// It rules a line across the arena and slides down it: sidestep the lane, punish the long recovery.
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("RulersEdge", "Ruler's Edge"), M::Charge, Lane(1100.f, 190.f), 1.05f, 12, 1, 8, D::Crushing, 300.f, 1100.f, 6.5f, 1.6f, 50.f, 600.f);
+					A.Speed = 1900.f;
+					A.bHyperArmor = true;
 					A.MinPhase = 1;
 					E.Attacks.Add(A);
 				}
@@ -637,11 +635,8 @@ namespace BabelEnemyCatalog
 					E.Attacks.Add(A);
 				}
 				{
-					// Many tongues at once: a wide fan of slow words.
-					FBabelEnemyAttackDef A = Atk(LOCTEXT("Tongues", "Confusion of Tongues"), M::Projectile, Lane(900.f, 40.f), 0.85f, 5, 1, 4, D::Mystical, 0.f, 1400.f, 6.f, 1.0f, 10.f, 150.f);
-					A.Count = 9;
-					A.Spread = 120.f;
-					A.Speed = 700.f;
+					// It erases itself and redraws behind you: one heavy cut. Turn and dodge on the flash.
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("Erasure", "Erasure"), M::Blink, Cone(320.f, 60.f), 0.8f, 13, 1, 8, D::Mystical, 400.f, 1400.f, 7.f, 1.4f, 50.f, 500.f);
 					A.MinPhase = 2;
 					E.Attacks.Add(A);
 				}

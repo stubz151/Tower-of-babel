@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
 #include "Game/BabelPaths.h"
+#include "Game/BabelBarks.h"
 #include "Data/BabelItemTypes.h"
 #include "Game/BabelEncounter.h"
 #include "Data/BabelEconomyTypes.h"
@@ -205,6 +206,14 @@ public:
 	bool IsBossFight() const { return bBossFight; }
 	/** A boss crossed into a new phase: banner, line, music duck. */
 	void AnnounceBossPhase(ABabelEnemyCharacter* Who, const FString& Line);
+
+	// ---- Voice ----
+	/** The player's champion says something about this moment, if the gate allows. */
+	void Bark(EBabelBark Moment);
+	/** The line on screen now, or empty. */
+	const FString& GetBarkText() const { return BarkText; }
+	/** 0..1, fades out at the end. */
+	float GetBarkAlpha() const;
 
 	// ---- Floor rules ----
 	EBabelFloorRule GetFloorRule() const;
@@ -438,6 +447,12 @@ private:
 
 	// ---- The Architect: after the Summit's rival, the judge itself ----
 	TWeakObjectPtr<ABabelEnemyCharacter> Boss;
+
+	FBabelBarkGate BarkGate;
+	FString BarkText;
+	float BarkUntil = 0.f;
+	int32 BarkLastIndex[static_cast<int32>(EBabelBark::Count)] = {};
+	FTimerHandle BarkTimer;
 	bool bBossFight = false;
 	bool bBossBeaten = false;
 	void BeginArchitect();

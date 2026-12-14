@@ -121,6 +121,8 @@ public:
 	bool HasAugment(EBabelAugmentEffect Effect) const;
 	float SumAugment(EBabelAugmentEffect Effect) const;
 	const TArray<FName>& GetAugments() const { return Augments; }
+	/** The augment the last AddAugment swapped out of its slot, or None. */
+	FName GetLastReplacedAugment() const { return LastReplacedAugment; }
 
 	/**
 	 * Up to Count augments the champion qualifies for, favouring the floor's force, never one already owned
@@ -257,6 +259,8 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, Category = "Build")
 	TArray<FName> Augments;
+
+	FName LastReplacedAugment;
 
 	UPROPERTY(VisibleAnywhere, Category = "Build")
 	TMap<EBabelWeaponFamily, EBabelProficiency> WeaponTraining;

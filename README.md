@@ -403,12 +403,34 @@ It has 750 health, armor and ward, and three phases split at 66% and 33%, each a
 | Phase | New attacks |
 |---|---|
 | 1 Measuring | Plumb Lines (a plus of lanes), Set Square (cone), Cornerstone (leap slam) |
-| 2 Building | Scaffold Rain (7-circle barrage), Blueprint (8 narrow spokes), Surveyor's Orbs (homing) |
-| 3 Unbuilding | Collapse (pull then burst), Foundations Give Way (ring with a safe heart), Confusion of Tongues (9-way fan) |
+| 2 Building | Scaffold Fall (3 great beams), Blueprint (a wide X of lanes), Ruler's Edge (a long charge) |
+| 3 Unbuilding | Collapse (pull then burst), Foundations Give Way (ring with a safe heart), Erasure (blinks behind you for one heavy cut) |
 
 At each phase change the Architect turns untouchable, rises, speaks a line, calls two Kiln Thralls and fires an
 unblockable 420 cm shockwave you have 1.4 s to leave. The Summit's decrees keep coming during the fight.
 A full-width boss bar shows the phase notches and the attack being wound up.
+
+## Augments: slots, duos and filler
+
+Augments that change one of your actions take that action's slot (Data/BabelAugmentSlots): **Attack** (Quick Hands,
+Momentum), **Heavy** (Heavy Hand, Shatter), **Skill** (Echo Chamber, Rune Resonance, Wellspring, Keen Mind, Follow
+Through, Art Mastery, Bloodrush), **Dash** (Slipstream, Afterimage, Perfect Read) and **Parry** (Mirror Ward,
+Riposteur, Stonewall). One per slot: a new one replaces the old, and the card says what it would replace.
+Two-stat augments are marked **DUO**, the rare build-defining picks. Plain stat bumps are filler: half as likely,
+and never more than one in an offer.
+
+## Combat pacing: not a bullet hell
+
+Fewer, heavier, readable attacks. Enforced by `Babel.Enemies.NotBulletHell` for every enemy and boss: one projectile
+per shot and one shooting attack per enemy, barrages of at most 3 big circles spaced at least 0.15 s apart, and
+at most 4 spokes, each wide enough to see.
+
+## Champion voices
+
+Each champion has 3-4 lines for 12 moments (Game/BabelBarks): floor start, kills, elite kills, low health, perfect
+dodges, big crits, meeting and beating a rival, the Architect, its phase changes, victory and death. Shown as a
+subtitle. Rationed so they stay special: 5 s between lines, a cooldown per moment, kills speak a quarter of the time;
+rivals, the boss, death and victory always speak.
 
 ## Between runs: the conqueror
 

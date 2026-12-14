@@ -2,6 +2,7 @@
 
 #include "Game/BabelSaveGame.h"
 #include "Game/BabelPaths.h"
+#include "Data/BabelAugmentSlots.h"
 
 #include "Characters/BabelCharacter.h"
 #include "Characters/BabelEnemyCharacter.h"
@@ -332,6 +333,13 @@ void ABabelHUD::DrawHUD()
 
 	DrawEnemyBars();
 	DrawBossBar(SW, SH);
+	// Your champion's voice, as a subtitle above the action bar.
+	const ABabelGameMode* VoiceGM = GetWorld()->GetAuthGameMode<ABabelGameMode>();
+	if (VoiceGM && VoiceGM->GetBarkAlpha() > 0.f)
+	{
+		const float A = VoiceGM->GetBarkAlpha();
+		DrawCentered(VoiceGM->GetBarkText(), FLinearColor(Bone.R, Bone.G, Bone.B, A), SW * 0.5f, SH * 0.74f, GEngine->GetMediumFont());
+	}
 	DrawPopups();
 	DrawCombatLog(SW, SH);
 	if (PlayerChar)
@@ -781,11 +789,22 @@ void ABabelHUD::DrawReward(ABabelCharacter* Champion, float SW, float SH)
 		for (const FName& Id : Step->Options)
 		{
 			const FBabelAugmentDef* Aug = BabelCatalog::FindAugment(Id);
-			Names.Add(Aug ? Aug->Name.ToString() : Id.ToString());
+			// The slot it takes, DUO for two-stat picks, and what it would replace.
+			FString Tag;
+			if (Aug)
+			{
+				const FString Slot = BabelAugments::SlotName(BabelAugments::SlotOf(*Aug));
+				Tag = BabelAugments::IsDuo(*Aug) ? TEXT("DUO  ") : FString();
+				Tag += Slot.IsEmpty() ? FString() : FString::Printf(TEXT("[%s]  "), *Slot);
+			}
+			Names.Add(Tag + (Aug ? Aug->Name.ToString() : Id.ToString()));
 			Lines1.Add(Aug ? Aug->Description.ToString() : FString());
 			const FString Req = Aug ? Aug->Requirement.Describe() : FString();
-			Lines2.Add(FString::Printf(TEXT("%s%s"), Aug ? *BabelText::ForceName(Aug->Force) : TEXT(""), Req.IsEmpty() ? TEXT("") : *FString::Printf(TEXT("  -  needs %s"), *Req)));
-			Colors.Add(Aug ? ForceColor(Aug->Force) : Bone);
+			const FBabelAugmentDef* Replaces = BabelCatalog::FindAugment(BabelAugments::FindSlotConflict(Build->GetAugments(), Id));
+			Lines2.Add(FString::Printf(TEXT("%s%s%s"), Aug ? *BabelText::ForceName(Aug->Force) : TEXT(""),
+				Req.IsEmpty() ? TEXT("") : *FString::Printf(TEXT("  -  needs %s"), *Req),
+				Replaces ? *FString::Printf(TEXT("  -  REPLACES %s"), *Replaces->Name.ToString()) : TEXT("")));
+			Colors.Add(Replaces ? FLinearColor(1.f, 0.7f, 0.35f) : (Aug && BabelAugments::IsDuo(*Aug) ? Gold : (Aug ? ForceColor(Aug->Force) : Bone)));
 		}
 		break;
 

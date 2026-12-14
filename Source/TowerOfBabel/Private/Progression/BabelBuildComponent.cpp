@@ -1,5 +1,6 @@
 #include "Progression/BabelBuildComponent.h"
 
+#include "Data/BabelAugmentSlots.h"
 #include "Data/BabelCatalog.h"
 #include "Data/BabelSkillCatalog.h"
 #include "Data/BabelEconomyCatalog.h"
@@ -292,6 +293,12 @@ bool UBabelBuildComponent::AddAugment(FName AugmentId)
 	{
 		return false;
 	}
+	// One augment per action slot: the new one replaces the old, Hades style.
+	LastReplacedAugment = BabelAugments::FindSlotConflict(Augments, AugmentId);
+	if (!LastReplacedAugment.IsNone())
+	{
+		Augments.Remove(LastReplacedAugment);
+	}
 	Augments.Add(AugmentId);
 	Recalculate();
 	return true;
@@ -518,9 +525,13 @@ TArray<FName> UBabelBuildComponent::RollAugmentChoices(int32 Count, EBabelForce 
 			continue;
 		}
 		float Weight = Def.Force == FloorForce ? 3.f : (Def.Force == EBabelForce::Neutral ? 1.f : 0.5f);
-		if (Def.Effect == EBabelAugmentEffect::StatBoost)
+		if (BabelAugments::IsFiller(Def.Effect))
 		{
-			Weight *= 0.6f;
+			Weight *= 0.5f; // numbers are fine, but how you fight comes first
+		}
+		else if (BabelAugments::SlotOf(Def) != EBabelAugmentSlot::None)
+		{
+			Weight *= 1.3f;
 		}
 		if (Def.Requirement.NumStatsRequired() >= 2)
 		{
@@ -530,8 +541,22 @@ TArray<FName> UBabelBuildComponent::RollAugmentChoices(int32 Count, EBabelForce 
 	}
 
 	TArray<FName> Picks;
+	bool bHasFiller = false;
 	while (Picks.Num() < Count && Pool.Num() > 0)
 	{
+		if (bHasFiller)
+		{
+			// Never two plain stat bumps in one offer.
+			Pool.RemoveAll([](const FCandidate& C)
+			{
+				const FBabelAugmentDef* D = BabelCatalog::FindAugment(C.Id);
+				return D && BabelAugments::IsFiller(D->Effect);
+			});
+			if (Pool.Num() == 0)
+			{
+				break;
+			}
+		}
 		float Total = 0.f;
 		for (const FCandidate& C : Pool) { Total += C.Weight; }
 		float Roll = Rng.FRandRange(0.f, Total);
@@ -546,6 +571,10 @@ TArray<FName> UBabelBuildComponent::RollAugmentChoices(int32 Count, EBabelForce 
 			}
 		}
 		Picks.Add(Pool[Chosen].Id);
+		if (const FBabelAugmentDef* Picked = BabelCatalog::FindAugment(Pool[Chosen].Id))
+		{
+			bHasFiller |= BabelAugments::IsFiller(Picked->Effect);
+		}
 		Pool.RemoveAtSwap(Chosen);
 	}
 	return Picks;
