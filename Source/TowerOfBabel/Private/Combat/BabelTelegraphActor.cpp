@@ -2,6 +2,7 @@
 #include "Audio/BabelAudioSubsystem.h"
 
 #include "Characters/BabelCharacter.h"
+#include "Core/BabelTags.h"
 #include "Components/CapsuleComponent.h"
 #include "DrawDebugHelpers.h"
 #include "EngineUtils.h"
@@ -11,6 +12,7 @@
 #include "Progression/BabelBuildComponent.h"
 
 TArray<TWeakObjectPtr<ABabelTelegraphActor>> ABabelTelegraphActor::Active;
+bool ABabelTelegraphActor::bScrambleStyles = false;
 
 ABabelTelegraphActor::ABabelTelegraphActor()
 {
@@ -66,6 +68,9 @@ void ABabelTelegraphActor::Setup(const FBabelShapeParams& InShape, float InDurat
 	Hit = InHit;
 	Source = InSource;
 	OwnerTeam = InOwnerTeam;
+	// The Confusion lies about half the enemy telegraphs. Player zones and harmless markers stay honest.
+	bScrambled = bScrambleStyles && InOwnerTeam != 0 && (InStyle == EBabelTelegraphStyle::Danger || InStyle == EBabelTelegraphStyle::Unblockable)
+		&& FMath::RandBool();
 	Style = InStyle;
 	bAutoDetonate = bInAutoDetonate;
 	LingerSeconds = InLingerSeconds;
@@ -97,7 +102,12 @@ float ABabelTelegraphActor::GetFill() const
 
 FLinearColor ABabelTelegraphActor::StyleColor() const
 {
-	switch (Style)
+	EBabelTelegraphStyle Shown = Style;
+	if (bScrambled)
+	{
+		Shown = Style == EBabelTelegraphStyle::Danger ? EBabelTelegraphStyle::Unblockable : EBabelTelegraphStyle::Danger;
+	}
+	switch (Shown)
 	{
 	case EBabelTelegraphStyle::Danger:      return FLinearColor(1.f, 0.08f, 0.04f);
 	case EBabelTelegraphStyle::Unblockable: return FLinearColor(1.f, 0.45f, 0.02f);
@@ -246,7 +256,11 @@ int32 ABabelTelegraphActor::Detonate()
 	int32 NumHit = 0;
 	const bool bHarmless = Style == EBabelTelegraphStyle::Spawn || Style == EBabelTelegraphStyle::Aim;
 	ABabelCharacter* Attacker = Source.Get();
-	if (!bHarmless && Attacker && (!Attacker->IsDead() || bOutlivesSource))
+	if (bEnvironmental && !bHarmless)
+	{
+		NumHit = HitEnvironmental(EnvDamage, true);
+	}
+	else if (!bHarmless && Attacker && (!Attacker->IsDead() || bOutlivesSource))
 	{
 		const FVector Origin = GetActorLocation();
 		const FVector Forward = GetActorForwardVector();
@@ -302,6 +316,15 @@ void ABabelTelegraphActor::TickLinger(float DeltaSeconds)
 	}
 	NextLingerTick = LingerElapsed + LingerTickInterval;
 
+	if (bEnvironmental)
+	{
+		const int32 NumBurned = HitEnvironmental(EnvLingerDamage, EnvStacks > 0 && FMath::RandBool());
+		if (NumBurned > 0)
+		{
+			OnLingerTick.Broadcast(NumBurned);
+		}
+		return;
+	}
 	ABabelCharacter* Attacker = Source.Get();
 	if (!Attacker || (Attacker->IsDead() && !bOutlivesSource))
 	{
@@ -367,4 +390,49 @@ void ABabelTelegraphActor::Cancel()
 	}
 	bDetonated = true;
 	Destroy();
+}
+
+void ABabelTelegraphActor::SetEnvironmental(int32 InDamage, int32 InLingerDamage, EBabelStatus InStatus, int32 InStacks, const FString& InLabel)
+{
+	bEnvironmental = true;
+	bOutlivesSource = true;
+	EnvDamage = FMath::Max(0, InDamage);
+	EnvLingerDamage = FMath::Max(0, InLingerDamage);
+	EnvStatus = InStatus;
+	EnvStacks = FMath::Max(0, InStacks);
+	EnvLabel = InLabel;
+}
+
+int32 ABabelTelegraphActor::HitEnvironmental(int32 Damage, bool bWithStatus)
+{
+	int32 NumHit = 0;
+	const FVector Origin = GetActorLocation();
+	const FVector Forward = GetActorForwardVector();
+	for (TActorIterator<ABabelCharacter> It(GetWorld()); It; ++It)
+	{
+		ABabelCharacter* Victim = *It;
+		if (Victim->IsDead() || Victim->HasStateTag(BabelTags::State_Invulnerable))
+		{
+			continue;
+		}
+		if (Victim->GetBuild() && Victim->GetBuild()->HasAugment(EBabelAugmentEffect::HazardWalker))
+		{
+			continue;
+		}
+		const float BodyRadius = Victim->GetCapsuleComponent()->GetScaledCapsuleRadius() * 0.6f;
+		if (!BabelShapes::IsInside(Shape, Origin, Forward, Victim->GetActorLocation(), BodyRadius))
+		{
+			continue;
+		}
+		if (Damage > 0)
+		{
+			Victim->ApplyDirectDamage(Damage, nullptr, FString::Printf(TEXT("%d %s"), Damage, *EnvLabel), FLinearColor(1.f, 0.55f, 0.2f));
+		}
+		if (bWithStatus && EnvStatus != EBabelStatus::None && EnvStacks > 0 && !Victim->IsDead())
+		{
+			Victim->ApplyStatus(EnvStatus, EnvStacks, nullptr);
+		}
+		++NumHit;
+	}
+	return NumHit;
 }

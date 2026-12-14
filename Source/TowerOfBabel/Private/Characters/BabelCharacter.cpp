@@ -1130,6 +1130,19 @@ bool ABabelCharacter::TryBorrowed()
 
 bool ABabelCharacter::StartPendingSpecialMove()
 {
+	// The Architect's Silence: no special moves at all.
+	if (const ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>())
+	{
+		if (GM->IsSilenced())
+		{
+			if (IsPlayerControlled())
+			{
+				Popup(TEXT("SILENCED"), FString(), FLinearColor(0.8f, 0.8f, 0.9f));
+			}
+			PendingMoveSlot = WeaponArtSlot;
+			return false;
+		}
+	}
 	// Only cut a swing or a dash for a move that will actually come out.
 	if (!IsPendingMoveReady())
 	{
@@ -1274,11 +1287,23 @@ FBabelWeaponArt ABabelCharacter::BeginSpecialMove(int32& OutSlot)
 	const float Now = GetWorld()->GetTimeSeconds();
 
 	float StaminaScale = 1.f;
+	float CooldownScale = 1.f;
+	const FName MoveKey = bUltimate ? FName(TEXT("Ultimate")) : (bBorrowed ? FName(TEXT("Borrowed")) : (bSkill ? FName(*FString::Printf(TEXT("Skill%d"), OutSlot)) : FName(TEXT("Art"))));
 	if (Intrinsics)
 	{
-		const FName MoveKey = bUltimate ? FName(TEXT("Ultimate")) : (bBorrowed ? FName(TEXT("Borrowed")) : (bSkill ? FName(*FString::Printf(TEXT("Skill%d"), OutSlot)) : FName(TEXT("Art"))));
 		StaminaScale = Intrinsics->OnMoveCast(Move, MoveKey);
 	}
+	// The Hall of Scribes: saying the same thing twice costs more.
+	if (const ABabelGameMode* RuleGM = GetWorld()->GetAuthGameMode<ABabelGameMode>())
+	{
+		if (RuleGM->GetFloorRule() == EBabelFloorRule::RepeatTax && MoveKey == LastSpecialKey && !bUltimate)
+		{
+			StaminaScale *= 1.5f;
+			CooldownScale = 1.35f;
+			Popup(TEXT("REPEATED"), TEXT("+50% stamina, longer cooldown"), FLinearColor(0.95f, 0.85f, 0.5f));
+		}
+	}
+	LastSpecialKey = MoveKey;
 
 	StopBlocking();
 	SpendStamina(Move.StaminaCost * StaminaScale);
@@ -1310,11 +1335,11 @@ FBabelWeaponArt ABabelCharacter::BeginSpecialMove(int32& OutSlot)
 	}
 	else if (bSkill)
 	{
-		SkillReadyTimes[OutSlot] = Now + Move.Cooldown;
+		SkillReadyTimes[OutSlot] = Now + Move.Cooldown * CooldownScale;
 	}
 	else
 	{
-		WeaponArtReadyTime = Now + Move.Cooldown;
+		WeaponArtReadyTime = Now + Move.Cooldown * CooldownScale;
 	}
 	FaceBestTarget();
 	GetCharacterMovement()->StopMovementImmediately();
@@ -1795,6 +1820,7 @@ void ABabelCharacter::ApplyDirectDamage(int32 Amount, ABabelCharacter* Source, c
 	{
 		return;
 	}
+	bLastHitCrit = false;
 	float NewHealth = FMath::Max(0.f, GetHealth() - Amount);
 	if (NewHealth <= 0.f)
 	{
@@ -2225,6 +2251,19 @@ bool ABabelCharacter::TryDeathSave(float& InOutHealth)
 	{
 		return false;
 	}
+	// The Foundations: the builders' ghosts reform once, unless a crit put them down.
+	if (!UsesChampionBuild() && !bReformed && !bLastHitCrit)
+	{
+		const ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>();
+		if (GM && GM->GetFloorRule() == EBabelFloorRule::Reform)
+		{
+			bReformed = true;
+			InOutHealth = GetMaxHealth() * 0.4f;
+			Popup(TEXT("REFORMS"), TEXT("crit it to keep it down"), FLinearColor(0.6f, 0.85f, 1.f));
+			FlashHit(FLinearColor(0.5f, 0.8f, 1.f) * 3.f, 0.4f);
+			return true;
+		}
+	}
 	// Seraph's Vigil (4): once per duel, a killing blow leaves you at 1 HP.
 	if (Build->HasSetBonus(EBabelSetId::SeraphsVigil, 4) && !bDeathSaveUsed)
 	{
@@ -2372,6 +2411,7 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 	AddVictimDice(Attacker, Attack, Ctx, bShatter);
 	Ctx.DefenseRating = GetDefenseRating(Attack.DamageType);
 	FBabelRollResult Roll = BabelDice::RollAttack(Attack, Attacker->GetStats(), Ctx, DamageRng);
+	bLastHitCrit = Roll.bCrit;
 	FBabelDamageResult& Result = Roll.Damage;
 	EBabelHitOutcome Outcome = bRiposte ? EBabelHitOutcome::Riposte : EBabelHitOutcome::Hit;
 	++Attacker->LandedHitCounter;

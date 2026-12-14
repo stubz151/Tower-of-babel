@@ -1,5 +1,7 @@
 #include "UI/BabelHUD.h"
 
+#include "Game/BabelSaveGame.h"
+
 #include "Characters/BabelCharacter.h"
 #include "Characters/BabelEnemyCharacter.h"
 #include "Core/BabelTags.h"
@@ -1176,6 +1178,26 @@ void ABabelHUD::DrawChampionSelect(float SW, float SH)
 		DrawText(Trait.Synergy.ToString(), Dim, PX + 24.f, Y + 4.f, GEngine->GetSmallFont());
 	}
 
+	// What the Tower remembers: this champion's record, and whose colours fly over the hall.
+	if (const UBabelSaveGame* Save = GM->GetSave())
+	{
+		const FBabelChampionRecord* Rec = Save->FindRecord(C.Id);
+		const FString RecText = Rec && Rec->Runs > 0
+			? FString::Printf(TEXT("Climbs %d    Summits %d    Best floor %d"), Rec->Runs, Rec->Wins, Rec->BestFloor)
+			: FString(TEXT("Has never climbed"));
+		DrawCentered(RecText, Dim, SW * 0.5f, PY + PH - 48.f, GEngine->GetSmallFont());
+
+		const FName Conqueror = Save->GetConqueror();
+		if (const FBabelChampionDef* Conq = Conqueror.IsNone() ? nullptr : BabelCatalog::FindChampion(Conqueror))
+		{
+			const float BW = FMath::Min(520.f, SW * 0.5f);
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), SW * 0.5f - BW * 0.5f, SH * 0.115f + 30.f, BW, 26.f);
+			DrawRect(Conq->Tint, SW * 0.5f - BW * 0.5f, SH * 0.115f + 30.f, 6.f, 26.f);
+			DrawCentered(FString::Printf(TEXT("%s's colours fly over your hall. They wait at the Summit."), *Conq->Name.ToString()),
+				Conq->Tint * 1.4f, SW * 0.5f, SH * 0.115f + 34.f, GEngine->GetSmallFont());
+		}
+	}
+
 	DrawCentered(FString::Printf(TEXT("%d / %d"), Index + 1, All.Num()), Dim, SW * 0.5f, PY + PH - 26.f, GEngine->GetSmallFont());
 	DrawCentered(TEXT("[1] Previous     [2] Next     [3] Climb     [4] Random"), Gold, SW * 0.5f, PY + PH + 18.f, GEngine->GetMediumFont());
 }
@@ -1255,6 +1277,19 @@ void ABabelHUD::DrawFlow(ABabelCharacter* Champion, float SW, float SH)
 		{
 			DrawCentered(FString::Printf(TEXT("%s: %s"), *Trait->GetDef().Name.ToString(), *Status), Gold, SW * 0.5f, SH - 200.f, GEngine->GetSmallFont());
 		}
+	}
+
+	// The Architect's decree, while it binds.
+	if (GM->GetActiveDecree() != EBabelDecree::None)
+	{
+		const FString Text = FString::Printf(TEXT("DECREE  %s  (%.0fs)"), *ABabelGameMode::DecreeName(GM->GetActiveDecree()), GM->GetDecreeTimeLeft());
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), SW * 0.5f - 260.f, SH * 0.2f - 6.f, 520.f, 30.f);
+		DrawCentered(Text, Gold, SW * 0.5f, SH * 0.2f, GEngine->GetMediumFont());
+	}
+	// The floor's rule, always visible in small print under the top banner.
+	if (GM->GetFloorRule() != EBabelFloorRule::None && (GM->GetPhase() == EBabelRunPhase::Encounter || GM->GetPhase() == EBabelRunPhase::Duel))
+	{
+		DrawCentered(FString::Printf(TEXT("Floor rule: %s"), *GM->GetFloor().Rule.ToString()), Dim, SW * 0.5f, 14.f, GEngine->GetSmallFont());
 	}
 
 	// First floor: the moves that aren't obvious, for the first half minute.

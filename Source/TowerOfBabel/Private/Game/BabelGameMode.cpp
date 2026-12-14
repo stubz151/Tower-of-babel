@@ -13,6 +13,7 @@
 #include "Data/BabelSkillCatalog.h"
 #include "EngineUtils.h"
 #include "Game/BabelArena.h"
+#include "Game/BabelSaveGame.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerStart.h"
 #include "Kismet/GameplayStatics.h"
@@ -37,22 +38,23 @@ ABabelGameMode::ABabelGameMode()
 
 void ABabelGameMode::BuildDefaultFloors()
 {
-	auto Add = [this](const FText& Name, EBabelForce Force, const FText& Rule)
+	auto Add = [this](const FText& Name, EBabelForce Force, const FText& Rule, EBabelFloorRule RuleId)
 	{
 		FBabelFloorDef F;
 		F.Name = Name;
 		F.Force = Force;
 		F.Rule = Rule;
+		F.RuleId = RuleId;
 		Floors.Add(F);
 	};
-	Add(LOCTEXT("F1", "The Foundations"), EBabelForce::Spirit, LOCTEXT("F1R", "Ghosts of the builders reform once unless killed by a crit"));
-	Add(LOCTEXT("F2", "The Kilns"), EBabelForce::Demonic, LOCTEXT("F2R", "Fire pools spread when ignored"));
-	Add(LOCTEXT("F3", "The Hanging Terraces"), EBabelForce::Spirit, LOCTEXT("F3R", "Plants root anyone standing still"));
-	Add(LOCTEXT("F4", "The Hall of Scribes"), EBabelForce::Angelic, LOCTEXT("F4R", "Repeating an ability costs more"));
-	Add(LOCTEXT("F5", "The Confusion"), EBabelForce::Demonic, LOCTEXT("F5R", "Telegraphs scramble"));
-	Add(LOCTEXT("F6", "The Stair of Stars"), EBabelForce::Angelic, LOCTEXT("F6R", "Light beams sweep the floor"));
-	Add(LOCTEXT("F7", "The Unfinished Crown"), EBabelForce::Neutral, LOCTEXT("F7R", "Angels, demons and spirits fight each other"));
-	Add(LOCTEXT("F8", "The Summit"), EBabelForce::Neutral, LOCTEXT("F8R", "The Architect watches the last duel"));
+	Add(LOCTEXT("F1", "The Foundations"), EBabelForce::Spirit, LOCTEXT("F1R", "The dead reform once, unless the killing blow is a crit"), EBabelFloorRule::Reform);
+	Add(LOCTEXT("F2", "The Kilns"), EBabelForce::Demonic, LOCTEXT("F2R", "Fire pools rise and spread when left alone"), EBabelFloorRule::EmberPools);
+	Add(LOCTEXT("F3", "The Hanging Terraces"), EBabelForce::Spirit, LOCTEXT("F3R", "Vines root anyone standing still"), EBabelFloorRule::Roots);
+	Add(LOCTEXT("F4", "The Hall of Scribes"), EBabelForce::Angelic, LOCTEXT("F4R", "Repeating an ability costs more"), EBabelFloorRule::RepeatTax);
+	Add(LOCTEXT("F5", "The Confusion"), EBabelForce::Demonic, LOCTEXT("F5R", "Telegraph colours lie: trust the sound"), EBabelFloorRule::Scramble);
+	Add(LOCTEXT("F6", "The Stair of Stars"), EBabelForce::Angelic, LOCTEXT("F6R", "Light beams sweep the floor"), EBabelFloorRule::Beams);
+	Add(LOCTEXT("F7", "The Unfinished Crown"), EBabelForce::Neutral, LOCTEXT("F7R", "Angels, demons and spirits fight each other"), EBabelFloorRule::ForcesWar);
+	Add(LOCTEXT("F8", "The Summit"), EBabelForce::Neutral, LOCTEXT("F8R", "The Architect speaks decrees that bind both duelists"), EBabelFloorRule::Decrees);
 }
 
 const FBabelFloorDef& ABabelGameMode::GetFloor() const
@@ -152,6 +154,8 @@ void ABabelGameMode::StartPlay()
 	}
 
 	FloorIndex = 0;
+	SaveData = UBabelSaveGame::LoadOrCreate();
+	bRunRecorded = false;
 	if (bChampionSelect && SelectedChampion.IsNone())
 	{
 		Phase = EBabelRunPhase::ChampionSelect;
@@ -302,6 +306,7 @@ void ABabelGameMode::StartFloor()
 	WaveReserve.Reset();
 	WaveIndex = 0;
 	FloorEarnings = 0;
+	StartFloorRule();
 
 	if (ABabelCharacter* Player = GetPlayerChampion())
 	{
@@ -615,6 +620,14 @@ void ABabelGameMode::SpawnEnemyAt(FName EnemyId, FVector Location, bool bSummone
 	// Each floor: +15% health and +1 damage every two floors.
 	Enemy->SetFloorScale(1.f + 0.15f * FloorIndex, FloorIndex / 2);
 	UGameplayStatics::FinishSpawningActor(Enemy, Xf);
+	if (GetFloorRule() == EBabelFloorRule::ForcesWar)
+	{
+		// Each force on its own side: their slams and volleys catch each other too.
+		if (const FBabelEnemyDef* Def = BabelEnemyCatalog::FindEnemy(EnemyId))
+		{
+			Enemy->SetTeam(2 + static_cast<int32>(Def->Force));
+		}
+	}
 	AliveEnemies.Add(Enemy);
 }
 
@@ -772,7 +785,11 @@ void ABabelGameMode::SpawnRival()
 	const FTransform SpawnTransform((-ToCenter).Rotation(), Location);
 
 	const bool bSummit = FloorIndex >= Floors.Num() - 1;
-	const FName ChampionId = RivalOrder[FloorIndex % RivalOrder.Num()];
+	// The last champion to beat you waits at the Summit, and remembers how.
+	const FName PlayerId = GetPlayerChampion() ? GetPlayerChampion()->GetChampionId() : NAME_None;
+	const FName Conqueror = SaveData ? SaveData->GetConqueror() : NAME_None;
+	const bool bConquerorRival = bSummit && !Conqueror.IsNone() && Conqueror != PlayerId && BabelCatalog::FindChampion(Conqueror) != nullptr;
+	const FName ChampionId = bConquerorRival ? Conqueror : RivalOrder[FloorIndex % RivalOrder.Num()];
 
 	ABabelCharacter* Rival = GetWorld()->SpawnActorDeferred<ABabelCharacter>(RivalClass, SpawnTransform, nullptr, nullptr,
 		ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
@@ -788,7 +805,7 @@ void ABabelGameMode::SpawnRival()
 	// Scale the rival: a level per floor (+2 at the summit), augments from the floor's force, extra gear.
 	if (UBabelBuildComponent* Build = Rival->GetBuild())
 	{
-		const int32 Levels = FloorIndex + (bSummit ? 2 : 0);
+		const int32 Levels = FloorIndex + (bSummit ? 2 : 0) + (bConquerorRival ? 1 : 0);
 		for (int32 i = 0; i < Levels; ++i)
 		{
 			Build->GainLevel();
@@ -857,6 +874,7 @@ void ABabelGameMode::OnChampionDied(ABabelCharacter* Victim, ABabelCharacter* Ki
 		Banner = FString::Printf(TEXT("%s has fallen on %s."),
 			*Victim->GetChampionName().ToString(), *GetFloor().Name.ToString());
 		ReportCombat(Banner);
+		RecordRunEnd(false, Killer);
 		return;
 	}
 
@@ -871,6 +889,31 @@ void ABabelGameMode::OnChampionDied(ABabelCharacter* Victim, ABabelCharacter* Ki
 	GetWorldTimerManager().SetTimer(PhaseTimer, this, &ABabelGameMode::EndDuelWon, 1.5f, false);
 }
 
+void ABabelGameMode::RecordRunEnd(bool bWon, ABabelCharacter* Killer)
+{
+	if (bRunRecorded || !SaveData)
+	{
+		return;
+	}
+	bRunRecorded = true;
+	const ABabelCharacter* Player = GetPlayerChampion();
+	const FName PlayerId = Player ? Player->GetChampionId() : SelectedChampion;
+	// Only a rival champion can take your hall; waves and hazards just end the climb.
+	const bool bRivalKill = Killer && !Cast<ABabelEnemyCharacter>(Killer) && !Killer->IsPlayerControlled();
+	const FName PreviousConqueror = SaveData->GetConqueror();
+	SaveData->RecordRun(PlayerId, FloorIndex + 1, bWon, bRivalKill ? Killer->GetChampionId() : NAME_None);
+	SaveData->Save();
+
+	if (bWon && !PreviousConqueror.IsNone())
+	{
+		ReportCombat(TEXT("Your banner flies over the hall again."));
+	}
+	else if (!bWon && SaveData->GetConqueror() != PreviousConqueror && !SaveData->GetConqueror().IsNone())
+	{
+		ReportCombat(FString::Printf(TEXT("%s's colours now fly over your hall."), *Killer->GetChampionName().ToString()));
+	}
+}
+
 void ABabelGameMode::EndDuelWon()
 {
 	++RunStats.RivalsBeaten;
@@ -880,6 +923,7 @@ void ABabelGameMode::EndDuelWon()
 		Phase = EBabelRunPhase::Victory;
 		RunStats.EndRealTime = static_cast<float>(FPlatformTime::Seconds());
 		Banner = TEXT("The Architect hears your tongue. The Tower is yours.");
+		RecordRunEnd(true, nullptr);
 		return;
 	}
 	BeginRewards();

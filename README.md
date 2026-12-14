@@ -362,6 +362,29 @@ Every sound is a **cue** (`EBabelSoundCue`, 33 of them) that code asks for by me
 - **Adaptive music.** Give the sound set four looping stems that share a tempo and length: Calm, Combat, Danger and Rival. They play in sync and mix by **combat intensity**, which goes up with how full the field is and how low your health is. Calm and Combat crossfade at equal power, Danger comes in on top when it's bad, and the Rival theme takes over during duels. Intensity rises fast and falls slowly.
 - **Low health.** Below 30% health a heartbeat starts and speeds up as you get closer to death, and the music muffles through a closing low-pass filter.
 
+## Floor rules
+
+Every floor has one rule that changes how you fight there (Game/BabelGameMode_FloorRules.cpp).
+
+| Floor | Rule |
+|---|---|
+| 1 The Foundations | Reform: the dead get up once at 40% health, unless a crit killed them |
+| 2 The Kilns | Ember pools rise every 5s, burn whoever stands in them, and spread once if left alone (max 7) |
+| 3 The Hanging Terraces | Roots: stand still for 1.8s and vines chill you |
+| 4 The Hall of Scribes | Repeat tax: casting the same move twice in a row costs 1.5x stamina and 1.35x cooldown |
+| 5 The Confusion | Danger and unblockable telegraph colours can be swapped: trust the sound |
+| 6 The Stair of Stars | Light beams sweep through the arena near you |
+| 7 The Unfinished Crown | Angels, demons and spirits fight each other as well as you |
+| 8 The Summit | The Architect speaks decrees during the duel: Silence, Fervor, Stillness, Clarity |
+
+Hazards hit everyone, rivals and enemies included, so luring a rival into a pool or a beam is a real tactic.
+
+## Between runs: the conqueror
+
+The Tower remembers (Game/BabelSaveGame, slot `BabelTower`): climbs, summits and best floor per champion.
+When a rival champion kills you, their colours fly over your hall. Champion select shows their banner,
+and they wait for you at the Summit one level stronger, until you win a climb and take the hall back.
+
 ## Code map
 
 | Path | What it does |

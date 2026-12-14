@@ -73,6 +73,18 @@ public:
 	 */
 	void SetLingerHit(const FBabelAttack& InLingerHit);
 
+	/**
+	 * The floor itself: no source, hits everyone (any team) with flat damage, a status, and a lingering burn.
+	 * Dodge i-frames still avoid it; Hazard Walker is immune.
+	 */
+	void SetEnvironmental(int32 InDamage, int32 InLingerDamage, EBabelStatus InStatus, int32 InStacks, const FString& InLabel);
+
+	/**
+	 * The Confusion: enemy telegraphs show a random danger colour (red or orange), so only the sound tells you
+	 * whether you can block. Set by the game mode per floor.
+	 */
+	static bool bScrambleStyles;
+
 	/** Still lands (and lingers) after its source dies: death explosions, fire left by a corpse. */
 	void SetOutlivesSource(bool bOn) { bOutlivesSource = bOn; }
 
@@ -87,6 +99,8 @@ protected:
 
 	void RebuildMesh(UProceduralMeshComponent* Mesh, float Fill, const FLinearColor& Color, int32 Section);
 	FLinearColor StyleColor() const;
+	/** Environmental damage to everyone inside. Returns how many were hurt. */
+	int32 HitEnvironmental(int32 Damage, bool bWithStatus);
 	void TickLinger(float DeltaSeconds);
 
 	UPROPERTY(VisibleAnywhere)
@@ -123,6 +137,13 @@ private:
 	FBabelAttack LingerHit;
 	bool bCustomLingerHit = false;
 	bool bOutlivesSource = false;
+	bool bEnvironmental = false;
+	bool bScrambled = false;
+	int32 EnvDamage = 0;
+	int32 EnvLingerDamage = 0;
+	EBabelStatus EnvStatus = EBabelStatus::None;
+	int32 EnvStacks = 0;
+	FString EnvLabel;
 	TWeakObjectPtr<ABabelCharacter> Source;
 	int32 OwnerTeam = 1;
 	EBabelTelegraphStyle Style = EBabelTelegraphStyle::Danger;

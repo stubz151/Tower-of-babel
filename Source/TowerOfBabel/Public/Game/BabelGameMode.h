@@ -11,6 +11,7 @@ class ABabelCharacter;
 class ABabelArena;
 class ABabelEnemyCharacter;
 class UBabelBuildComponent;
+class UBabelSaveGame;
 
 USTRUCT()
 struct FBabelCombatLogLine
@@ -34,6 +35,32 @@ struct FBabelHitPopup
 	float Time = 0.f;
 };
 
+/** Each floor's rule: the thing that makes fighting there different. */
+UENUM(BlueprintType)
+enum class EBabelFloorRule : uint8
+{
+	None,
+	Reform,      // Foundations: the dead reform once unless the killing blow was a crit
+	EmberPools,  // Kilns: fire pools rise and spread when left alone
+	Roots,       // Hanging Terraces: anyone standing still is rooted (chilled)
+	RepeatTax,   // Hall of Scribes: casting the same move twice in a row costs more
+	Scramble,    // Confusion: telegraph colours lie; trust the sound
+	Beams,       // Stair of Stars: light beams sweep the floor
+	ForcesWar,   // Unfinished Crown: angels, demons and spirits hit each other too
+	Decrees      // Summit: the Architect speaks decrees that bind both duelists
+};
+
+/** The Architect's decrees on the Summit. */
+UENUM(BlueprintType)
+enum class EBabelDecree : uint8
+{
+	None,
+	Silence,   // no arts, skills, ultimates or borrowed moves
+	Fervor,    // both hit harder
+	Stillness, // both lose their dashes
+	Clarity    // both crit far more often
+};
+
 /** One floor of the climb (design doc floor table). */
 USTRUCT(BlueprintType)
 struct FBabelFloorDef
@@ -43,6 +70,7 @@ struct FBabelFloorDef
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Floor") FText Name;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Floor") EBabelForce Force = EBabelForce::Neutral;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Floor") FText Rule;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Floor") EBabelFloorRule RuleId = EBabelFloorRule::None;
 };
 
 UENUM(BlueprintType)
@@ -153,6 +181,7 @@ public:
 	int32 GetFloorIndex() const { return FloorIndex; }
 
 	int32 GetNumFloors() const { return Floors.Num(); }
+	const TArray<FBabelFloorDef>& GetFloors() const { return Floors; }
 	const FBabelFloorDef& GetFloor() const;
 	FString GetFloorTitle() const;
 
@@ -164,11 +193,23 @@ public:
 
 	ABabelCharacter* GetCurrentRival() const { return CurrentRival.Get(); }
 
+	// ---- Floor rules ----
+	EBabelFloorRule GetFloorRule() const;
+	EBabelDecree GetActiveDecree() const;
+	/** Silence decree: no special moves right now. */
+	bool IsSilenced() const { return GetActiveDecree() == EBabelDecree::Silence; }
+	/** Seconds left on the decree, for the HUD. */
+	float GetDecreeTimeLeft() const;
+	static FString DecreeName(EBabelDecree Decree);
+
 	// ---- Champion select ----
 	/** The champion card highlighted on the select screen. */
 	int32 GetChampionSelectIndex() const { return ChampionSelectIndex; }
 	/** Who climbs this run (from the level's options), or None before a pick. */
 	FName GetSelectedChampion() const { return SelectedChampion; }
+
+	/** What the Tower remembers between climbs (records, the conqueror). */
+	const UBabelSaveGame* GetSave() const { return SaveData; }
 
 	// ---- Pause menu ----
 	bool IsPauseMenuOpen() const { return bPauseMenuOpen; }
@@ -340,9 +381,32 @@ private:
 	/** Reload the level for a fresh climb, as Champion (None: back to champion select). */
 	void OpenClimb(FName Champion);
 	void BeginClimb();
+	/** Four times a second while a floor's fight runs: the floor rule's hazards and bookkeeping. */
+	void TickFloorRule();
+	void StartFloorRule();
+	void SpawnEmberPool(const FVector& At);
+	void SpawnBeam();
+	void SpeakDecree();
+	FVector RandomArenaPoint(float MinFromPlayer, float MaxFromPlayer);
 	ABabelCharacter* GetPlayerChampion() const;
 
 	FBabelRunStats RunStats;
+	UPROPERTY(Transient)
+	TObjectPtr<UBabelSaveGame> SaveData;
+	bool bRunRecorded = false;
+	void RecordRunEnd(bool bWon, ABabelCharacter* Killer);
+	FTimerHandle FloorRuleTimer;
+	float NextHazardTime = 0.f;
+	struct FEmberPool
+	{
+		TWeakObjectPtr<class ABabelTelegraphActor> Pool;
+		float SpawnedAt = 0.f;
+		bool bSpread = false;
+	};
+	TArray<FEmberPool> EmberPools;
+	TMap<TWeakObjectPtr<ABabelCharacter>, float> StillTime;
+	EBabelDecree ActiveDecree = EBabelDecree::None;
+	float DecreeUntil = 0.f;
 	FName SelectedChampion;
 	int32 ChampionSelectIndex = 0;
 	bool bPauseMenuOpen = false;

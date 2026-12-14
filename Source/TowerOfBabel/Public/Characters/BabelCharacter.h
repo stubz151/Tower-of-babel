@@ -301,6 +301,10 @@ public:
 	void SetWindupMultiplier(float Value) { WindupMultiplier = FMath::Max(0.5f, Value); }
 	int32 GetAttackSerial() const { return AttackSerial; }
 	int32 GetTeam() const { return Team; }
+	/** The Unfinished Crown puts each force on its own side. */
+	void SetTeam(int32 InTeam) { Team = InTeam; }
+	/** Stillness decree: every dash charge gone (they refill as normal). */
+	void DrainDashCharges() { DashCharges.Charges = 0; DashCharges.Progress = 0.f; }
 	const FText& GetChampionName() const { return ChampionName; }
 	const FBabelStats& GetStats() const { return Stats; }
 	FVector GetLastMoveDirection() const { return LastMoveDirection; }
@@ -609,6 +613,11 @@ private:
 	bool bAttackHitLanded = false;
 	bool bCurrentAttackHeavy = false;
 	bool bCurrentDashStrike = false;
+	/** The last hit that landed on us was a crit (the Foundations' dead stay down only for crits). */
+	bool bLastHitCrit = false;
+	bool bReformed = false;
+	/** The last special move cast, for the Hall of Scribes' repeat tax. */
+	FName LastSpecialKey;
 	ECollisionResponse SavedPawnResponse = ECR_Block;
 	FBabelWeaponArt BorrowedMove;
 	int32 BorrowedUses = 0;
