@@ -464,6 +464,34 @@ Added in this pass:
 - **The run:** coins for gold, a level-up arpeggio, a purse and chime at the Broker, stone steps when you take a
   stair, menu ticks, and a wordless murmur under champion lines.
 
+## The swing rig (player attacks)
+
+Until real attack clips exist, every light-chain step and heavy has a keyed shape per weapon (Combat/BabelSwingPose),
+so a chain reads as forehand, backhand, finisher instead of one nod repeated:
+
+| Weapon | Chain | Heavy |
+|---|---|---|
+| Blades | slash right, slash left, thrust | overhead chop |
+| Blunt | slash right, slash left, overhead | overhead (bigger) |
+| Polearms | thrust, slash, thrust | full spin |
+| Bows / Thrown / Focus | draw / throw / cast | the same, deeper |
+| Instruments | strum | overhead |
+| Cards | flick, backhand flick, flick | throw |
+| Natural | claw, claw, bite | tail spin |
+
+Wind-up eases into the coil over the attack's real windup (lights coil fast, heavies load slowly), the release is
+held for a beat on contact (0.08 s light, 0.14 s heavy), then the body follows through and returns to guard a
+little after the recovery so chains blend. Heavies coil deeper and crouch lower. Cancelling out of a wind-up drops
+the coil at once. The same pose channels go to the AnimBP (`CastPose`), so authored clips can layer on later.
+A dash strike uses the finisher's thrust shape.
+
+## Choosing abilities
+
+Every skill has a role derived from what it does: **DAMAGE**, **MOVEMENT** (dashes, leaps, blinks), **CONTROL**
+(zones, rings, pulls, slows) or **GUARD** (war cries, heals, armour). Skill cards show the role. Offers steer
+you toward a rounded bar: a new skill whose role you don't have yet is 1.8x as likely, every offer has a new
+skill while you have a free slot, and once you know skills, one card always deepens one of them.
+
 ## Between runs: the conqueror
 
 The Tower remembers (Game/BabelSaveGame, slot `BabelTower`): climbs, summits and best floor per champion.

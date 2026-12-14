@@ -846,3 +846,42 @@ namespace BabelSkills
 }
 
 #undef LOCTEXT_NAMESPACE
+
+EBabelSkillRole BabelSkills::RoleOf(const FBabelWeaponArt& Move)
+{
+	switch (Move.Kind)
+	{
+	case EBabelArtKind::Dash:
+	case EBabelArtKind::Leap:
+	case EBabelArtKind::Blink:
+		return EBabelSkillRole::Movement;
+	case EBabelArtKind::Warcry:
+		return EBabelSkillRole::Guard;
+	case EBabelArtKind::Zone:
+	case EBabelArtKind::Nova:
+		return EBabelSkillRole::Control;
+	default:
+		break;
+	}
+	if (Move.HealPerHit > 0.f || Move.Buff.HealOnCast > 0.f || Move.Buff.bHyperArmor || Move.Buff.DefenseBonus > 0.f)
+	{
+		return EBabelSkillRole::Guard;
+	}
+	const EBabelStatus Status = Move.Hit.OnHitStatus.Status;
+	if (Move.Hit.Knockback < 0.f || (Move.Hit.OnHitStatus.IsSet() && Status == EBabelStatus::Chill))
+	{
+		return EBabelSkillRole::Control;
+	}
+	return EBabelSkillRole::Damage;
+}
+
+FString BabelSkills::RoleName(EBabelSkillRole Role)
+{
+	switch (Role)
+	{
+	case EBabelSkillRole::Movement: return TEXT("MOVEMENT");
+	case EBabelSkillRole::Control: return TEXT("CONTROL");
+	case EBabelSkillRole::Guard: return TEXT("GUARD");
+	default: return TEXT("DAMAGE");
+	}
+}

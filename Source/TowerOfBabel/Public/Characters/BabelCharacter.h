@@ -15,6 +15,7 @@
 #include "Data/BabelEconomyTypes.h"
 #include "Movement/BabelFlow.h"
 #include "Combat/BabelCastStyle.h"
+#include "Combat/BabelSwingPose.h"
 #include "BabelCharacter.generated.h"
 
 class UAbilitySystemComponent;
@@ -627,6 +628,16 @@ private:
 	float CastRecovery = 0.5f;
 	EBabelCastStyle ActiveCastStyle = EBabelCastStyle::Auto;
 	bool bCastFromMontage = false;
+
+	// ---- Swing rig (light chain and heavy, without montages) ----
+	/** The pose of the current swing, or neutral. */
+	FBabelCastPose GetSwingPose() const;
+	int32 SwingPoseStep = 0;       // chain step of the swing in flight, -1 for a heavy
+	EBabelSwingArc SwingArc = EBabelSwingArc::SlashRight;
+	bool bSwingPoseActive = false;
+	bool bSwingHeavy = false;
+	float SwingHitTime = -1.f;     // world time the swing connected (or whiffed)
+	float SwingRecovery = 0.4f;
 
 	TWeakObjectPtr<ABabelCharacter> LockTarget;
 	FGameplayAbilitySpecHandle BlockSpecHandle;

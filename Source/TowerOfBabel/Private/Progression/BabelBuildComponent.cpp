@@ -1186,6 +1186,17 @@ TArray<FName> UBabelBuildComponent::RollSkillChoices(int32 Count, EBabelForce Fl
 	TArray<FCandidate> RankPool;
 
 	const FBabelChampionDef* Champ = GetChampion();
+	// The roles your bar already covers: new skills that fill a gap are offered more (a bar of four nukes and no
+	// way out is a trap the offers should steer you away from, not into).
+	TSet<EBabelSkillRole> HaveRoles;
+	for (const FBabelLearnedSkill& L : Skills)
+	{
+		FBabelWeaponArt Built;
+		if (BabelSkills::BuildMove(L, Built))
+		{
+			HaveRoles.Add(BabelSkills::RoleOf(Built));
+		}
+	}
 	for (const FBabelSkillDef& Def : BabelSkillCatalog::Skills())
 	{
 		if (const FBabelLearnedSkill* Learned = FindLearnedSkill(Def.Id))
@@ -1209,6 +1220,10 @@ TArray<FName> UBabelBuildComponent::RollSkillChoices(int32 Count, EBabelForce Fl
 		if (Def.Requirement.NumStatsRequired() >= 2)
 		{
 			Weight *= 1.3f; // cross-school skills reward a split build
+		}
+		if (!HaveRoles.Contains(BabelSkills::RoleOf(Def.Move)))
+		{
+			Weight *= 1.8f;
 		}
 		NewPool.Add({ Def.Id, Weight });
 	}
@@ -1238,6 +1253,11 @@ TArray<FName> UBabelBuildComponent::RollSkillChoices(int32 Count, EBabelForce Fl
 	if (Count > 0 && NewPool.Num() > 0)
 	{
 		Picks.Add(Draw(NewPool));
+	}
+	// And once you have skills, always one chance to deepen what you have (Dota's level-up choice).
+	if (Picks.Num() < Count && Count >= 3 && RankPool.Num() > 0)
+	{
+		Picks.Add(Draw(RankPool));
 	}
 	TArray<FCandidate> Rest = MoveTemp(NewPool);
 	Rest.Append(RankPool);

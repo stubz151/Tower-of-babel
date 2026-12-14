@@ -486,7 +486,7 @@ void ABabelCharacter::Tick(float DeltaSeconds)
 	// Champions coil into their wind-ups a little; enemies drive their own anticipation.
 	if (UsesChampionBuild())
 	{
-		ProceduralAnim->SetAnticipation(GetWindupAlpha() * 0.6f);
+		ProceduralAnim->SetAnticipation(GetWindupAlpha() * 0.25f); // the swing rig carries the coil now
 	}
 
 #if ENABLE_DRAW_DEBUG
@@ -746,9 +746,13 @@ void ABabelCharacter::TickFlow(float DeltaSeconds)
 FBabelCastPose ABabelCharacter::GetCastPose(EBabelCastPhase& OutPhase) const
 {
 	OutPhase = EBabelCastPhase::None;
-	if (!bMoveActive || !GetWorld())
+	if (!GetWorld())
 	{
 		return FBabelCastPose();
+	}
+	if (!bMoveActive)
+	{
+		return GetSwingPose();
 	}
 	return BabelCast::Evaluate(ActiveCastStyle, GetWorld()->GetTimeSeconds() - MoveBeganAt, CastWindup, CastRecovery, OutPhase);
 }
@@ -760,7 +764,7 @@ void ABabelCharacter::TickCastPose()
 		return;
 	}
 	EBabelCastPhase Phase = EBabelCastPhase::None;
-	const FBabelCastPose Pose = bCastFromMontage ? FBabelCastPose() : GetCastPose(Phase);
+	const FBabelCastPose Pose = (bMoveActive && bCastFromMontage) ? FBabelCastPose() : GetCastPose(Phase);
 	// Skinned bodies get a softer version: the AnimBP reads the same pose at full strength.
 	const float Scale = UsesChampionBuild() ? 0.6f : 1.f;
 	ProceduralAnim->SetCastPose(Pose.Lean * Scale, Pose.Twist * Scale, Pose.Crouch * Scale, Pose.Stretch * Scale);
@@ -2003,6 +2007,7 @@ FBabelAttack ABabelCharacter::ConsumeNextAttack(bool bHeavy)
 	{
 		ComboIndex = 0;
 		bNextAttackIsDashStrike = false;
+		SwingPoseStep = -1;
 		return HeavyAttack;
 	}
 
@@ -2013,6 +2018,7 @@ FBabelAttack ABabelCharacter::ConsumeNextAttack(bool bHeavy)
 		bNextAttackIsDashStrike = false;
 		ComboIndex = LightCombo.Num() > 1 ? 1 : 0;
 		++LightAttackCounter;
+		SwingPoseStep = 2; // out of a dash: the thrusting finisher shape
 		return BabelFlow::MakeDashStrike(LightCombo[0]);
 	}
 	// Starting fresh, or paused too long after the last swing: back to the first hit.
@@ -2021,6 +2027,7 @@ FBabelAttack ABabelCharacter::ConsumeNextAttack(bool bHeavy)
 		ComboIndex = 0;
 	}
 	const FBabelAttack Attack = LightCombo[ComboIndex % LightCombo.Num()];
+	SwingPoseStep = ComboIndex % LightCombo.Num();
 	ComboIndex = (ComboIndex + 1) % LightCombo.Num();
 	++LightAttackCounter;
 	return Attack;
@@ -2029,6 +2036,10 @@ FBabelAttack ABabelCharacter::ConsumeNextAttack(bool bHeavy)
 void ABabelCharacter::NotifyAttackFinished(bool bWasCancelled)
 {
 	bAttackInProgress = false;
+	if (bWasCancelled && SwingHitTime < 0.f)
+	{
+		bSwingPoseActive = false; // cancelled out of the wind-up: drop the coil at once
+	}
 	LastAttackEndTime = GetWorld()->GetTimeSeconds();
 }
 
@@ -2111,6 +2122,12 @@ void ABabelCharacter::BeginAttack(const FBabelAttack& Attack)
 	}
 	WindupStartTime = GetWorld()->GetTimeSeconds();
 	HitExpectedTime = WindupStartTime + Attack.Windup * WindupMultiplier;
+	// The swing rig: an arc for this weapon and chain step, unless a montage is animating it.
+	bSwingPoseActive = Attack.Montage == nullptr;
+	bSwingHeavy = Attack.bIsHeavy;
+	SwingArc = BabelSwingPose::ArcFor(GetWeaponFamily(), Attack.bIsHeavy ? -1 : SwingPoseStep);
+	SwingHitTime = -1.f;
+	SwingRecovery = FMath::Max(0.1f, Attack.Recovery);
 	bTelegraphing = true;
 	GetCharacterMovement()->StopMovementImmediately();
 	if (Attack.bIsHeavy)
@@ -2129,6 +2146,7 @@ void ABabelCharacter::PerformAttackHit(const FBabelAttack& Attack)
 {
 	bTelegraphing = false;
 	bAttackHitLanded = true; // from here the swing's recovery may be cancelled
+	SwingHitTime = GetWorld()->GetTimeSeconds();
 	UBabelAudioSubsystem::Play(this, Attack.bIsHeavy ? EBabelSoundCue::SwingHeavy : EBabelSoundCue::SwingLight, GetActorLocation(),
 		Attack.bIsHeavy ? 1.f : 0.85f);
 
@@ -2751,4 +2769,28 @@ void ABabelCharacter::NotifyKilledOther(ABabelCharacter* Victim)
 		}
 		Popup(TEXT("BLOODRUSH"), FString::Printf(TEXT("-%.0fs cooldowns"), Rush), FLinearColor(0.9f, 0.15f, 0.1f));
 	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Swing rig
+
+FBabelCastPose ABabelCharacter::GetSwingPose() const
+{
+	if (!bSwingPoseActive || !GetWorld())
+	{
+		return FBabelCastPose();
+	}
+	if (SwingHitTime < 0.f)
+	{
+		return BabelSwingPose::Evaluate(SwingArc, EBabelSwingPhase::Windup, GetWindupAlpha(), bSwingHeavy);
+	}
+	const float Since = GetWorld()->GetTimeSeconds() - SwingHitTime;
+	const float Hold = BabelSwingPose::ReleaseHold(bSwingHeavy);
+	if (Since < Hold)
+	{
+		return BabelSwingPose::Evaluate(SwingArc, EBabelSwingPhase::Release, Since / Hold, bSwingHeavy);
+	}
+	const float Settle = FMath::Max(0.05f, SwingRecovery - Hold) + 0.15f; // a touch past the recovery, so a chain blends
+	const float Alpha = (Since - Hold) / Settle;
+	return Alpha >= 1.f ? FBabelCastPose() : BabelSwingPose::Evaluate(SwingArc, EBabelSwingPhase::Recover, Alpha, bSwingHeavy);
 }

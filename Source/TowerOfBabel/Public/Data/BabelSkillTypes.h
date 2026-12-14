@@ -104,8 +104,23 @@ struct FBabelLearnedSkill
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Skill") int32 Rune = INDEX_NONE;
 };
 
+/**
+ * What a skill does for your build, Hades/Dota style: the job it fills on your bar. Derived from the move, so a
+ * rune that changes the move can change its role. Offers favour roles your bar doesn't have yet.
+ */
+enum class EBabelSkillRole : uint8
+{
+	Damage,   // hits hard: bursts, waves, thrusts, volleys
+	Movement, // gets you somewhere: dashes, leaps, blinks
+	Control,  // shapes the fight: pulls, slows, zones, rings
+	Guard     // keeps you alive: war cries, heals, armour
+};
+
 namespace BabelSkills
 {
+	TOWEROFBABEL_API EBabelSkillRole RoleOf(const FBabelWeaponArt& Move);
+	TOWEROFBABEL_API FString RoleName(EBabelSkillRole Role);
+
 	/** Skill bar size: keys 1-4, gamepad d-pad. */
 	constexpr int32 MaxSlots = 4;
 	constexpr int32 MaxRank = 5;

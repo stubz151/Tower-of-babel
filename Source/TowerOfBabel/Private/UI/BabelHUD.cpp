@@ -858,7 +858,8 @@ void ABabelHUD::DrawReward(ABabelCharacter* Champion, float SW, float SH)
 			FBabelWeaponArt Preview;
 			BabelSkills::BuildMove(Next, Preview);
 
-			Names.Add(Known ? FString::Printf(TEXT("%s  %d > %d"), *Def->GetName().ToString(), Known->Rank, Next.Rank) : Def->GetName().ToString());
+			const FString Role = FString::Printf(TEXT("[%s]  "), *BabelSkills::RoleName(BabelSkills::RoleOf(Preview)));
+			Names.Add(Role + (Known ? FString::Printf(TEXT("%s  %d > %d"), *Def->GetName().ToString(), Known->Rank, Next.Rank) : Def->GetName().ToString()));
 			Lines1.Add(Def->Move.Description.ToString());
 			FString Footer = FString::Printf(TEXT("%s  -  %s"), *BabelSkills::SchoolName(Def->School), *BabelSkills::Summarize(Preview));
 			if (Known && Next.Rank == BabelSkills::RuneRank && Next.Rune == INDEX_NONE)
