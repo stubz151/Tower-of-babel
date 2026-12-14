@@ -379,6 +379,22 @@ Every floor has one rule that changes how you fight there (Game/BabelGameMode_Fl
 
 Hazards hit everyone, rivals and enemies included, so luring a rival into a pool or a beam is a real tactic.
 
+## Stairs between floors
+
+After the Broker you choose one of three stairs to the next floor (Game/BabelPaths, Game/BabelGameMode_Paths.cpp):
+
+| Stair | Effect |
+|---|---|
+| The Gauntlet Stair | Next floor: +1 wave, +50% gold, a second augment after the rival |
+| The Quiet Stair | Next floor: one wave fewer |
+| The Training Yard | Your weapon's training rises one step now |
+| The Dice Altar | Roll a d20 (luck helps): 1-5 start the next floor at 70% health, 6-14 gold, 15-19 an augment, 20 both |
+| The Scribes' Library | Learn or deepen a skill now |
+| The Pact Stair | Choose an augment now; the next rival is a level stronger (from floor 3) |
+| The Counting House | Gold now, more the higher you are |
+
+Wave stairs never show before the Summit, which has no waves. The HUD shows which stair you took under the floor rule.
+
 ## Between runs: the conqueror
 
 The Tower remembers (Game/BabelSaveGame, slot `BabelTower`): climbs, summits and best floor per champion.

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
+#include "Game/BabelPaths.h"
 #include "Data/BabelItemTypes.h"
 #include "Game/BabelEncounter.h"
 #include "Data/BabelEconomyTypes.h"
@@ -128,7 +129,8 @@ enum class EBabelRewardKind : uint8
 	Skill,    // learn a new skill or rank one up
 	Rune,     // a skill reached rank 3: pick how it changes
 	Ultimate, // level 4: choose your ultimate
-	Shop      // the Broker: spend gold on talismans, draughts, tomes, lessons and blessings
+	Shop,     // the Broker: spend gold on talismans, draughts, tomes, lessons and blessings
+	Path      // choose the stair to the next floor
 };
 
 /** One choice screen after a duel: "Assign a stat point", "Choose an augment", "Take gear". */
@@ -186,6 +188,10 @@ public:
 	FString GetFloorTitle() const;
 
 	const FBabelRewardStep* GetCurrentReward() const { return RewardQueue.Num() ? &RewardQueue[0] : nullptr; }
+
+	/** The stair you took to this floor, and what it changed. */
+	const FBabelFloorMods& GetFloorMods() const { return CurrentFloorMods; }
+	FName GetCurrentPath() const { return CurrentPath; }
 
 	/** Number keys 1-4 land here during rewards and on the run-over screen. Index from 0. */
 	UFUNCTION(BlueprintCallable, Category = "Babel|Run")
@@ -422,6 +428,14 @@ private:
 	TArray<FBabelRewardStep> RewardQueue;
 	/** The current reward screen is the skill shrine: the rival follows it, not the next floor. */
 	bool bDuelAfterRewards = false;
+
+	// ---- Stairs between floors ----
+	FBabelFloorMods CurrentFloorMods;
+	FBabelFloorMods NextFloorMods;
+	FName CurrentPath;
+	FName NextPath;
+	/** Take a stair. Follow-up choices (a skill, an augment) go in the queue right after the current step. */
+	bool ApplyPath(FName PathId, UBabelBuildComponent* Build, ABabelCharacter* Player);
 	/** -1 until the first reward screen, when the player's LUCK sets it. */
 	int32 RerollsLeft = -1;
 	TWeakObjectPtr<ABabelCharacter> CurrentRival;

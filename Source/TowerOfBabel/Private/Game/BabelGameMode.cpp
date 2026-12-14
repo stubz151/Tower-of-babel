@@ -306,11 +306,21 @@ void ABabelGameMode::StartFloor()
 	WaveReserve.Reset();
 	WaveIndex = 0;
 	FloorEarnings = 0;
+	CurrentFloorMods = NextFloorMods;
+	NextFloorMods = FBabelFloorMods();
+	CurrentPath = NextPath;
+	NextPath = NAME_None;
 	StartFloorRule();
 
 	if (ABabelCharacter* Player = GetPlayerChampion())
 	{
 		Player->ResetForDuel(true);
+		if (CurrentFloorMods.StartHealth < 1.f)
+		{
+			// The altar's curse: you climb this floor already bleeding.
+			const int32 Loss = FMath::RoundToInt(Player->GetMaxHealth() * (1.f - FMath::Clamp(CurrentFloorMods.StartHealth, 0.1f, 1.f)));
+			Player->ApplyDirectDamage(Loss, nullptr, TEXT("CURSED"), FLinearColor(0.6f, 0.2f, 0.8f));
+		}
 	}
 
 	const bool bSummit = FloorIndex >= Floors.Num() - 1;
@@ -322,7 +332,7 @@ void ABabelGameMode::StartFloor()
 	}
 
 	Phase = EBabelRunPhase::Encounter;
-	NumWaves = WavesPerFloor + (FloorIndex >= 4 ? 1 : 0);
+	NumWaves = FMath::Max(1, WavesPerFloor + (FloorIndex >= 4 ? 1 : 0) + CurrentFloorMods.ExtraWaves);
 	Banner = FString::Printf(TEXT("%s  -  %s"), *GetFloorTitle(), *GetFloor().Rule.ToString());
 	ReportCombat(FString::Printf(TEXT("%s. %d waves, then a rival."), *GetFloorTitle(), NumWaves));
 	GetWorldTimerManager().SetTimer(PhaseTimer, this, &ABabelGameMode::SpawnWave, 1.5f, false);
@@ -805,7 +815,7 @@ void ABabelGameMode::SpawnRival()
 	// Scale the rival: a level per floor (+2 at the summit), augments from the floor's force, extra gear.
 	if (UBabelBuildComponent* Build = Rival->GetBuild())
 	{
-		const int32 Levels = FloorIndex + (bSummit ? 2 : 0) + (bConquerorRival ? 1 : 0);
+		const int32 Levels = FloorIndex + (bSummit ? 2 : 0) + (bConquerorRival ? 1 : 0) + CurrentFloorMods.RivalLevels;
 		for (int32 i = 0; i < Levels; ++i)
 		{
 			Build->GainLevel();
@@ -964,6 +974,18 @@ void ABabelGameMode::BeginRewards()
 		}
 	}
 
+	if (CurrentFloorMods.bBonusAugment)
+	{
+		// The Gauntlet Stair pays out: a second augment.
+		FBabelRewardStep Step;
+		Step.Kind = EBabelRewardKind::Augment;
+		RollStepOptions(Step, Build);
+		if (Step.Options.Num())
+		{
+			RewardQueue.Add(Step);
+		}
+	}
+
 	QueueRuneIfPending(Build, RewardQueue.Num());
 
 	if (Build->GetLevel() >= BabelEconomy::UltimateLevel && Build->GetUltimate().IsNone())
@@ -1000,6 +1022,18 @@ void ABabelGameMode::BeginRewards()
 		FBabelRewardStep Step;
 		Step.Kind = EBabelRewardKind::Shop;
 		RewardQueue.Add(Step);
+	}
+
+	// Then the stairs: choose how you climb to the next floor.
+	if (FloorIndex + 1 < Floors.Num())
+	{
+		FBabelRewardStep Step;
+		Step.Kind = EBabelRewardKind::Path;
+		BabelPaths::Roll(FloorIndex + 1, FloorIndex + 1 >= Floors.Num() - 1, 3, RunRng, Step.Options);
+		if (Step.Options.Num())
+		{
+			RewardQueue.Add(Step);
+		}
 	}
 
 	if (RewardQueue.Num() == 0)
@@ -1145,6 +1179,13 @@ void ABabelGameMode::ChooseOption(int32 Index)
 			QueueRuneIfPending(Build, 0);
 		}
 		return;
+
+	case EBabelRewardKind::Path:
+		if (Step.Options.IsValidIndex(Index))
+		{
+			bAccepted = ApplyPath(Step.Options[Index], Build, Player);
+		}
+		break;
 
 	case EBabelRewardKind::Rune:
 		if (Step.Options.IsValidIndex(Index))
@@ -1386,7 +1427,7 @@ void ABabelGameMode::PayPlayer(int32 BaseAmount, const FString& Reason, bool bAp
 		return;
 	}
 	const int32 Amount = bApplyGoldFind
-		? FMath::RoundToInt(BaseAmount * (1.f + Build->SumAugment(EBabelAugmentEffect::GoldFind) / 100.f))
+		? FMath::RoundToInt(BaseAmount * (1.f + Build->SumAugment(EBabelAugmentEffect::GoldFind) / 100.f) * CurrentFloorMods.GoldScale)
 		: BaseAmount;
 	Build->AddGold(Amount);
 	FloorEarnings += Amount;

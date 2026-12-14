@@ -1,6 +1,7 @@
 #include "UI/BabelHUD.h"
 
 #include "Game/BabelSaveGame.h"
+#include "Game/BabelPaths.h"
 
 #include "Characters/BabelCharacter.h"
 #include "Characters/BabelEnemyCharacter.h"
@@ -890,6 +891,50 @@ void ABabelHUD::DrawReward(ABabelCharacter* Champion, float SW, float SH)
 		}
 		break;
 
+	case EBabelRewardKind::Path:
+	{
+		const int32 Next = GM->GetFloorIndex() + 1;
+		const TArray<FBabelFloorDef>& Floors = GM->GetFloors();
+		const FBabelFloorDef* NextDef = Floors.IsValidIndex(Next) ? &Floors[Next] : nullptr;
+		Title = NextDef
+			? FString::Printf(TEXT("CHOOSE YOUR STAIR  -  TO %s"), *NextDef->Name.ToString().ToUpper())
+			: FString(TEXT("CHOOSE YOUR STAIR"));
+		for (const FName& Id : Step->Options)
+		{
+			const FBabelPathDef* Def = BabelPaths::Find(Id);
+			if (!Def)
+			{
+				continue;
+			}
+			Names.Add(Def->Name.ToString());
+			Lines1.Add(Def->Description.ToString());
+			FString Footer;
+			switch (Def->Path)
+			{
+			case EBabelPath::CountingHouse: Footer = FString::Printf(TEXT("+%d gold"), BabelPaths::CountingHouseGold(Next)); break;
+			case EBabelPath::TrainingYard:
+				if (const FBabelWeaponProfile* W = Build->GetWeapon())
+				{
+					Footer = FString::Printf(TEXT("%s: %s now"), *BabelText::FamilyName(W->Family), *BabelText::ProficiencyName(Build->GetWeaponProficiency(W->Family)));
+				}
+				break;
+			case EBabelPath::DiceAltar:
+				Footer = FString::Printf(TEXT("luck adds +%d to the roll"), FMath::Max(0, FBabelStats::Modifier(Stats.Luck)) / 2);
+				break;
+			default:
+				Footer = Def->bNeedsWaves ? TEXT("changes the next floor") : TEXT("now");
+				break;
+			}
+			if (NextDef)
+			{
+				Footer += FString::Printf(TEXT("  -  next rule: %s"), *NextDef->Rule.ToString().Left(48));
+			}
+			Lines2.Add(Footer);
+			Colors.Add(Def->Path == EBabelPath::DiceAltar ? Gold : (Def->Path == EBabelPath::Pact ? Bad : Bone));
+		}
+		break;
+	}
+
 	case EBabelRewardKind::Shop:
 	{
 		Title = FString::Printf(TEXT("THE BROKER  -  %d GOLD  (+%d this floor, +%d interest)"), Build->GetGold(), GM->GetFloorEarnings(), GM->GetLastInterest());
@@ -1290,6 +1335,13 @@ void ABabelHUD::DrawFlow(ABabelCharacter* Champion, float SW, float SH)
 	if (GM->GetFloorRule() != EBabelFloorRule::None && (GM->GetPhase() == EBabelRunPhase::Encounter || GM->GetPhase() == EBabelRunPhase::Duel))
 	{
 		DrawCentered(FString::Printf(TEXT("Floor rule: %s"), *GM->GetFloor().Rule.ToString()), Dim, SW * 0.5f, 14.f, GEngine->GetSmallFont());
+	}
+	if (const FBabelPathDef* Stair = BabelPaths::Find(GM->GetCurrentPath()))
+	{
+		if (GM->GetPhase() == EBabelRunPhase::Encounter || GM->GetPhase() == EBabelRunPhase::Duel)
+		{
+			DrawCentered(FString::Printf(TEXT("Climbed by %s"), *Stair->Name.ToString()), Dim, SW * 0.5f, 30.f, GEngine->GetSmallFont());
+		}
 	}
 
 	// First floor: the moves that aren't obvious, for the first half minute.
