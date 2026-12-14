@@ -432,6 +432,38 @@ dodges, big crits, meeting and beating a rival, the Architect, its phase changes
 subtitle. Rationed so they stay special: 5 s between lines, a cooldown per moment, kills speak a quarter of the time;
 rivals, the boss, death and victory always speak.
 
+## Enemy attack animation
+
+Every enemy move has its own body language (Combat/BabelEnemyPose), keyed like an animator would: a
+**wind-up** that coils away from the blow (most of it arrives early so it reads, then it trembles in the last
+quarter alongside the white flash), a **release** that snaps through and is held for a beat, and a heavy
+**recovery** that stays open for most of the punish window before the body pulls itself together.
+
+| Move | Wind-up | Release | Recovery |
+|---|---|---|---|
+| Strike | weapon coiled over the shoulder | snap across the body | hangs in the follow-through |
+| Charge | sprinter's crouch | thrown down the lane | stumbles upright |
+| Leap | sinks deep | explodes upward | lands in a crouch |
+| Nova / Cross | rises tall, arms high | slams into the ground | bent over the crack |
+| Vortex | winds up like a spring | unwinds in one turn | dizzy settle |
+| Barrage / Summon | arms raised to call | thrown forward / beckons | lowers |
+| Projectile | draws back, aims down the arm | kick of the release | settles |
+| Blink | folds in before vanishing | unfolds mid-cut behind you | open |
+
+## Sound design
+
+Every cue has a placeholder synth recipe until real assets exist (Audio/BabelSynth), so nothing is silent.
+Added in this pass:
+- **Enemy attacks you can read by ear:** a growl when any wind-up starts (pitched by body size: brutes low,
+  floaters high), a sharp "now" click at the last fifth of every telegraph, a charge rumble, a leap whoosh,
+  ground slams for landings, novas and crosses, vortex suction, blink out and in, a summoning chant, and an
+  exhausted out-breath on long recoveries, so the punish window has a sound.
+- **Boss:** the Architect's descent (sub swell, choir, bell) and a stone-and-brass roar on every phase change.
+- **Floors:** a bell toll for each decree, fire catching for ember pools, light gathering for beams, wood
+  creaking when vines are about to root you.
+- **The run:** coins for gold, a level-up arpeggio, a purse and chime at the Broker, stone steps when you take a
+  stair, menu ticks, and a wordless murmur under champion lines.
+
 ## Between runs: the conqueror
 
 The Tower remembers (Game/BabelSaveGame, slot `BabelTower`): climbs, summits and best floor per champion.

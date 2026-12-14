@@ -19,6 +19,7 @@ bool ABabelGameMode::ApplyPath(FName PathId, UBabelBuildComponent* Build, ABabel
 	NextFloorMods = BabelPaths::ModsFor(Def->Path);
 	const int32 NextFloor = FloorIndex + 1;
 	ReportCombat(FString::Printf(TEXT("You take %s."), *Def->Name.ToString()));
+	UBabelAudioSubsystem::Play(this, EBabelSoundCue::StairStep, FVector::ZeroVector);
 
 	// Follow-up choices go right after this step, which ChooseOption removes from the front.
 	auto QueueNext = [this, Build](EBabelRewardKind Kind)

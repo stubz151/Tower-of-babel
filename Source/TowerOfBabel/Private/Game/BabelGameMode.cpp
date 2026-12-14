@@ -1011,7 +1011,7 @@ void ABabelGameMode::BeginArchitect()
 	{
 		Audio->DuckMusic(0.8f, 2.5f);
 	}
-	UBabelAudioSubsystem::Play(this, EBabelSoundCue::WaveStart, FVector::ZeroVector, 1.f);
+	UBabelAudioSubsystem::Play(this, EBabelSoundCue::BossDescend, FVector::ZeroVector, 1.f);
 	GetWorldTimerManager().SetTimer(PhaseTimer, this, &ABabelGameMode::SpawnArchitect, 2.f, false);
 }
 
@@ -1059,6 +1059,7 @@ void ABabelGameMode::Bark(EBabelBark Moment)
 		return;
 	}
 	BarkGate.NoteSpoken(Moment, Now);
+	UBabelAudioSubsystem::Play(this, EBabelSoundCue::VoiceMurmur, Player->GetActorLocation(), 1.f, Player->GetChampionId() == TEXT("Lizard") ? 0.7f : 1.f);
 	BarkText = FString::Printf(TEXT("%s:  \"%s\""), *Player->GetChampionName().ToString(), *Line);
 	// Long enough to read: a second plus a bit per word.
 	BarkUntil = Now + 1.6f + 0.06f * Line.Len();
@@ -1088,6 +1089,7 @@ void ABabelGameMode::BeginRewards()
 	}
 
 	Build->GainLevel();
+	UBabelAudioSubsystem::Play(this, EBabelSoundCue::LevelUp, FVector::ZeroVector);
 	RewardQueue.Reset();
 	// A rival beaten is a second look earned.
 	RerollsLeft = (RerollsLeft < 0 ? StartingRerolls(Build->GetFinalStats().Luck) : RerollsLeft) + 1;
@@ -1219,7 +1221,7 @@ void ABabelGameMode::ChooseOption(int32 Index)
 			break;
 		default: break;
 		}
-		UBabelAudioSubsystem::Play(this, EBabelSoundCue::RewardPick, FVector::ZeroVector, 0.6f);
+		UBabelAudioSubsystem::Play(this, Index <= 1 ? EBabelSoundCue::MenuMove : EBabelSoundCue::StairStep, FVector::ZeroVector, 0.8f);
 		return;
 	}
 	if (Phase != EBabelRunPhase::Reward || RewardQueue.Num() == 0)
@@ -1306,7 +1308,7 @@ void ABabelGameMode::ChooseOption(int32 Index)
 		}
 		else if (BuyShopOffer(Index, Build, Player))
 		{
-			UBabelAudioSubsystem::Play(this, EBabelSoundCue::DiceRoll, FVector::ZeroVector, 0.7f);
+			UBabelAudioSubsystem::Play(this, EBabelSoundCue::ShopBuy, FVector::ZeroVector, 0.9f);
 			// Stay in the shop: buy as much as you can afford. A tome opens the stat screen first.
 			if (Build->GetUnspentStatPoints() > 0)
 			{
@@ -1568,6 +1570,7 @@ void ABabelGameMode::PayPlayer(int32 BaseAmount, const FString& Reason, bool bAp
 		? FMath::RoundToInt(BaseAmount * (1.f + Build->SumAugment(EBabelAugmentEffect::GoldFind) / 100.f) * CurrentFloorMods.GoldScale)
 		: BaseAmount;
 	Build->AddGold(Amount);
+	UBabelAudioSubsystem::Play(this, EBabelSoundCue::GoldCoins, Player->GetActorLocation(), FMath::Clamp(Amount / 30.f, 0.5f, 1.2f));
 	FloorEarnings += Amount;
 	RunStats.GoldEarned += Amount;
 	if (!Reason.IsEmpty())

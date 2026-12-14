@@ -70,6 +70,47 @@ namespace BabelAudio
 			D.Volume = 0.6f; D.b2D = true; D.MaxVoices = 2; break;
 		case C::Heartbeat:
 			D.Volume = 0.7f; D.b2D = true; D.PitchMin = 1.f; D.PitchMax = 1.f; D.MinInterval = 0.25f; D.MaxVoices = 1; break;
+		// Enemy attacks: loud enough to read a fight by ear, limited so a crowd doesn't turn to mush.
+		case C::EnemyGrowl:
+			D.Volume = 0.55f; D.PitchMin = 0.9f; D.PitchMax = 1.08f; D.MinInterval = 0.1f; D.MaxVoices = 2; D.VoiceWindow = 0.6f; break;
+		case C::TelegraphNow:
+			D.Volume = 0.5f; D.PitchMin = 1.f; D.PitchMax = 1.f; D.MinInterval = 0.06f; D.MaxVoices = 2; D.VoiceWindow = 0.3f; break;
+		case C::ChargeRumble:
+			D.Volume = 0.75f; D.PitchMin = 0.9f; D.PitchMax = 1.f; D.MaxVoices = 2; D.VoiceWindow = 0.6f; break;
+		case C::LeapWhoosh:
+			D.Volume = 0.6f; D.MaxVoices = 2; break;
+		case C::GroundSlam:
+			D.Volume = 0.95f; D.PitchMin = 0.85f; D.PitchMax = 1.f; D.MaxVoices = 2; D.VoiceWindow = 0.4f; D.DuckMusic = 0.25f; break;
+		case C::VortexPull:
+			D.Volume = 0.7f; D.MaxVoices = 1; D.VoiceWindow = 1.f; break;
+		case C::BlinkOut:
+		case C::BlinkIn:
+			D.Volume = 0.6f; D.MaxVoices = 2; break;
+		case C::SummonChant:
+			D.Volume = 0.55f; D.MaxVoices = 1; D.VoiceWindow = 1.f; break;
+		case C::ExhaustedBreath:
+			D.Volume = 0.35f; D.MinInterval = 0.2f; D.MaxVoices = 2; D.VoiceWindow = 0.8f; break;
+		case C::BossDescend:
+		case C::BossRoar:
+			D.Volume = 1.f; D.b2D = true; D.PitchMin = 1.f; D.PitchMax = 1.f; D.MinInterval = 1.f; D.MaxVoices = 1; D.DuckMusic = 0.7f; break;
+		case C::DecreeToll:
+			D.Volume = 0.9f; D.b2D = true; D.PitchMin = 1.f; D.PitchMax = 1.f; D.MinInterval = 2.f; D.MaxVoices = 1; D.DuckMusic = 0.5f; break;
+		case C::EmberIgnite:
+			D.Volume = 0.5f; D.MaxVoices = 2; D.VoiceWindow = 0.5f; break;
+		case C::BeamCharge:
+			D.Volume = 0.65f; D.MaxVoices = 1; D.VoiceWindow = 0.8f; break;
+		case C::RootsCreak:
+			D.Volume = 0.55f; D.b2D = true; D.MinInterval = 0.8f; D.MaxVoices = 1; break;
+		case C::GoldCoins:
+			D.Volume = 0.4f; D.b2D = true; D.MinInterval = 0.12f; D.MaxVoices = 2; break;
+		case C::LevelUp:
+			D.Volume = 0.8f; D.b2D = true; D.PitchMin = 1.f; D.PitchMax = 1.f; D.MaxVoices = 1; D.DuckMusic = 0.4f; break;
+		case C::ShopBuy:
+		case C::StairStep:
+		case C::MenuMove:
+			D.Volume = 0.55f; D.b2D = true; D.MaxVoices = 2; break;
+		case C::VoiceMurmur:
+			D.Volume = 0.3f; D.b2D = true; D.MinInterval = 0.5f; D.MaxVoices = 1; break;
 		default:
 			break;
 		}

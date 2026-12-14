@@ -56,7 +56,31 @@ enum class EBabelSoundCue : uint8
 	RewardPick,
 	DiceRoll,
 	Heartbeat,       // low health
-
+	// Enemy attacks: every move has a voice, so you can hear what's coming from off screen
+	EnemyGrowl,      // a wind-up starts: throat and chest, pitched by body size
+	TelegraphNow,    // the last fifth of a wind-up: "it goes now"
+	ChargeRumble,    // a charge sets off down its lane
+	LeapWhoosh,      // a leap leaves the ground
+	GroundSlam,      // a leap lands, a nova or cross bursts
+	VortexPull,      // the pull of a vortex: rising suction
+	BlinkOut,        // vanishing
+	BlinkIn,         // reappearing behind you
+	SummonChant,     // calling help out of the floor
+	ExhaustedBreath, // a heavy recovery: the punish window has a sound
+	// Bosses
+	BossDescend,
+	BossRoar,        // a phase change
+	// Floors and the run
+	DecreeToll,      // the Architect speaks a decree
+	EmberIgnite,     // a fire pool rises
+	BeamCharge,      // a light beam fills
+	RootsCreak,      // vines about to root you
+	GoldCoins,
+	LevelUp,
+	ShopBuy,
+	StairStep,       // taking a stair between floors
+	VoiceMurmur,     // under a champion's line, until voice acting exists
+	MenuMove,
 	Count UMETA(Hidden)
 };
 

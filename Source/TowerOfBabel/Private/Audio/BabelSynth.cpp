@@ -151,6 +151,28 @@ namespace BabelSynth
 		case C::RewardPick:          return 0.35f;
 		case C::DiceRoll:            return 0.6f;
 		case C::Heartbeat:           return 0.45f;
+		case C::EnemyGrowl:          return 0.6f;
+		case C::TelegraphNow:        return 0.18f;
+		case C::ChargeRumble:        return 0.8f;
+		case C::LeapWhoosh:          return 0.45f;
+		case C::GroundSlam:          return 0.85f;
+		case C::VortexPull:          return 1.2f;
+		case C::BlinkOut:            return 0.3f;
+		case C::BlinkIn:             return 0.25f;
+		case C::SummonChant:         return 1.1f;
+		case C::ExhaustedBreath:     return 0.7f;
+		case C::BossDescend:         return 2.4f;
+		case C::BossRoar:            return 1.6f;
+		case C::DecreeToll:          return 2.f;
+		case C::EmberIgnite:         return 0.6f;
+		case C::BeamCharge:          return 1.3f;
+		case C::RootsCreak:          return 0.6f;
+		case C::GoldCoins:           return 0.4f;
+		case C::LevelUp:             return 1.1f;
+		case C::ShopBuy:             return 0.45f;
+		case C::StairStep:           return 0.5f;
+		case C::VoiceMurmur:         return 0.55f;
+		case C::MenuMove:            return 0.1f;
 		default:                     return 0.f;
 		}
 	}
@@ -327,6 +349,148 @@ namespace BabelSynth
 			// Lub-dub.
 			V.Sweep(0.f, 0.15f, 60.f, 40.f, 1.f, 0.005f, 0.05f);
 			V.Sweep(0.18f, 0.2f, 55.f, 38.f, 0.8f, 0.005f, 0.06f);
+			break;
+
+		// ---- Enemy attacks ----
+		case C::EnemyGrowl:
+			// A chest-deep rasp rising into the effort: two detuned swells and breathy noise.
+			V.Swell(0.f, 0.58f, 85.f * D, 125.f * D, 0.6f);
+			V.Swell(0.f, 0.58f, 88.f * D, 131.f * D, 0.45f);
+			V.Noise(0.f, 0.58f, 400.f, 1400.f, 0.35f, 0.25f, 0.2f, false);
+			break;
+		case C::TelegraphNow:
+			// A sharp high click with a short ring: the timing cue for the dodge.
+			V.Noise(0.f, 0.02f, 9000.f, 6000.f, 0.7f, 0.0005f, 0.005f, false);
+			V.Ring(0.f, 0.17f, 1568.f, { 1.f, 2.4f }, 0.6f, 0.05f);
+			break;
+		case C::ChargeRumble:
+			// Feet hammering the floor: a fast run of low thumps over a building roar.
+			for (int32 k = 0; k < 7; ++k)
+			{
+				V.Sweep(0.02f + k * 0.1f, 0.1f, 95.f * D, 50.f, 0.7f, 0.002f, 0.03f);
+			}
+			V.Noise(0.f, 0.78f, 200.f, 900.f, 0.6f, 0.3f, 0.3f, false);
+			break;
+		case C::LeapWhoosh:
+			// A body pushing off and tearing through air.
+			V.Sweep(0.f, 0.12f, 120.f * D, 60.f, 0.6f, 0.002f, 0.04f);
+			V.Noise(0.03f, 0.4f, 600.f, 4500.f, 0.7f, 0.15f, 0.12f, true);
+			break;
+		case C::GroundSlam:
+			// Stone breaking: deep impact, a crack, and debris settling.
+			V.Sweep(0.f, 0.8f, 75.f * D, 28.f, 1.f, 0.001f, 0.22f);
+			V.Noise(0.f, 0.06f, 7000.f, 2500.f, 0.8f, 0.0005f, 0.015f, false);
+			V.Noise(0.05f, 0.75f, 2200.f, 250.f, 0.5f, 0.02f, 0.25f, false);
+			break;
+		case C::VortexPull:
+			// Air dragged inward: a rising, tightening hiss with a growing sub.
+			V.Noise(0.f, 1.18f, 300.f, 6000.f, 0.6f, 0.9f, 0.2f, true);
+			V.Swell(0.f, 1.18f, 40.f * D, 90.f * D, 0.6f);
+			break;
+		case C::BlinkOut:
+			// Sucked out of the world: a fast upward zip.
+			V.Sweep(0.f, 0.28f, 300.f * D, 2400.f, 0.6f, 0.002f, 0.1f);
+			V.Noise(0.f, 0.25f, 3000.f, 8000.f, 0.4f, 0.01f, 0.06f, true);
+			break;
+		case C::BlinkIn:
+			// Dropped back in: a downward zip into a soft thump.
+			V.Sweep(0.f, 0.15f, 2400.f * D, 300.f, 0.5f, 0.002f, 0.05f);
+			V.Sweep(0.1f, 0.14f, 120.f, 60.f, 0.6f, 0.002f, 0.04f);
+			break;
+		case C::SummonChant:
+			// A low drone in fifths with a breathy choir on top.
+			V.Swell(0.f, 1.08f, 110.f * D, 110.f * D, 0.5f);
+			V.Swell(0.f, 1.08f, 165.f * D, 165.f * D, 0.35f);
+			V.Swell(0.15f, 0.9f, 330.f * D, 349.f * D, 0.2f);
+			V.Noise(0.f, 1.08f, 800.f, 1600.f, 0.15f, 0.4f, 0.4f, false);
+			break;
+		case C::ExhaustedBreath:
+			// A heavy out-breath: the opening is here.
+			V.Noise(0.f, 0.68f, 1200.f * D, 500.f, 0.7f, 0.08f, 0.25f, false);
+			V.Swell(0.f, 0.5f, 95.f * D, 75.f * D, 0.2f);
+			break;
+
+		// ---- Bosses ----
+		case C::BossDescend:
+			// The floor of the world shifting: a huge sub swell, a choir chord and a final bell.
+			V.Swell(0.f, 2.f, 30.f, 55.f, 0.9f);
+			V.Swell(0.3f, 1.8f, 196.f, 196.f, 0.3f);
+			V.Swell(0.4f, 1.7f, 247.f, 247.f, 0.25f);
+			V.Swell(0.5f, 1.6f, 294.f, 294.f, 0.25f);
+			V.Ring(1.6f, 0.78f, 98.f, { 1.f, 2.f, 2.76f, 5.4f }, 0.7f, 0.5f);
+			break;
+		case C::BossRoar:
+			// Not an animal: a tearing chord of stone and brass.
+			V.Swell(0.f, 1.55f, 70.f * D, 55.f * D, 0.7f);
+			V.Swell(0.f, 1.55f, 105.f * D, 82.f * D, 0.5f);
+			V.Swell(0.f, 1.55f, 140.f * D, 110.f * D, 0.35f);
+			V.Noise(0.f, 1.55f, 600.f, 200.f, 0.5f, 0.1f, 0.5f, false);
+			break;
+
+		// ---- Floors and the run ----
+		case C::DecreeToll:
+			// One great bell: the Architect clearing its throat.
+			V.Ring(0.f, 1.98f, 110.f, { 1.f, 2.f, 2.4f, 3.f, 4.2f, 5.4f }, 0.9f, 0.8f);
+			V.Sweep(0.f, 0.3f, 80.f, 50.f, 0.5f, 0.001f, 0.1f);
+			break;
+		case C::EmberIgnite:
+			// A whump of catching fire, then crackle.
+			V.Sweep(0.f, 0.25f, 140.f * D, 60.f, 0.7f, 0.01f, 0.08f);
+			V.Noise(0.f, 0.58f, 1500.f, 4000.f, 0.5f, 0.05f, 0.2f, false);
+			for (int32 k = 0; k < 6; ++k)
+			{
+				V.Noise(0.15f + V.Rng.FRandRange(0.f, 0.38f), 0.02f, 6000.f, 4000.f, 0.35f, 0.0005f, 0.006f, false);
+			}
+			break;
+		case C::BeamCharge:
+			// Light gathering: a bright rising tone that thickens, then a shimmer.
+			V.Swell(0.f, 1.28f, 440.f * D, 880.f * D, 0.5f);
+			V.Swell(0.f, 1.28f, 660.f * D, 1320.f * D, 0.3f);
+			V.Ring(0.9f, 0.38f, 1760.f, { 1.f, 1.5f, 2.f }, 0.35f, 0.15f);
+			break;
+		case C::RootsCreak:
+			// Wood straining: slow detuned groans.
+			V.Swell(0.f, 0.58f, 60.f * D, 48.f * D, 0.6f);
+			V.Swell(0.05f, 0.5f, 63.f * D, 50.f * D, 0.5f);
+			V.Noise(0.f, 0.58f, 300.f, 700.f, 0.3f, 0.1f, 0.2f, false);
+			break;
+		case C::GoldCoins:
+			// A few coins landing on each other.
+			for (int32 k = 0; k < 4; ++k)
+			{
+				V.Ring(k * 0.07f + V.Rng.FRandRange(0.f, 0.02f), 0.12f, 2600.f + V.Rng.FRandRange(-400.f, 400.f), { 1.f, 2.65f, 4.1f }, 0.5f, 0.04f);
+			}
+			break;
+		case C::LevelUp:
+			// A rising arpeggio into a held chord: you grew.
+			V.Ring(0.f, 0.3f, 392.f, { 1.f, 2.f }, 0.5f, 0.12f);
+			V.Ring(0.12f, 0.3f, 494.f, { 1.f, 2.f }, 0.5f, 0.12f);
+			V.Ring(0.24f, 0.3f, 587.f, { 1.f, 2.f }, 0.5f, 0.12f);
+			V.Swell(0.36f, 0.72f, 784.f, 784.f, 0.35f);
+			V.Swell(0.36f, 0.72f, 988.f, 988.f, 0.25f);
+			break;
+		case C::ShopBuy:
+			// A purse dropped on the counter and a chime.
+			V.Noise(0.f, 0.12f, 2500.f, 800.f, 0.6f, 0.002f, 0.04f, false);
+			V.Ring(0.08f, 0.35f, 1046.f * D, { 1.f, 2.f, 3.f }, 0.5f, 0.1f);
+			break;
+		case C::StairStep:
+			// Stone steps under you, going up.
+			V.Sweep(0.f, 0.1f, 150.f, 80.f, 0.6f, 0.002f, 0.03f);
+			V.Sweep(0.16f, 0.1f, 165.f, 88.f, 0.6f, 0.002f, 0.03f);
+			V.Sweep(0.32f, 0.1f, 180.f, 96.f, 0.6f, 0.002f, 0.03f);
+			break;
+		case C::VoiceMurmur:
+			// Wordless speech-shaped blips, so a line has a sound.
+			for (int32 k = 0; k < 5; ++k)
+			{
+				const float F = (180.f + V.Rng.FRandRange(-30.f, 60.f)) * D;
+				V.Swell(k * 0.1f, 0.09f, F, F * V.Rng.FRandRange(0.9f, 1.15f), 0.4f);
+			}
+			break;
+		case C::MenuMove:
+			V.Noise(0.f, 0.03f, 6000.f, 3000.f, 0.5f, 0.0005f, 0.008f, false);
+			V.Ring(0.f, 0.09f, 1200.f * D, { 1.f }, 0.4f, 0.03f);
 			break;
 		default:
 			break;

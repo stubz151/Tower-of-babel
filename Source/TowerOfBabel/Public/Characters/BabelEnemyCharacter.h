@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Characters/BabelCharacter.h"
+#include "Audio/BabelAudioTypes.h"
 #include "Data/BabelEnemyTypes.h"
 #include "Combat/BabelTelegraphActor.h"
 #include "Game/BabelEncounter.h"
@@ -103,6 +104,10 @@ protected:
 	/** Bosses: a threshold was crossed. Cancel, rise, shockwave, call help, then come back with new moves. */
 	void BeginPhaseShift(int32 NewPhase);
 	void TickPhaseShift(float DeltaSeconds);
+	/** The body language of the current attack (wind-up, release, recovery), every frame. */
+	void UpdateAttackPose();
+	/** Plays an enemy cue pitched by body size: big things sound bigger. */
+	void PlayBodyCue(EBabelSoundCue Cue, float Intensity = 1.f);
 
 	// ---- Helpers ----
 	ABabelTelegraphActor* SpawnTelegraph(const FVector& Feet, const FRotator& Facing, const FBabelShapeParams& Shape, float Duration,
@@ -215,5 +220,10 @@ private:
 	bool bSummoned = false;
 	TArray<FVector> SummonSpots;
 	int32 BossPhase = 0;
+	// Attack pose
+	bool bPoseActive = false;
+	EBabelEnemyMove PoseMove = EBabelEnemyMove::Strike;
+	bool bNowCuePlayed = false;
+	bool bBreathPlayed = false;
 	bool bPhaseShockwaveDone = false;
 };

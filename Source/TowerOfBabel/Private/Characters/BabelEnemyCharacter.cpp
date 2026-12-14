@@ -5,6 +5,7 @@
 #include "AIController.h"
 #include "Animation/BabelProceduralAnimComponent.h"
 #include "AbilitySystemComponent.h"
+#include "Combat/BabelEnemyPose.h"
 #include "Combat/BabelProjectile.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -393,6 +394,7 @@ void ABabelEnemyCharacter::Tick(float DeltaSeconds)
 	}
 
 	ABabelCharacter* Target = FindTarget();
+	UpdateAttackPose();
 
 	switch (State)
 	{
@@ -736,6 +738,19 @@ void ABabelEnemyCharacter::StartAttack(int32 Index, ABabelCharacter* Target)
 	AimOffsets.Reset();
 
 	GetCharacterMovement()->StopMovementImmediately();
+	bPoseActive = true;
+	PoseMove = A.Move;
+	bNowCuePlayed = false;
+	bBreathPlayed = false;
+	// Every wind-up has a voice; some moves add their own.
+	PlayBodyCue(EBabelSoundCue::EnemyGrowl, A.bHyperArmor ? 1.2f : 0.9f);
+	switch (A.Move)
+	{
+	case EBabelEnemyMove::Vortex: PlayBodyCue(EBabelSoundCue::VortexPull); break;
+	case EBabelEnemyMove::Summon: PlayBodyCue(EBabelSoundCue::SummonChant); break;
+	case EBabelEnemyMove::Blink: PlayBodyCue(EBabelSoundCue::BlinkOut); break;
+	default: break;
+	}
 	AbilitySystem->AddLooseGameplayTag(BabelTags::State_Attacking);
 	if (A.bHyperArmor)
 	{
@@ -842,6 +857,7 @@ void ABabelEnemyCharacter::Reappear(ABabelCharacter* Target)
 	const FBabelEnemyAttackDef* A = GetCurrentAttack();
 	AbilitySystem->SetLooseGameplayTagCount(BabelTags::State_Invulnerable, 0);
 	BodyRoot->SetVisibility(true, true);
+	PlayBodyCue(EBabelSoundCue::BlinkIn);
 	if (!A || !Target)
 	{
 		EnterRecover(0.5f);
@@ -921,6 +937,11 @@ void ABabelEnemyCharacter::TickTelegraph(float DeltaSeconds, ABabelCharacter* Ta
 	{
 		if (Alpha > 0.8f)
 		{
+			if (!bNowCuePlayed)
+			{
+				bNowCuePlayed = true;
+				UBabelAudioSubsystem::Play(this, EBabelSoundCue::TelegraphNow, GetActorLocation(), 1.f);
+			}
 			const float Pulse = 0.5f + 0.5f * FMath::Sin(StateTime * 40.f);
 			SetBodyColor(FMath::Lerp(BaseColor, FLinearColor(1.f, 0.95f, 0.85f) * 2.f, Pulse), 10.f);
 		}
@@ -980,6 +1001,11 @@ void ABabelEnemyCharacter::Execute(ABabelCharacter* Target)
 		if (A->Move != EBabelEnemyMove::Strike && A->Move != EBabelEnemyMove::Blink)
 		{
 			ProceduralAnim->Land(1.2f);
+			PlayBodyCue(EBabelSoundCue::GroundSlam, FMath::Clamp(A->Shape.Radius / 500.f, 0.6f, 1.3f));
+		}
+		else
+		{
+			PlayBodyCue(A->Hit.PoiseDamage >= 35.f ? EBabelSoundCue::SwingHeavy : EBabelSoundCue::SwingLight);
 		}
 		EnterRecover(A->Recovery);
 		break;
@@ -999,6 +1025,7 @@ void ABabelEnemyCharacter::Execute(ABabelCharacter* Target)
 		ChargeHits.Reset();
 		GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 		ProceduralAnim->Strike(Forward, 1.5f);
+		PlayBodyCue(EBabelSoundCue::ChargeRumble);
 		State = EBabelEnemyState::Active;
 		StateTime = 0.f;
 		break;
@@ -1012,6 +1039,7 @@ void ABabelEnemyCharacter::Execute(ABabelCharacter* Target)
 		GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 		GetCharacterMovement()->SetMovementMode(MOVE_Flying);
 		ProceduralAnim->Strike(FVector::UpVector + Forward, 0.8f);
+		PlayBodyCue(EBabelSoundCue::LeapWhoosh);
 		State = EBabelEnemyState::Active;
 		StateTime = 0.f;
 		break;
@@ -1132,6 +1160,7 @@ void ABabelEnemyCharacter::TickActive(float DeltaSeconds)
 			}
 			OwnedTelegraphs.Reset();
 			ProceduralAnim->Land(2.f);
+			PlayBodyCue(EBabelSoundCue::GroundSlam, 1.2f);
 			EnterRecover(A->Recovery);
 		}
 	}
@@ -1173,6 +1202,8 @@ void ABabelEnemyCharacter::CancelAttack()
 	OwnedTelegraphs.Reset();
 	AimOffsets.Reset();
 	SummonSpots.Reset(); // an interrupted call brings no one
+	bPoseActive = false; // an interrupted attack drops its pose: the stagger owns the body now
+	ProceduralAnim->SetCastPose(0.f, 0.f, 0.f, 0.f);
 
 	BodyRoot->SetVisibility(true, true);
 	AbilitySystem->SetLooseGameplayTagCount(BabelTags::State_Invulnerable, 0);
@@ -1361,7 +1392,7 @@ void ABabelEnemyCharacter::BeginPhaseShift(int32 NewPhase)
 	AbilitySystem->SetLooseGameplayTagCount(BabelTags::State_Staggered, 0);
 	SetBodyColor(FLinearColor(1.f, 0.95f, 0.8f), 14.f);
 	Popup(FString::Printf(TEXT("PHASE %d"), NewPhase + 1), FString(), FLinearColor(1.f, 0.85f, 0.4f));
-	UBabelAudioSubsystem::Play(this, EBabelSoundCue::TelegraphUnblockable, GetActorLocation(), 1.f);
+	UBabelAudioSubsystem::Play(this, EBabelSoundCue::BossRoar, GetActorLocation(), 1.f);
 
 	// The shockwave that clears space around it: a wide circle you have 1.4 s to leave.
 	FBabelAttack Hit;
@@ -1412,4 +1443,75 @@ void ABabelEnemyCharacter::TickPhaseShift(float DeltaSeconds)
 	State = EBabelEnemyState::Reposition;
 	StateTime = 0.f;
 	NextDecisionTime = Now + 0.3f;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Attack body language and voice
+
+void ABabelEnemyCharacter::PlayBodyCue(EBabelSoundCue Cue, float Intensity)
+{
+	const FBabelEnemyDef* Def = GetDef();
+	const float Size = Def ? Def->Scale : 1.f;
+	// Bigger bodies: lower and a touch louder. Floaters are lighter, a little higher.
+	const float Pitch = FMath::Clamp(1.f / FMath::Sqrt(FMath::Max(0.3f, Size)), 0.6f, 1.3f)
+		* (Def && Def->Body == EBabelEnemyBody::Floater ? 1.12f : 1.f)
+		* (Def && Def->Body == EBabelEnemyBody::Brute ? 0.9f : 1.f);
+	UBabelAudioSubsystem::Play(this, Cue, GetActorLocation(), Intensity * FMath::Clamp(Size, 0.8f, 1.4f), Pitch);
+}
+
+void ABabelEnemyCharacter::UpdateAttackPose()
+{
+	if (!bPoseActive || State == EBabelEnemyState::Reposition || State == EBabelEnemyState::Spawning || State == EBabelEnemyState::Dead)
+	{
+		bPoseActive = false;
+		ProceduralAnim->SetCastPose(0.f, 0.f, 0.f, 0.f);
+		return;
+	}
+
+	FBabelCastPose Pose;
+	float Shake = 0.f;
+	switch (State)
+	{
+	case EBabelEnemyState::Telegraph:
+	{
+		const float Alpha = TelegraphDuration > 0.f ? StateTime / TelegraphDuration : 1.f;
+		Pose = BabelEnemyPose::Evaluate(PoseMove, EBabelEnemyPosePhase::Windup, Alpha);
+		// The coil shivers in the last quarter: the body tells you "now" along with the flash.
+		Shake = BabelEnemyPose::Tremble(Alpha);
+		break;
+	}
+	case EBabelEnemyState::BlinkOut:
+		Pose = BabelEnemyPose::Key(PoseMove, EBabelEnemyPosePhase::Windup);
+		break;
+	case EBabelEnemyState::Active:
+		// Mid-charge or mid-leap: hold the snap.
+		Pose = BabelEnemyPose::Key(PoseMove, EBabelEnemyPosePhase::Release);
+		break;
+	case EBabelEnemyState::Recover:
+	{
+		const float Hold = BabelEnemyPose::ReleaseHold(PoseMove);
+		if (StateTime < Hold)
+		{
+			Pose = BabelEnemyPose::Evaluate(PoseMove, EBabelEnemyPosePhase::Release, StateTime / Hold);
+		}
+		else
+		{
+			const float Settle = FMath::Max(0.05f, RecoverDuration - Hold);
+			Pose = BabelEnemyPose::Evaluate(PoseMove, EBabelEnemyPosePhase::Recover, (StateTime - Hold) / Settle);
+			// Long recoveries breathe out: the punish window is audible as well as visible.
+			if (!bBreathPlayed && RecoverDuration >= 1.f)
+			{
+				bBreathPlayed = true;
+				PlayBodyCue(EBabelSoundCue::ExhaustedBreath, 0.8f);
+			}
+		}
+		break;
+	}
+	default:
+		bPoseActive = false;
+		break;
+	}
+
+	const float Jitter = Shake * 0.12f * FMath::Sin(GetWorld()->GetTimeSeconds() * 47.f);
+	ProceduralAnim->SetCastPose(Pose.Lean, Pose.Twist + Jitter, Pose.Crouch, Pose.Stretch);
 }

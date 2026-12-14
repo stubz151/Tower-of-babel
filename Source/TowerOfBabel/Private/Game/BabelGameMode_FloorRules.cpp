@@ -151,6 +151,10 @@ void ABabelGameMode::TickFloorRule()
 			if (Before < RootWarnAfter && Time >= RootWarnAfter)
 			{
 				ReportHit(C->GetActorLocation() + FVector(0.f, 0.f, 60.f), TEXT("vines stir..."), FString(), FLinearColor(0.35f, 0.7f, 0.3f));
+				if (C->IsPlayerControlled())
+				{
+					UBabelAudioSubsystem::Play(this, EBabelSoundCue::RootsCreak, C->GetActorLocation());
+				}
 			}
 			if (Time >= RootAfter)
 			{
@@ -197,6 +201,7 @@ void ABabelGameMode::SpawnEmberPool(const FVector& At)
 	// Rises over 1.5 s (orange: get out), lands for 5, then burns for the rest of its life.
 	T->SetEnvironmental(5, 2, EBabelStatus::Burn, 1, TEXT("KILN FIRE"));
 	T->Setup(Shape, 1.5f, FBabelAttack(), nullptr, -1, EBabelTelegraphStyle::Unblockable, true, EmberPoolLife);
+	UBabelAudioSubsystem::Play(this, EBabelSoundCue::EmberIgnite, At, 0.9f);
 	FEmberPool Pool;
 	Pool.Pool = T;
 	Pool.SpawnedAt = GetWorld()->GetTimeSeconds();
@@ -226,7 +231,7 @@ void ABabelGameMode::SpawnBeam()
 	Shape.Width = 170.f;
 	T->SetEnvironmental(10 + 2 * FloorIndex, 0, EBabelStatus::None, 0, TEXT("STARLIGHT"));
 	T->Setup(Shape, 1.4f, FBabelAttack(), nullptr, -1, EBabelTelegraphStyle::Unblockable, true, 0.f);
-	UBabelAudioSubsystem::Play(this, EBabelSoundCue::TelegraphUnblockable, Through, 0.9f);
+	UBabelAudioSubsystem::Play(this, EBabelSoundCue::BeamCharge, Through, 1.f);
 }
 
 void ABabelGameMode::SpeakDecree()
@@ -272,7 +277,7 @@ void ABabelGameMode::SpeakDecree()
 	}
 	Banner = FString::Printf(TEXT("THE ARCHITECT DECREES  -  %s"), *DecreeName(Pick));
 	ReportCombat(Banner);
-	UBabelAudioSubsystem::Play(this, EBabelSoundCue::WaveStart, FVector::ZeroVector, 0.8f);
+	UBabelAudioSubsystem::Play(this, EBabelSoundCue::DecreeToll, FVector::ZeroVector, 1.f);
 	if (UBabelAudioSubsystem* Audio = GetWorld()->GetSubsystem<UBabelAudioSubsystem>())
 	{
 		Audio->DuckMusic(0.5f, 1.f);
