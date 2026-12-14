@@ -21,7 +21,8 @@ enum class EBabelBufferedAction : uint8
 	Skill1,
 	Skill2,
 	Skill3,
-	Skill4
+	Skill4,
+	Borrowed
 };
 
 /**
@@ -71,6 +72,8 @@ protected:
 	void ChooseOption(int32 Index);
 	void OnReroll(const FInputActionValue& Value);
 	void OnUltimate(const FInputActionValue& Value);
+	void OnBorrowed(const FInputActionValue& Value);
+	void OnPause(const FInputActionValue& Value);
 
 	bool TryAction(EBabelBufferedAction Action);
 	void Buffer(EBabelBufferedAction Action);
@@ -160,6 +163,14 @@ protected:
 	/** F / left trigger: the ultimate. */
 	UPROPERTY(EditAnywhere, Category = "Input")
 	TObjectPtr<UInputAction> UltimateAction;
+
+	/** E / left stick click: the move you borrowed from a rival. */
+	UPROPERTY(EditAnywhere, Category = "Input")
+	TObjectPtr<UInputAction> BorrowedAction;
+
+	/** Esc or P / Menu: pause. Fires while paused. */
+	UPROPERTY(EditAnywhere, Category = "Input")
+	TObjectPtr<UInputAction> PauseAction;
 
 	/** How long a press is remembered if it could not fire yet. */
 	UPROPERTY(EditAnywhere, Category = "Input")

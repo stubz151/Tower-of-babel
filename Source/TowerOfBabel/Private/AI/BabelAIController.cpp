@@ -206,6 +206,24 @@ void ABabelAIController::Tick(float DeltaSeconds)
 
 	ReactToThreat(Self, Foe, Now);
 
+	// Dashed in: the strike comes out of the dash the moment it can.
+	if (DashStrikeUntil > 0.f)
+	{
+		if (Now > DashStrikeUntil)
+		{
+			DashStrikeUntil = -1.f;
+		}
+		else if (Self->TryLightAttack())
+		{
+			DashStrikeUntil = -1.f;
+			bSwingStarted = true;
+			State = EBabelAIState::Attack;
+			SwingsLeft = FMath::Min(2, Self->GetLightCombo().Num());
+			bPendingHeavy = false;
+			return;
+		}
+	}
+
 	// Mid-swing: wait, then chain the combo when the window opens.
 	if (Self->HasStateTag(BabelTags::State_Attacking))
 	{
@@ -258,6 +276,16 @@ void ABabelAIController::Tick(float DeltaSeconds)
 		}
 	}
 
+	// A borrowed move: use it while it's fresh and will reach.
+	if (Self->HasBorrowed() && State != EBabelAIState::Attack && Now >= NextThinkTime
+		&& Dist < FMath::Max(450.f, Self->GetBorrowedMove().Reach()) && FMath::FRand() < 2.f * DeltaSeconds)
+	{
+		if (Self->TryBorrowed())
+		{
+			ScheduleNextThink(1.2f);
+		}
+	}
+
 	if (StaminaFrac < LowStaminaFraction && State != EBabelAIState::Guard && State != EBabelAIState::Attack)
 	{
 		State = EBabelAIState::Recover;
@@ -269,6 +297,16 @@ void ABabelAIController::Tick(float DeltaSeconds)
 		if (Dist > CircleDistance)
 		{
 			Self->AddMovementInput(Dir, 1.f);
+			// Mid range with dashes to spare: dash in and strike out of it (mobile duelists close fast).
+			if (Dist > 320.f && Dist < 750.f && Self->GetDashCharges().Charges >= 2 && Self->GetStamina() > 30.f
+				&& DashStrikeUntil < 0.f && FMath::FRand() < DashInChance * DeltaSeconds)
+			{
+				if (Self->TryDodge(Dir))
+				{
+					DashStrikeUntil = Now + 0.9f;
+					return;
+				}
+			}
 			// Far away with a leap or blink ready: close the gap the fast way.
 			if (Dist > CircleDistance * 1.6f && Now >= NextThinkTime && FMath::FRand() < SkillChance && TrySkill(Self, Dist, false))
 			{

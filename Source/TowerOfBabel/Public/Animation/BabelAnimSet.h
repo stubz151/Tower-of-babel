@@ -41,8 +41,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skills")
 	TMap<FName, TObjectPtr<UAnimMontage>> SkillOverrides;
 
+	/**
+	 * Casts by body language: one overhead chop, one throw, one channel... These cover every ability in the
+	 * game (skills, ultimates, borrowed moves, weapon arts) once each style has a clip. Checked after
+	 * SkillOverrides and before SkillByKind.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skills")
+	TMap<EBabelCastStyle, TObjectPtr<UAnimMontage>> CastByStyle;
+
 	/** The montage a skill should play with this set, or null to stay procedural. */
-	UAnimMontage* PickSkillMontage(FName SkillId, EBabelArtKind Kind) const;
+	UAnimMontage* PickSkillMontage(FName SkillId, EBabelArtKind Kind, EBabelCastStyle Style = EBabelCastStyle::Auto) const;
 
 	/**
 	 * When true, attack montages decide when hits land through their Babel Gameplay Event notifies.

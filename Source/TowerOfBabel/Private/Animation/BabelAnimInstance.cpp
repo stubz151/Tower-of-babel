@@ -137,6 +137,12 @@ void UBabelAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	}
 	bLeaping = ActiveMove && ActiveMove->Kind == EBabelArtKind::Leap && Champion->GetCharacterMovement() && Champion->GetCharacterMovement()->IsFalling();
 	bEmpowered = Champion->GetActiveBuffs().Num() > 0;
+	CastPose = Champion->GetCastPose(CastPhase);
+	CastStyle = Champion->GetActiveCastStyle();
+	DashChain = Champion->GetDashChainIndex();
+	DashCharges = Champion->GetDashCharges().Charges;
+	bDashStrike = Champion->IsDashStriking();
+	bHasBorrowed = Champion->HasBorrowed();
 	bIsInRecovery = Champion->IsInRecovery();
 
 	// Hit reacts: direction relative to facing, and a weight that decays with an ease-out.

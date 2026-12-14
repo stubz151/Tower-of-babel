@@ -57,7 +57,7 @@ void ABabelPlayerCharacter::BeginPlay()
 
 void ABabelPlayerCharacter::BuildDefaultInput()
 {
-	if (MappingContext && MoveAction && LightAttackAction && HeavyAttackAction && WeaponArtAction && DodgeAction && BlockAction && LockOnAction && SheetAction && RerollAction && UltimateAction && OptionActions.Num() == 4)
+	if (MappingContext && MoveAction && LightAttackAction && HeavyAttackAction && WeaponArtAction && DodgeAction && BlockAction && LockOnAction && SheetAction && RerollAction && UltimateAction && BorrowedAction && PauseAction && OptionActions.Num() == 4)
 	{
 		return;
 	}
@@ -73,6 +73,9 @@ void ABabelPlayerCharacter::BuildDefaultInput()
 	SheetAction = NewObject<UInputAction>(this, TEXT("IA_Sheet"));
 	SheetAction->bTriggerWhenPaused = true;
 	UltimateAction = NewObject<UInputAction>(this, TEXT("IA_Ultimate"));
+	BorrowedAction = NewObject<UInputAction>(this, TEXT("IA_Borrowed"));
+	PauseAction = NewObject<UInputAction>(this, TEXT("IA_Pause"));
+	PauseAction->bTriggerWhenPaused = true;
 	RerollAction = NewObject<UInputAction>(this, TEXT("IA_Reroll"));
 	RerollAction->bTriggerWhenPaused = true;
 	OptionActions.Reset();
@@ -127,6 +130,11 @@ void ABabelPlayerCharacter::BuildDefaultInput()
 	MappingContext->MapKey(SheetAction, EKeys::Gamepad_Special_Left);
 	MappingContext->MapKey(UltimateAction, EKeys::F);
 	MappingContext->MapKey(UltimateAction, EKeys::Gamepad_LeftTrigger);
+	MappingContext->MapKey(BorrowedAction, EKeys::E);
+	MappingContext->MapKey(BorrowedAction, EKeys::Gamepad_LeftThumbstick);
+	MappingContext->MapKey(PauseAction, EKeys::Escape);
+	MappingContext->MapKey(PauseAction, EKeys::P);
+	MappingContext->MapKey(PauseAction, EKeys::Gamepad_Special_Right);
 	MappingContext->MapKey(RerollAction, EKeys::R);
 	MappingContext->MapKey(RerollAction, EKeys::Gamepad_FaceButton_Left);
 
@@ -176,6 +184,8 @@ void ABabelPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInp
 	Input->BindAction(SheetAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnToggleSheet);
 	Input->BindAction(RerollAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnReroll);
 	Input->BindAction(UltimateAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnUltimate);
+	Input->BindAction(BorrowedAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnBorrowed);
+	Input->BindAction(PauseAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnPause);
 	if (OptionActions.Num() == 4)
 	{
 		Input->BindAction(OptionActions[0], ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnOption1);
@@ -219,6 +229,22 @@ void ABabelPlayerCharacter::OnDodge(const FInputActionValue& Value)
 	if (!TryAction(EBabelBufferedAction::Dodge))
 	{
 		Buffer(EBabelBufferedAction::Dodge);
+	}
+}
+
+void ABabelPlayerCharacter::OnBorrowed(const FInputActionValue& Value)
+{
+	if (!TryAction(EBabelBufferedAction::Borrowed) && HasBorrowed())
+	{
+		Buffer(EBabelBufferedAction::Borrowed);
+	}
+}
+
+void ABabelPlayerCharacter::OnPause(const FInputActionValue& Value)
+{
+	if (ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>())
+	{
+		GM->TogglePauseMenu();
 	}
 }
 
@@ -279,8 +305,13 @@ void ABabelPlayerCharacter::OnToggleLock(const FInputActionValue& Value)
 void ABabelPlayerCharacter::ChooseOption(int32 Index)
 {
 	ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>();
+	if (GM && GM->IsPauseMenuOpen())
+	{
+		GM->ChoosePauseOption(Index);
+		return;
+	}
 	const bool bChoosing = GM && (GM->GetPhase() == EBabelRunPhase::Reward || GM->GetPhase() == EBabelRunPhase::RunOver
-		|| GM->GetPhase() == EBabelRunPhase::Victory);
+		|| GM->GetPhase() == EBabelRunPhase::Victory || GM->GetPhase() == EBabelRunPhase::ChampionSelect);
 	if (bChoosing || !GM)
 	{
 		if (GM)
@@ -329,6 +360,7 @@ bool ABabelPlayerCharacter::TryAction(EBabelBufferedAction Action)
 	case EBabelBufferedAction::Skill2: return TrySkill(1);
 	case EBabelBufferedAction::Skill3: return TrySkill(2);
 	case EBabelBufferedAction::Skill4: return TrySkill(3);
+	case EBabelBufferedAction::Borrowed: return TryBorrowed();
 	default: return false;
 	}
 }

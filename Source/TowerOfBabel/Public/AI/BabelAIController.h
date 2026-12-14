@@ -83,6 +83,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Babel|AI", meta = (ClampMin = "0", ClampMax = "1"))
 	float SkillChance = 0.3f;
 
+	/** Per second, while approaching from mid range with two dashes: dash in and strike out of it. */
+	UPROPERTY(EditAnywhere, Category = "Babel|AI")
+	float DashInChance = 0.9f;
+
 	/** Chance to continue a light combo after each hit. */
 	UPROPERTY(EditAnywhere, Category = "Babel|AI", meta = (ClampMin = "0", ClampMax = "1"))
 	float ComboContinueChance = 0.55f;
@@ -123,4 +127,6 @@ private:
 	int32 SwingsLeft = 0;
 	float PendingAttackGiveUpTime = 0.f;
 	bool bSwingStarted = false;
+	/** Dashed in: strike as soon as the dash allows (until this time). */
+	float DashStrikeUntil = -1.f;
 };

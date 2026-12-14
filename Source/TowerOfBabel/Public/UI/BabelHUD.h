@@ -34,6 +34,10 @@ private:
 	void DrawCentered(const FString& Text, const FLinearColor& Color, float CX, float Y, UFont* Font, float Scale = 1.f);
 	void DrawSheet(ABabelCharacter* Champion, float SW, float SH);
 	void DrawReward(ABabelCharacter* Champion, float SW, float SH);
+	void DrawChampionSelect(float SW, float SH);
+	void DrawPauseMenu(float SW, float SH);
+	/** Dash pips, borrowed move, intrinsic readout and first-floor hints. */
+	void DrawFlow(ABabelCharacter* Champion, float SW, float SH);
 	void DrawRunEnd(float SW, float SH);
 	void DrawPanel(float X, float Y, float W, float H);
 	float DrawLine(const FString& Text, const FLinearColor& Color, float X, float Y, UFont* Font = nullptr);

@@ -141,6 +141,36 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Babel|Skills")
 	EBabelArtKind SpecialMoveKind = EBabelArtKind::Burst;
 
+	/**
+	 * Cast animation for every ability: the body language (overhead, slam, sweep, thrust, throw, draw, point,
+	 * channel, roar, stomp, vanish, charge), where in the cast we are, and the pose as channels to blend
+	 * additive poses by. With a cast montage playing these still update, so layered extras can key off them.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Babel|Cast")
+	EBabelCastStyle CastStyle = EBabelCastStyle::Auto;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Babel|Cast")
+	EBabelCastPhase CastPhase = EBabelCastPhase::None;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Babel|Cast")
+	FBabelCastPose CastPose;
+
+	/** Dashing right now, and how many dashes into a chain (0 = first). Chains can pick snappier dash clips. */
+	UPROPERTY(BlueprintReadOnly, Category = "Babel|Flow")
+	int32 DashChain = 0;
+
+	/** Dash charges available, for an idle fidget or a glow on the boots. */
+	UPROPERTY(BlueprintReadOnly, Category = "Babel|Flow")
+	int32 DashCharges = 0;
+
+	/** A dash strike is running: lunge clip instead of the first light swing. */
+	UPROPERTY(BlueprintReadOnly, Category = "Babel|Flow")
+	bool bDashStrike = false;
+
+	/** Holding a borrowed move: a faint second-voice aura. */
+	UPROPERTY(BlueprintReadOnly, Category = "Babel|Flow")
+	bool bHasBorrowed = false;
+
 	/** In the air on a leap: tuck the legs, raise the weapon overhead. */
 	UPROPERTY(BlueprintReadOnly, Category = "Babel|Skills")
 	bool bLeaping = false;

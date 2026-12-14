@@ -16,6 +16,8 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerStart.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "HAL/PlatformTime.h"
 #include "Progression/BabelBuildComponent.h"
 #include "TimerManager.h"
 #include "TowerOfBabel.h"
@@ -68,6 +70,42 @@ FString ABabelGameMode::GetFloorTitle() const
 	return FString::Printf(TEXT("FLOOR %d: %s"), FloorIndex + 1, *GetFloor().Name.ToString().ToUpper());
 }
 
+void ABabelGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
+{
+	Super::InitGame(MapName, Options, ErrorMessage);
+
+	// "?Champion=Fizz" picks who climbs (champion select and "climb again" reopen the level with it).
+	const FString Champion = UGameplayStatics::ParseOption(Options, TEXT("Champion"));
+	if (!Champion.IsEmpty() && BabelCatalog::FindChampion(FName(*Champion)))
+	{
+		SelectedChampion = FName(*Champion);
+	}
+	const FString Seed = UGameplayStatics::ParseOption(Options, TEXT("Seed"));
+	if (!Seed.IsEmpty())
+	{
+		RunSeed = FCString::Atoi(*Seed);
+	}
+}
+
+APawn* ABabelGameMode::SpawnDefaultPawnAtTransform_Implementation(AController* NewPlayer, const FTransform& SpawnTransform)
+{
+	UClass* PawnClass = GetDefaultPawnClassForController(NewPlayer);
+	if (!PawnClass || !PawnClass->IsChildOf(ABabelCharacter::StaticClass()) || SelectedChampion.IsNone())
+	{
+		return Super::SpawnDefaultPawnAtTransform_Implementation(NewPlayer, SpawnTransform);
+	}
+	// Deferred, so the champion id is set before BeginPlay builds the champion.
+	ABabelCharacter* Champion = GetWorld()->SpawnActorDeferred<ABabelCharacter>(PawnClass, SpawnTransform, nullptr, GetInstigator(),
+		ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
+	if (!Champion)
+	{
+		return nullptr;
+	}
+	Champion->SetChampionId(SelectedChampion);
+	Champion->FinishSpawning(SpawnTransform);
+	return Champion;
+}
+
 void ABabelGameMode::InitGameState()
 {
 	Super::InitGameState();
@@ -114,10 +152,117 @@ void ABabelGameMode::StartPlay()
 	}
 
 	FloorIndex = 0;
-	Phase = EBabelRunPhase::Encounter;
+	if (bChampionSelect && SelectedChampion.IsNone())
+	{
+		Phase = EBabelRunPhase::ChampionSelect;
+		ChampionSelectIndex = 0;
+		Banner = TEXT("CHOOSE WHO CLIMBS");
+		return;
+	}
+	BeginClimb();
+}
 
+void ABabelGameMode::BeginClimb()
+{
+	Phase = EBabelRunPhase::Encounter;
+	bClimbStarted = true;
+	RunStats = FBabelRunStats();
+	RunStats.StartRealTime = static_cast<float>(FPlatformTime::Seconds());
 	// Give the player pawn a moment to spawn and initialize its build.
 	GetWorldTimerManager().SetTimer(PhaseTimer, this, &ABabelGameMode::StartFloor, 0.3f, false);
+}
+
+void ABabelGameMode::OpenClimb(FName Champion)
+{
+	SetPaused(false);
+	bPauseMenuOpen = false;
+	UGameplayStatics::SetGlobalTimeDilation(this, 1.f);
+	const FString Options = Champion.IsNone() ? FString() : FString::Printf(TEXT("Champion=%s"), *Champion.ToString());
+	UGameplayStatics::OpenLevel(this, FName(*UGameplayStatics::GetCurrentLevelName(this)), true, Options);
+}
+
+void ABabelGameMode::TogglePauseMenu()
+{
+	if (Phase == EBabelRunPhase::ChampionSelect || Phase == EBabelRunPhase::RunOver || Phase == EBabelRunPhase::Victory)
+	{
+		return;
+	}
+	bPauseMenuOpen = !bPauseMenuOpen;
+	SetPaused(bPauseMenuOpen);
+}
+
+void ABabelGameMode::ChoosePauseOption(int32 Index)
+{
+	if (!bPauseMenuOpen)
+	{
+		return;
+	}
+	const ABabelCharacter* Player = GetPlayerChampion();
+	switch (Index)
+	{
+	case 0:
+		TogglePauseMenu();
+		break;
+	case 1:
+		OpenClimb(Player ? Player->GetChampionId() : SelectedChampion);
+		break;
+	case 2:
+		OpenClimb(NAME_None);
+		break;
+	case 3:
+		UKismetSystemLibrary::QuitGame(this, UGameplayStatics::GetPlayerController(this, 0), EQuitPreference::Quit, false);
+		break;
+	default:
+		break;
+	}
+}
+
+float ABabelGameMode::GetRunSeconds() const
+{
+	return bClimbStarted ? static_cast<float>(FPlatformTime::Seconds()) - RunStats.StartRealTime : 0.f;
+}
+
+void ABabelGameMode::RecordHit(const ABabelCharacter* Attacker, const ABabelCharacter* Victim, int32 Damage, EBabelHitOutcome Outcome, bool bCrit)
+{
+	const ABabelCharacter* Player = GetPlayerChampion();
+	if (!Player || Phase == EBabelRunPhase::ChampionSelect)
+	{
+		return;
+	}
+	if (Attacker == Player)
+	{
+		RunStats.DamageDealt += FMath::Max(0, Damage);
+		RunStats.BiggestHit = FMath::Max(RunStats.BiggestHit, Damage);
+		RunStats.Crits += bCrit ? 1 : 0;
+		RunStats.Ripostes += Outcome == EBabelHitOutcome::Riposte ? 1 : 0;
+	}
+	else if (Victim == Player)
+	{
+		if (Outcome == EBabelHitOutcome::Parried)
+		{
+			++RunStats.Parries;
+		}
+		else
+		{
+			RunStats.DamageTaken += FMath::Max(0, Damage);
+		}
+	}
+}
+
+void ABabelGameMode::RecordPlayerEvent(const ABabelCharacter* Who, EBabelRunEvent Event)
+{
+	if (!Who || Who != GetPlayerChampion())
+	{
+		return;
+	}
+	switch (Event)
+	{
+	case EBabelRunEvent::PerfectDodge: ++RunStats.PerfectDodges; break;
+	case EBabelRunEvent::DashStrike: ++RunStats.DashStrikes; break;
+	case EBabelRunEvent::Borrowed: ++RunStats.MovesBorrowed; break;
+	case EBabelRunEvent::Ultimate: ++RunStats.Ultimates; break;
+	default: break;
+	}
 }
 
 ABabelCharacter* ABabelGameMode::GetPlayerChampion() const
@@ -484,6 +629,11 @@ void ABabelGameMode::OnEnemyDied(ABabelEnemyCharacter* Enemy)
 	{
 		ReleaseAttackToken(Enemy);
 		Enemy->SetLifeSpan(3.f);
+		if (!Enemy->IsSummoned())
+		{
+			++RunStats.Kills;
+			RunStats.EliteKills += Enemy->IsElite() ? 1 : 0;
+		}
 		if (const ABabelCharacter* Player = GetPlayerChampion())
 		{
 			if (const UBabelBuildComponent* Build = Player->GetBuild())
@@ -703,7 +853,8 @@ void ABabelGameMode::OnChampionDied(ABabelCharacter* Victim, ABabelCharacter* Ki
 		GetWorldTimerManager().ClearTimer(PhaseTimer);
 		UGameplayStatics::SetGlobalTimeDilation(this, 1.f);
 		Phase = EBabelRunPhase::RunOver;
-		Banner = FString::Printf(TEXT("%s has fallen on %s.   [1] Climb again"),
+		RunStats.EndRealTime = static_cast<float>(FPlatformTime::Seconds());
+		Banner = FString::Printf(TEXT("%s has fallen on %s."),
 			*Victim->GetChampionName().ToString(), *GetFloor().Name.ToString());
 		ReportCombat(Banner);
 		return;
@@ -722,11 +873,13 @@ void ABabelGameMode::OnChampionDied(ABabelCharacter* Victim, ABabelCharacter* Ki
 
 void ABabelGameMode::EndDuelWon()
 {
+	++RunStats.RivalsBeaten;
 	PayPlayer(BabelEconomy::RivalBounty(FloorIndex, 0.f), TEXT("The rival's purse"), true);
 	if (FloorIndex >= Floors.Num() - 1)
 	{
 		Phase = EBabelRunPhase::Victory;
-		Banner = TEXT("The Architect hears your tongue. The Tower is yours.   [1] Climb again");
+		RunStats.EndRealTime = static_cast<float>(FPlatformTime::Seconds());
+		Banner = TEXT("The Architect hears your tongue. The Tower is yours.");
 		return;
 	}
 	BeginRewards();
@@ -824,11 +977,36 @@ void ABabelGameMode::ChooseOption(int32 Index)
 	}
 	if (Phase == EBabelRunPhase::RunOver || Phase == EBabelRunPhase::Victory)
 	{
+		const ABabelCharacter* Player = GetPlayerChampion();
 		if (Index == 0)
 		{
-			SetPaused(false);
-			UGameplayStatics::OpenLevel(this, FName(*UGameplayStatics::GetCurrentLevelName(this)));
+			OpenClimb(Player ? Player->GetChampionId() : SelectedChampion); // same champion, fresh climb
 		}
+		else if (Index == 1)
+		{
+			OpenClimb(NAME_None); // back to champion select
+		}
+		return;
+	}
+	if (Phase == EBabelRunPhase::ChampionSelect)
+	{
+		const int32 Num = BabelCatalog::Champions().Num();
+		if (Num == 0)
+		{
+			return;
+		}
+		switch (Index)
+		{
+		case 0: ChampionSelectIndex = (ChampionSelectIndex + Num - 1) % Num; break;
+		case 1: ChampionSelectIndex = (ChampionSelectIndex + 1) % Num; break;
+		case 2: OpenClimb(BabelCatalog::Champions()[ChampionSelectIndex].Id); break;
+		case 3:
+			ChampionSelectIndex = FMath::RandRange(0, Num - 1);
+			OpenClimb(BabelCatalog::Champions()[ChampionSelectIndex].Id);
+			break;
+		default: break;
+		}
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::RewardPick, FVector::ZeroVector, 0.6f);
 		return;
 	}
 	if (Phase != EBabelRunPhase::Reward || RewardQueue.Num() == 0)
@@ -1168,6 +1346,7 @@ void ABabelGameMode::PayPlayer(int32 BaseAmount, const FString& Reason, bool bAp
 		: BaseAmount;
 	Build->AddGold(Amount);
 	FloorEarnings += Amount;
+	RunStats.GoldEarned += Amount;
 	if (!Reason.IsEmpty())
 	{
 		ReportCombat(FString::Printf(TEXT("%s: +%d gold (%d)."), *Reason, Amount, Build->GetGold()));

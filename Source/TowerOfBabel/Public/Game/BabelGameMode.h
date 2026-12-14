@@ -52,7 +52,43 @@ enum class EBabelRunPhase : uint8
 	Duel,      // the floor's rival champion
 	Reward,
 	RunOver,
-	Victory
+	Victory,
+	ChampionSelect // before the climb: pick who climbs
+};
+
+/** Things the run summary counts for the player. */
+enum class EBabelRunEvent : uint8
+{
+	PerfectDodge,
+	DashStrike,
+	Borrowed,
+	Ultimate
+};
+
+/** The climb in numbers, for the run summary. */
+USTRUCT(BlueprintType)
+struct FBabelRunStats
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Run") int32 Kills = 0;
+	UPROPERTY(BlueprintReadOnly, Category = "Run") int32 EliteKills = 0;
+	UPROPERTY(BlueprintReadOnly, Category = "Run") int32 RivalsBeaten = 0;
+	UPROPERTY(BlueprintReadOnly, Category = "Run") int32 DamageDealt = 0;
+	UPROPERTY(BlueprintReadOnly, Category = "Run") int32 DamageTaken = 0;
+	UPROPERTY(BlueprintReadOnly, Category = "Run") int32 BiggestHit = 0;
+	UPROPERTY(BlueprintReadOnly, Category = "Run") int32 Crits = 0;
+	UPROPERTY(BlueprintReadOnly, Category = "Run") int32 Parries = 0;
+	UPROPERTY(BlueprintReadOnly, Category = "Run") int32 Ripostes = 0;
+	UPROPERTY(BlueprintReadOnly, Category = "Run") int32 PerfectDodges = 0;
+	UPROPERTY(BlueprintReadOnly, Category = "Run") int32 DashStrikes = 0;
+	UPROPERTY(BlueprintReadOnly, Category = "Run") int32 MovesBorrowed = 0;
+	UPROPERTY(BlueprintReadOnly, Category = "Run") int32 Ultimates = 0;
+	UPROPERTY(BlueprintReadOnly, Category = "Run") int32 GoldEarned = 0;
+	UPROPERTY(BlueprintReadOnly, Category = "Run") float StartRealTime = 0.f;
+	UPROPERTY(BlueprintReadOnly, Category = "Run") float EndRealTime = 0.f;
+
+	float GetMinutes() const { return FMath::Max(0.f, (EndRealTime > 0.f ? EndRealTime : StartRealTime) - StartRealTime) / 60.f; }
 };
 
 UENUM(BlueprintType)
@@ -94,6 +130,8 @@ class TOWEROFBABEL_API ABabelGameMode : public AGameModeBase
 public:
 	ABabelGameMode();
 
+	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
+	virtual APawn* SpawnDefaultPawnAtTransform_Implementation(AController* NewPlayer, const FTransform& SpawnTransform) override;
 	virtual void InitGameState() override;
 	virtual void StartPlay() override;
 	virtual void RestartPlayer(AController* NewPlayer) override;
@@ -126,6 +164,26 @@ public:
 
 	ABabelCharacter* GetCurrentRival() const { return CurrentRival.Get(); }
 
+	// ---- Champion select ----
+	/** The champion card highlighted on the select screen. */
+	int32 GetChampionSelectIndex() const { return ChampionSelectIndex; }
+	/** Who climbs this run (from the level's options), or None before a pick. */
+	FName GetSelectedChampion() const { return SelectedChampion; }
+
+	// ---- Pause menu ----
+	bool IsPauseMenuOpen() const { return bPauseMenuOpen; }
+	void TogglePauseMenu();
+	/** 1 resume, 2 restart the climb, 3 choose another champion, 4 quit. */
+	void ChoosePauseOption(int32 Index);
+
+	// ---- Run summary ----
+	const FBabelRunStats& GetRunStats() const { return RunStats; }
+	/** A hit between anyone: counts toward the summary when the player is one side. */
+	void RecordHit(const ABabelCharacter* Attacker, const ABabelCharacter* Victim, int32 Damage, EBabelHitOutcome Outcome, bool bCrit);
+	void RecordPlayerEvent(const ABabelCharacter* Who, EBabelRunEvent Event);
+	/** Real seconds since the climb started (for first-floor hints). */
+	float GetRunSeconds() const;
+
 	// ---- Encounters ----
 	int32 GetWaveIndex() const { return WaveIndex; }
 	int32 GetNumWaves() const { return NumWaves; }
@@ -137,7 +195,6 @@ public:
 	int32 GetFieldThreat() const;
 	/** 0..1 how hot the fight is: drives the adaptive music. */
 	float GetCombatIntensity() const;
-	EBabelRunPhase GetPhase() const { return Phase; }
 
 	/**
 	 * Enemies take turns: only a few may wind up at once, so the player reads one telegraph at a time.
@@ -241,6 +298,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Babel")
 	int32 MaxLogLines = 10;
 
+	/** Show the champion select screen when the level opens without a Champion= option. */
+	UPROPERTY(EditAnywhere, Category = "Babel")
+	bool bChampionSelect = true;
+
 	/** Fixed seed for repeatable runs while testing. 0 = random. */
 	UPROPERTY(EditAnywhere, Category = "Babel")
 	int32 RunSeed = 0;
@@ -276,7 +337,16 @@ private:
 	bool BuyShopOffer(int32 Index, UBabelBuildComponent* Build, ABabelCharacter* Player);
 	void FinishRewards();
 	void SetPaused(bool bPaused);
+	/** Reload the level for a fresh climb, as Champion (None: back to champion select). */
+	void OpenClimb(FName Champion);
+	void BeginClimb();
 	ABabelCharacter* GetPlayerChampion() const;
+
+	FBabelRunStats RunStats;
+	FName SelectedChampion;
+	int32 ChampionSelectIndex = 0;
+	bool bPauseMenuOpen = false;
+	bool bClimbStarted = false;
 
 	TArray<FBabelCombatLogLine> CombatLog;
 	TArray<FBabelHitPopup> HitPopups;

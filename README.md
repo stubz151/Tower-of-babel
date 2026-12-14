@@ -34,7 +34,7 @@ Run the tests (damage, dice augments, defense curve, catalog integrity, builds a
 | Move | WASD | Left stick |
 | Light attack (3-hit chain) | Left mouse | RB |
 | Heavy attack (hyper armor) | Right mouse | RT |
-| Dodge (i-frames) | Space | B |
+| Dash (i-frames, charges) | Space | B |
 | Sprint | Hold Space (after the roll) | Hold B |
 | Block, tap to parry | Hold Left Shift | Hold LB |
 | Lock on / off | Tab or middle mouse | Right stick click |
@@ -44,6 +44,8 @@ Run the tests (damage, dice augments, defense curve, catalog integrity, builds a
 | Pick a reward (between fights) | 1, 2, 3, 4 | D-pad |
 | Reroll a reward screen (restock the Broker for gold) | R | X / Square |
 | Ultimate (when Wrath is full) | F | LT / L2 |
+| Borrowed move | E | Left stick click |
+| Pause menu | Esc or P | Menu / Start |
 
 Presses during recovery are buffered for 0.3 s, so a quick follow-up comes out as soon as it can.
 
@@ -82,6 +84,47 @@ After each rival win:
 3. **Take the rival's spoils.** Pick 1 of 2 items, or leave them. Gear you can't equip yet goes to your bag, with the missing stats shown in red on the sheet.
 
 Lose and the run ends (press 1 to climb again). Beat the Summit and the Architect hears your tongue.
+
+## Champion select, pause and the run summary
+
+The level opens on **champion select**: 1 and 2 page through the seven, 3 climbs, 4 picks at random. Each card shows stats, starting weapon and skill, dash count and the champion's intrinsic. The pick reloads the level with `?Champion=<Id>` (add `?Seed=<n>` for a repeatable run; turn `bChampionSelect` off on the game mode to skip the screen while testing).
+
+**Esc / P / Menu** pauses: resume, restart the climb, choose another champion, or quit, with the full control list on screen. When a run ends (win or lose) a **summary** shows the floor reached, time, level, kills, rivals, gold, damage dealt and taken, biggest hit, crits, parries, ripostes, perfect dodges, dash strikes, borrowed moves and ultimates, then [1] climb again as the same champion or [2] choose another. The first half minute of floor 1 shows hints for the moves that aren't obvious.
+
+## Flow: mobile melee
+
+Dashes are built for chaining, like the slipperiest duelists in MOBAs and action games, while committed swings stay committed:
+- **Dash charges.** 2 (3 at DEX 16+), each refilling in 1.8 s (1.2 s at DEX 20). A perfect dodge gives one back.
+- **Chains.** A dash within 0.6 s of the last one costs 70% stamina, then 50%. Dash, dash, strike is a real line.
+- **Dash strike.** Attack during a dash's recovery, or within 0.3 s after it, for a fast lunging strike (65% windup, +180 cm reach, +2 damage, +30% poise damage). The light chain carries on from its second hit.
+- **Cancels.** Nothing cancels a swing before its hit frame. Once a light attack connects, its recovery can be cut into a dash or a skill (+6 stamina). A heavy that connects can be cut into a dash only. A dash's recovery can be cut into a strike, a skill or another dash.
+- **Through bodies.** During a dash's travel you pass through other bodies, and the game knows who you passed (intrinsics use it).
+
+Rivals use it too: from mid range with two dashes they dash in and strike out of it, and a threat mid-combo can be dashed out of once their hit has landed.
+
+## Borrowed moves
+
+**Riposte a champion and you take their best move** (their ultimate, else their weapon art, else a skill), cast with **E / left stick click**. It's one use at half stamina with no cooldown, played with your own body's cast animation. Rivals do the same to you, and they use what they borrow.
+
+## Intrinsics: each champion's trait
+
+| Champion | Intrinsic | What it does | Feeds on |
+| --- | --- | --- | --- |
+| Bard of Cards | Full House | Three different moves in a row (light, heavy, dash strike, art, skills) complete a hand. The next hit adds 2d6 and takes 2 s off every cooldown. A repeat throws the hand in | A full skill bar, cooldown reduction |
+| Slippery Silhouette | Through the Gap | +1 dash. Dashing through an enemy marks it. A dash strike on a mark adds 1d10 and gives a dash back. Kills refill every dash | DEX, crit range, kill rewards |
+| Brawn Sterkfoot | Momentum | Dashes and hits build up to 5 stacks (+1 damage each). After a skill, the next dash within 1.5 s is free. At 5 stacks the next heavy spends them all for +1d6 each | Fast weapons, short cooldowns, heavies |
+| Aurene | Wild Growth | When an afflicted enemy dies, its burn, chill, sunder and bleed spread 4 m. Area skills heal 2 per enemy caught | Status weapons and augments, big areas |
+| Prong | Tongue-Thief | Parries steal too, not just ripostes. Borrowed moves last two casts, gain +2 and +1 die, and each cast takes 3 s off your skills | Parry timing, INT, strong rivals |
+| The Fizz | Overcharge | A skill within 2.5 s of another is a weave: no stamina, +1 die. Three weaves turn the next dodge into a blink (further, untouchable the whole way) | A full skill bar, cooldown reduction |
+| Lizard | Cold Blood | Dashes body-check whoever you run into (knockback, 20 poise). Below 40% health: 12% lifesteal and half poise damage taken | Max health, armor, lifesteal |
+
+The HUD shows the live state over the skill bar (hand size, momentum, weave count, marks, cold blood). The dash pips sit above the stamina orb, and the borrowed move sits left of the skill bar.
+
+## Cast animations for every ability
+
+Every special move (weapon arts, all 32 skills, ultimates and borrowed moves) has a **cast style**: overhead, slam, sweep, thrust, throw, draw, point, channel, roar, stomp, vanish or charge. A move can name one, or it's picked from its kind and the weapon family: a volley is a bow draw, a staff point or a dagger throw, and a nova is a stomp for claws and a channel for a staff. All 7 ultimates name their own.
+
+The montage is picked in this order: the skill's own override, then the anim set's `CastByStyle` clip, then its `SkillByKind` clip. That means 12 clips per weapon family cover every ability in the game. With no clip, the cast still reads. `BabelCast::Evaluate` gives a pose (lean, twist, crouch, arm raise, reach, both hands, stretch) that eases in through the windup, snaps through the release with an overshoot, holds the follow-through, then settles. The anim instance exposes `CastStyle`, `CastPhase` and `CastPose` for the AnimBP to blend additive poses, and the procedural rig drives the body from the same pose on greybox bodies. The anim instance also exposes `DashChain`, `DashCharges`, `bDashStrike` and `bHasBorrowed`.
 
 ## Gold, the Broker and building your champion
 
@@ -345,6 +388,9 @@ Every sound is a **cue** (`EBabelSoundCue`, 33 of them) that code asks for by me
 | `Combat/BabelWeaponArt`, `GAS/BabelGA_WeaponArt` | Special moves (weapon arts and skills): data, and the one ability that winds up, releases, dashes and leaps |
 | `Animation/BabelAnimSet` | One data asset per weapon family holding its whole moveset, skill montages by kind or by skill, and directional hit reacts |
 | `Data/BabelSkillTypes`, `BabelSkillCatalog` | Learnable skills, ranks and runes (rank and rune math is pure and unit tested) |
+| `Movement/BabelFlow` | Dash charges, chain costs, dash strikes and cancel rules (pure, unit tested) |
+| `Progression/BabelIntrinsics` | The seven champion intrinsics: definitions, plain state (hand, momentum, weave; unit tested) and the component that runs them |
+| `Combat/BabelCastStyle` | Cast styles, the style each kind and family defaults to, and the cast pose curve (pure, unit tested) |
 | `Data/BabelEconomyTypes`, `BabelEconomyCatalog` | Gold math (bounties, interest, prices, wrath), talisman recipes, ultimates (unit tested) |
 | `Combat/BabelTelegraphShapes` | Circle, cone, lane and ring hit tests and indicator meshes (pure, unit tested) |
 | `Combat/BabelTelegraphActor` | Ground telegraph: fill, flash, land, linger as burning ground |

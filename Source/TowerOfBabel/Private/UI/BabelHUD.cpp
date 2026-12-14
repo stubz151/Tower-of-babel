@@ -11,6 +11,7 @@
 #include "Data/BabelSkillCatalog.h"
 #include "Data/BabelEnemyCatalog.h"
 #include "Data/BabelEconomyCatalog.h"
+#include "Progression/BabelIntrinsics.h"
 #include "Game/BabelGameMode.h"
 #include "Progression/BabelBuildComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -230,11 +231,11 @@ void ABabelHUD::DrawHUD()
 			const float WX = SW * 0.5f - 330.f - OrbR;
 			const float WY = SH - 22.f;
 			const float Pulse = bFull ? 0.6f + 0.4f * FMath::Sin(GetWorld()->GetTimeSeconds() * 6.f) : 1.f;
-			const FLinearColor Ember(0.95f * Pulse, 0.45f * Pulse, 0.1f, 1.f);
+			const FLinearColor WrathEmber(0.95f * Pulse, 0.45f * Pulse, 0.1f, 1.f);
 			DrawRect(Iron, WX, WY, OrbR * 2.f, 6.f);
-			DrawRect(bFull ? Ember : FLinearColor(0.6f, 0.25f, 0.08f, 1.f), WX, WY, OrbR * 2.f * WFrac, 6.f);
+			DrawRect(bFull ? WrathEmber : FLinearColor(0.6f, 0.25f, 0.08f, 1.f), WX, WY, OrbR * 2.f * WFrac, 6.f);
 			DrawCentered(bFull ? FString::Printf(TEXT("F  %s"), *PlayerChar->GetUltimateMove().Name.ToString().ToUpper())
-				: FString::Printf(TEXT("F  wrath %.0f%%"), WFrac * 100.f), bFull ? Ember : Dim, WX + OrbR, WY - 16.f, GEngine->GetSmallFont());
+				: FString::Printf(TEXT("F  wrath %.0f%%"), WFrac * 100.f), bFull ? WrathEmber : Dim, WX + OrbR, WY - 16.f, GEngine->GetSmallFont());
 		}
 
 		// Purse under the stamina orb, with the streak that sweetens bounties.
@@ -329,6 +330,10 @@ void ABabelHUD::DrawHUD()
 	DrawEnemyBars();
 	DrawPopups();
 	DrawCombatLog(SW, SH);
+	if (PlayerChar)
+	{
+		DrawFlow(PlayerChar, SW, SH);
+	}
 
 	// Perfect dodge: a cold flash at the screen edges while the world slows.
 	if (PlayerChar)
@@ -369,8 +374,15 @@ void ABabelHUD::DrawHUD()
 		case EBabelRunPhase::Victory:
 			DrawRunEnd(SW, SH);
 			break;
+		case EBabelRunPhase::ChampionSelect:
+			DrawChampionSelect(SW, SH);
+			break;
 		default:
 			break;
+		}
+		if (GM->IsPauseMenuOpen())
+		{
+			DrawPauseMenu(SW, SH);
 		}
 	}
 
@@ -676,6 +688,30 @@ void ABabelHUD::DrawSheet(ABabelCharacter* Champion, float SW, float SH)
 		{
 			Y = DrawLine(FString::Printf(TEXT("%s: %s"), *Aug->Name.ToString(), *Aug->Description.ToString()), ForceColor(Aug->Force), X, Y);
 		}
+	}
+
+	// ---- Intrinsic ----
+	if (const UBabelIntrinsicComponent* Trait = Champion->GetIntrinsics())
+	{
+		const FBabelIntrinsicDef& TDef = Trait->GetDef();
+		if (TDef.Id != EBabelIntrinsic::None)
+		{
+			Y += 6.f;
+			Y = DrawLine(FString::Printf(TEXT("INTRINSIC: %s"), *TDef.Name.ToString().ToUpper()), Gold, X, Y);
+			const FString Desc = TDef.Description.ToString();
+			const int32 Wrap = FMath::Max(40, int32(W * 0.6f / 7.f));
+			for (int32 Start = 0; Start < Desc.Len(); Start += Wrap)
+			{
+				Y = DrawLine(Desc.Mid(Start, Wrap), Bone, X, Y);
+			}
+			Y = DrawLine(TDef.Synergy.ToString(), Dim, X, Y);
+		}
+	}
+	Y = DrawLine(FString::Printf(TEXT("Dashes %d (refill %.1fs each)"), Champion->GetDashCharges().Max, Champion->GetDashCharges().RechargeSeconds), Dim, X, Y);
+	if (Champion->HasBorrowed())
+	{
+		Y = DrawLine(FString::Printf(TEXT("Borrowed (E): %s from %s, %d use(s)"), *Champion->GetBorrowedMove().Name.ToString(),
+			*Champion->GetBorrowedFrom().ToString(), Champion->GetBorrowedUses()), FLinearColor(0.7f, 0.4f, 0.9f), X, Y);
 	}
 
 	// ---- Talismans and purse ----
@@ -1009,6 +1045,225 @@ void ABabelHUD::DrawRunEnd(float SW, float SH)
 	{
 		return;
 	}
-	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), 0.f, SH * 0.35f, SW, 90.f);
-	DrawCentered(GM->GetBanner(), GM->GetPhase() == EBabelRunPhase::Victory ? Gold : Ember, SW * 0.5f, SH * 0.35f + 30.f, GEngine->GetLargeFont());
+	const bool bWon = GM->GetPhase() == EBabelRunPhase::Victory;
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.65f), 0.f, 0.f, SW, SH);
+	DrawCentered(GM->GetBanner(), bWon ? Gold : Ember, SW * 0.5f, SH * 0.16f, GEngine->GetLargeFont());
+
+	// The climb in numbers.
+	const FBabelRunStats& R = GM->GetRunStats();
+	const ABabelCharacter* Player = Cast<ABabelCharacter>(GetOwningPawn());
+	const UBabelBuildComponent* Build = Player ? Player->GetBuild() : nullptr;
+	const float PW = FMath::Min(720.f, SW - 80.f);
+	const float PX = SW * 0.5f - PW * 0.5f;
+	const float PY = SH * 0.24f;
+	DrawPanel(PX, PY, PW, 300.f);
+
+	const FString Left[] = {
+		FString::Printf(TEXT("Reached      %s"), *GM->GetFloorTitle()),
+		FString::Printf(TEXT("Time         %.1f min"), R.GetMinutes()),
+		FString::Printf(TEXT("Level        %d"), Build ? Build->GetLevel() : 1),
+		FString::Printf(TEXT("Kills        %d  (%d elite)"), R.Kills, R.EliteKills),
+		FString::Printf(TEXT("Rivals       %d"), R.RivalsBeaten),
+		FString::Printf(TEXT("Gold earned  %d"), R.GoldEarned),
+		FString::Printf(TEXT("Talismans    %d"), Build ? Build->GetTalismans().Num() : 0),
+		FString::Printf(TEXT("Skills       %d"), Build ? Build->GetSkills().Num() : 0),
+	};
+	const FString Right[] = {
+		FString::Printf(TEXT("Damage dealt   %d"), R.DamageDealt),
+		FString::Printf(TEXT("Damage taken   %d"), R.DamageTaken),
+		FString::Printf(TEXT("Biggest hit    %d"), R.BiggestHit),
+		FString::Printf(TEXT("Crits          %d"), R.Crits),
+		FString::Printf(TEXT("Parries        %d   Ripostes %d"), R.Parries, R.Ripostes),
+		FString::Printf(TEXT("Perfect dodges %d"), R.PerfectDodges),
+		FString::Printf(TEXT("Dash strikes   %d"), R.DashStrikes),
+		FString::Printf(TEXT("Borrowed       %d   Ultimates %d"), R.MovesBorrowed, R.Ultimates),
+	};
+	float LY = PY + 18.f;
+	constexpr int32 NumLines = UE_ARRAY_COUNT(Left);
+	for (int32 i = 0; i < NumLines; ++i)
+	{
+		DrawText(Left[i], Bone, PX + 24.f, LY, GEngine->GetSmallFont());
+		DrawText(Right[i], Bone, PX + PW * 0.5f + 10.f, LY, GEngine->GetSmallFont());
+		LY += 22.f;
+	}
+	if (Player)
+	{
+		DrawCentered(FString::Printf(TEXT("%s, %s"), *Player->GetChampionName().ToString(),
+			Build && !Build->GetUltimate().IsNone() ? *FString::Printf(TEXT("ultimate %s"), *Player->GetUltimateMove().Name.ToString()) : TEXT("no ultimate yet")),
+			Dim, SW * 0.5f, LY + 14.f, GEngine->GetSmallFont());
+	}
+
+	DrawCentered(FString::Printf(TEXT("[1] Climb again as %s     [2] Choose another champion"),
+		Player ? *Player->GetChampionName().ToString() : TEXT("this champion")), Gold, SW * 0.5f, PY + 330.f, GEngine->GetMediumFont());
+}
+
+void ABabelHUD::DrawChampionSelect(float SW, float SH)
+{
+	const ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>();
+	const TArray<FBabelChampionDef>& All = BabelCatalog::Champions();
+	if (!GM || All.Num() == 0)
+	{
+		return;
+	}
+	DrawRect(FLinearColor(0.02f, 0.02f, 0.03f, 0.82f), 0.f, 0.f, SW, SH);
+	DrawCentered(TEXT("THE TOWER OF BABEL"), Gold, SW * 0.5f, SH * 0.07f, GEngine->GetLargeFont());
+	DrawCentered(TEXT("Who climbs for their tongue?"), Dim, SW * 0.5f, SH * 0.07f + 34.f, GEngine->GetSmallFont());
+
+	const int32 Index = FMath::Clamp(GM->GetChampionSelectIndex(), 0, All.Num() - 1);
+	const FBabelChampionDef& C = All[Index];
+
+	// Neighbours either side, so you know there's more.
+	const FBabelChampionDef& Prev = All[(Index + All.Num() - 1) % All.Num()];
+	const FBabelChampionDef& Next = All[(Index + 1) % All.Num()];
+	DrawCentered(FString::Printf(TEXT("< %s"), *Prev.Name.ToString()), Dim, SW * 0.14f, SH * 0.45f, GEngine->GetMediumFont());
+	DrawCentered(FString::Printf(TEXT("%s >"), *Next.Name.ToString()), Dim, SW * 0.86f, SH * 0.45f, GEngine->GetMediumFont());
+
+	const float PW = FMath::Min(640.f, SW * 0.55f);
+	const float PX = SW * 0.5f - PW * 0.5f;
+	const float PY = SH * 0.17f;
+	const float PH = SH * 0.62f;
+	DrawPanel(PX, PY, PW, PH);
+	DrawRect(C.Tint, PX, PY, PW, 4.f);
+
+	float Y = PY + 16.f;
+	DrawCentered(C.Name.ToString().ToUpper(), C.Tint * 1.4f, SW * 0.5f, Y, GEngine->GetLargeFont());
+	Y += 40.f;
+	DrawCentered(FString::Printf(TEXT("%s  -  %s"), *C.Role.ToString(), *C.Culture.ToString()), Bone, SW * 0.5f, Y, GEngine->GetSmallFont());
+	Y += 26.f;
+	DrawCentered(FString::Printf(TEXT("STR %d   DEX %d   INT %d   LUCK %d      HP %.0f"), C.Stats.Strength, C.Stats.Dexterity, C.Stats.Intelligence,
+		C.Stats.Luck, C.BaseHealth), Gold, SW * 0.5f, Y, GEngine->GetSmallFont());
+	Y += 30.f;
+
+	const FBabelItemDef* Weapon = C.StartingGear.Num() ? BabelCatalog::FindItem(C.StartingGear[0]) : nullptr;
+	const FBabelSkillDef* Skill = BabelSkillCatalog::FindSkill(C.StartingSkill);
+	DrawText(FString::Printf(TEXT("Weapon   %s"), Weapon ? *Weapon->Name.ToString() : TEXT("-")), Bone, PX + 24.f, Y, GEngine->GetSmallFont());
+	Y += 20.f;
+	DrawText(FString::Printf(TEXT("Skill    %s"), Skill ? *Skill->GetName().ToString() : TEXT("-")), Bone, PX + 24.f, Y, GEngine->GetSmallFont());
+	Y += 20.f;
+	if (Skill)
+	{
+		DrawText(FString::Printf(TEXT("         %s"), *Skill->Move.Description.ToString().Left(80)), Dim, PX + 24.f, Y, GEngine->GetSmallFont());
+		Y += 20.f;
+	}
+	DrawText(FString::Printf(TEXT("Dashes   %d"), BabelFlow::DashChargesFor(C.Stats.Dexterity)
+		+ (BabelIntrinsics::ForChampion(C.Id) == EBabelIntrinsic::ThroughTheGap ? 1 : 0)), Bone, PX + 24.f, Y, GEngine->GetSmallFont());
+	Y += 30.f;
+
+	const FBabelIntrinsicDef& Trait = BabelIntrinsics::Get(BabelIntrinsics::ForChampion(C.Id));
+	if (Trait.Id != EBabelIntrinsic::None)
+	{
+		DrawText(FString::Printf(TEXT("INTRINSIC: %s"), *Trait.Name.ToString().ToUpper()), Gold, PX + 24.f, Y, GEngine->GetMediumFont());
+		Y += 28.f;
+		const FString Desc = Trait.Description.ToString();
+		const int32 Wrap = FMath::Max(40, int32((PW - 48.f) / 7.f));
+		int32 Start = 0;
+		while (Start < Desc.Len())
+		{
+			// Break on a space so words stay whole.
+			int32 End = FMath::Min(Desc.Len(), Start + Wrap);
+			if (End < Desc.Len())
+			{
+				const int32 Space = Desc.Mid(Start, End - Start).Find(TEXT(" "), ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+				if (Space > 0)
+				{
+					End = Start + Space;
+				}
+			}
+			DrawText(Desc.Mid(Start, End - Start).TrimStartAndEnd(), Bone, PX + 24.f, Y, GEngine->GetSmallFont());
+			Y += 18.f;
+			Start = End;
+		}
+		DrawText(Trait.Synergy.ToString(), Dim, PX + 24.f, Y + 4.f, GEngine->GetSmallFont());
+	}
+
+	DrawCentered(FString::Printf(TEXT("%d / %d"), Index + 1, All.Num()), Dim, SW * 0.5f, PY + PH - 26.f, GEngine->GetSmallFont());
+	DrawCentered(TEXT("[1] Previous     [2] Next     [3] Climb     [4] Random"), Gold, SW * 0.5f, PY + PH + 18.f, GEngine->GetMediumFont());
+}
+
+void ABabelHUD::DrawPauseMenu(float SW, float SH)
+{
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), 0.f, 0.f, SW, SH);
+	DrawCentered(TEXT("PAUSED"), Gold, SW * 0.5f, SH * 0.18f, GEngine->GetLargeFont());
+	const FString Options[] = { TEXT("[1] Resume"), TEXT("[2] Restart the climb"), TEXT("[3] Choose another champion"), TEXT("[4] Quit") };
+	float Y = SH * 0.28f;
+	for (const FString& Line : Options)
+	{
+		DrawCentered(Line, Bone, SW * 0.5f, Y, GEngine->GetMediumFont());
+		Y += 30.f;
+	}
+	// The whole control scheme in one place.
+	Y += 20.f;
+	const FString Controls[] = {
+		TEXT("Move WASD / left stick      Light LMB / RB      Heavy RMB / RT      Block (tap to parry) Shift / LB"),
+		TEXT("Dash Space / B (charges refill; chain them)      Hold to sprint      Lock on Tab / right stick"),
+		TEXT("Weapon art Q / Y      Skills 1-4 / D-pad      Ultimate F / LT      Borrowed move E / left stick"),
+		TEXT("Attack out of a dash: dash strike.   After a hit lands: cancel into a dash or a skill."),
+		TEXT("Riposte a champion to borrow their best move (Prong: parries too).   C / View: character sheet."),
+	};
+	for (const FString& Line : Controls)
+	{
+		DrawCentered(Line, Dim, SW * 0.5f, Y, GEngine->GetSmallFont());
+		Y += 20.f;
+	}
+}
+
+void ABabelHUD::DrawFlow(ABabelCharacter* Champion, float SW, float SH)
+{
+	const ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>();
+	if (!GM || GM->GetPhase() == EBabelRunPhase::ChampionSelect || Champion->IsDead())
+	{
+		return;
+	}
+	const float OrbR = FMath::Clamp(SH * 0.075f, 50.f, 90.f);
+	const float OrbX = SW * 0.5f + 330.f;
+	const float OrbTop = SH - 2.f * OrbR - 30.f;
+
+	// Dash pips over the stamina orb: full, filling, empty.
+	const FBabelDashCharges& Dashes = Champion->GetDashCharges();
+	const float PipW = 18.f;
+	const float PipX = OrbX - (Dashes.Max * (PipW + 4.f)) * 0.5f;
+	for (int32 i = 0; i < Dashes.Max; ++i)
+	{
+		const float X = PipX + i * (PipW + 4.f);
+		DrawRect(Iron, X, OrbTop - 14.f, PipW, 6.f);
+		if (i < Dashes.Charges)
+		{
+			DrawRect(FLinearColor(0.75f, 0.85f, 0.95f, 1.f), X, OrbTop - 14.f, PipW, 6.f);
+		}
+		else if (i == Dashes.Charges)
+		{
+			DrawRect(FLinearColor(0.4f, 0.45f, 0.5f, 1.f), X, OrbTop - 14.f, PipW * Dashes.Progress, 6.f);
+		}
+	}
+
+	// Borrowed move, left of the skill bar.
+	if (Champion->HasBorrowed())
+	{
+		const FLinearColor Violet(0.7f, 0.4f, 0.9f, 1.f);
+		const FString Label = FString::Printf(TEXT("E  %s  x%d"), *Champion->GetBorrowedMove().Name.ToString().Left(16), Champion->GetBorrowedUses());
+		DrawRect(FLinearColor(0.18f, 0.1f, 0.24f, 0.9f), SW * 0.5f - 470.f, SH - 170.f, 170.f, 30.f);
+		DrawRect(Violet, SW * 0.5f - 470.f, SH - 170.f, 170.f, 2.f);
+		DrawCentered(Label, Violet, SW * 0.5f - 385.f, SH - 163.f, GEngine->GetSmallFont());
+		DrawCentered(FString::Printf(TEXT("from %s"), *Champion->GetBorrowedFrom().ToString()), Dim, SW * 0.5f - 385.f, SH - 186.f, GEngine->GetSmallFont());
+	}
+
+	// Intrinsic readout above the skill bar.
+	if (const UBabelIntrinsicComponent* Trait = Champion->GetIntrinsics())
+	{
+		const FString Status = Trait->GetStatusText();
+		if (!Status.IsEmpty())
+		{
+			DrawCentered(FString::Printf(TEXT("%s: %s"), *Trait->GetDef().Name.ToString(), *Status), Gold, SW * 0.5f, SH - 200.f, GEngine->GetSmallFont());
+		}
+	}
+
+	// First floor: the moves that aren't obvious, for the first half minute.
+	if (GM->GetFloorIndex() == 0 && GM->GetRunSeconds() < 30.f && GM->GetPhase() == EBabelRunPhase::Encounter)
+	{
+		const float A = FMath::Clamp((30.f - GM->GetRunSeconds()) / 5.f, 0.f, 1.f);
+		const FLinearColor Hint(Bone.R, Bone.G, Bone.B, A);
+		DrawCentered(TEXT("Dash (Space / B) comes in charges: chain them, they refill"), Hint, SW * 0.5f, SH * 0.12f, GEngine->GetSmallFont());
+		DrawCentered(TEXT("Attack out of a dash for a dash strike. Once a hit lands, cancel into a dash or a skill"), Hint, SW * 0.5f, SH * 0.12f + 18.f, GEngine->GetSmallFont());
+		DrawCentered(TEXT("Riposte a staggered champion to borrow their best move, then E to cast it.  Esc / P pauses"), Hint, SW * 0.5f, SH * 0.12f + 36.f, GEngine->GetSmallFont());
+	}
 }

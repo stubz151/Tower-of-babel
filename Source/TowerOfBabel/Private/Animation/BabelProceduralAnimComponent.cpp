@@ -113,6 +113,10 @@ void UBabelProceduralAnimComponent::TickComponent(float DeltaTime, ELevelTick Ti
 	TargetTiltX -= Anticipation * 12.f;
 	TargetSquash -= Anticipation * 0.12f;
 
+	// Cast pose: lean over the hips, crouch low or stretch tall, twist the chest.
+	TargetTiltX += CastLean * 14.f;
+	TargetSquash += CastStretch * 0.14f - CastCrouch * 0.1f;
+
 	// Stagger: dazed wobble.
 	if (bStaggered)
 	{
@@ -130,6 +134,7 @@ void UBabelProceduralAnimComponent::TickComponent(float DeltaTime, ELevelTick Ti
 	ShoveX.Step(0.f, Stiffness, DampingRatio, DeltaTime);
 	ShoveY.Step(0.f, Stiffness, DampingRatio, DeltaTime);
 	Squash.Step(TargetSquash, Stiffness * 1.5f, DampingRatio * 0.8f, DeltaTime);
+	Twist.Step(CastTwist * CastTwistDegrees, Stiffness * 1.2f, DampingRatio, DeltaTime);
 
 	// ---- Walk bob ----
 	float Bob = 0.f;
@@ -167,7 +172,8 @@ void UBabelProceduralAnimComponent::TickComponent(float DeltaTime, ELevelTick Ti
 	FTransform Pose = BasePose;
 	// The target's origin is at the feet (skeletal meshes and the greybox body both), so rotating the
 	// component in place pivots the body about its feet: the top leans, the feet stay planted.
-	Pose.SetRotation(TiltQuat * BasePose.GetRotation());
+	const FQuat TwistQuat(FVector::UpVector, FMath::DegreesToRadians(FMath::Clamp(Twist.Value, -45.f, 45.f)));
+	Pose.SetRotation(TiltQuat * TwistQuat * BasePose.GetRotation());
 	Pose.SetLocation(BasePose.GetLocation() + FVector(ShoveX.Value, ShoveY.Value, Bob + Lift));
 	Pose.SetScale3D(BasePose.GetScale3D() * SquashScale);
 	Comp->SetRelativeTransform(Pose);

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Combat/BabelCombatTypes.h"
 #include "Combat/BabelTelegraphShapes.h"
+#include "Combat/BabelCastStyle.h"
 #include "BabelWeaponArt.generated.h"
 
 class UAnimMontage;
@@ -105,6 +106,9 @@ struct FBabelWeaponArt
 
 	/** Wind-up can't be interrupted. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Art") bool bHyperArmor = false;
+
+	/** The body language of the cast (Auto: picked from the kind and the weapon family). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animation") EBabelCastStyle CastStyle = EBabelCastStyle::Auto;
 
 	/** Optional animation; assigned from the weapon's anim set. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animation") TObjectPtr<UAnimMontage> Montage = nullptr;

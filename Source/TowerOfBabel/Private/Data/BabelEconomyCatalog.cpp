@@ -225,6 +225,19 @@ namespace
 			U.Move.Hit = UltHit(U.GetName(), 9, 2, 8, DT::Physical, EBabelStat::Dexterity, 80.f, 450.f);
 			U.Move.Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Bleed, 1.f, 2);
 		}
+
+		// Every ultimate gets a body language of its own: the biggest moves need the clearest silhouettes.
+		const TPair<FName, EBabelCastStyle> Styles[] = {
+			{ "TowerFall", EBabelCastStyle::Overhead }, { "ChorusOfTongues", EBabelCastStyle::Roar }, { "Ascendance", EBabelCastStyle::Roar },
+			{ "LastWord", EBabelCastStyle::Vanish }, { "FortunesLedger", EBabelCastStyle::Channel }, { "GildedCage", EBabelCastStyle::Throw },
+			{ "Stampede", EBabelCastStyle::Charge } };
+		for (const TPair<FName, EBabelCastStyle>& Pair : Styles)
+		{
+			if (FBabelUltimateDef* U = L.FindByPredicate([&Pair](const FBabelUltimateDef& Def) { return Def.Id == Pair.Key; }))
+			{
+				U->Move.CastStyle = Pair.Value;
+			}
+		}
 		return L;
 	}
 }

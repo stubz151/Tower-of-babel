@@ -13,6 +13,8 @@
 #include "Data/BabelItemTypes.h"
 #include "Movement/BabelMovementComponent.h"
 #include "Data/BabelEconomyTypes.h"
+#include "Movement/BabelFlow.h"
+#include "Combat/BabelCastStyle.h"
 #include "BabelCharacter.generated.h"
 
 class UAbilitySystemComponent;
@@ -23,6 +25,7 @@ class UAnimInstance;
 class USkeletalMesh;
 class UBabelBuildComponent;
 class UBabelProceduralAnimComponent;
+class UBabelIntrinsicComponent;
 class UBabelAnimSet;
 class UMaterialInstanceDynamic;
 
@@ -111,6 +114,45 @@ public:
 	static constexpr int32 WeaponArtSlot = -1;
 	/** Slot value meaning "the ultimate". */
 	static constexpr int32 UltimateSlot = -2;
+	/** Slot value meaning "the move borrowed from someone else". */
+	static constexpr int32 BorrowedSlot = -3;
+
+	// ---- Borrowed moves (parry or riposte a champion to take their best move) ----
+	/** Cast the borrowed move (E / left stick click). */
+	UFUNCTION(BlueprintCallable, Category = "Babel|Actions")
+	bool TryBorrowed();
+	bool HasBorrowed() const { return BorrowedUses > 0 && BorrowedMove.IsValid(); }
+	const FBabelWeaponArt& GetBorrowedMove() const { return BorrowedMove; }
+	int32 GetBorrowedUses() const { return BorrowedUses; }
+	FText GetBorrowedFrom() const { return BorrowedFrom; }
+	/** Take Victim's best move: their ultimate, else their weapon art, else a skill. */
+	void StealMoveFrom(ABabelCharacter* Victim);
+
+	// ---- Flow: dash charges, chains, dash strikes and cancels ----
+	const FBabelDashCharges& GetDashCharges() const { return DashCharges; }
+	int32 GetDashChainIndex() const { return DashChainIndex; }
+	/** The running swing came out of a dash. */
+	bool IsDashStriking() const { return bAttackInProgress && bCurrentDashStrike; }
+	void RefundDashCharges(int32 Count);
+	/** The dodge ability reports the end of its travel: from here the recovery can be cancelled into a dash strike. */
+	void NotifyDodgeTravelEnded();
+	/** The dodge ability ended (or was cancelled). */
+	void NotifyDodgeEnded();
+	/** An attack pressed now would come out as a dash strike. */
+	bool IsInDashStrikeWindow() const;
+	/** Take Seconds off the weapon art and every skill cooldown. */
+	void ReduceCooldowns(float Seconds);
+	/** Someone's dash ran into us (Cold Blood). */
+	void BodyCheckedBy(ABabelCharacter* By);
+
+	// ---- Intrinsic ----
+	UBabelIntrinsicComponent* GetIntrinsics() const { return Intrinsics; }
+
+	// ---- Cast animation ----
+	/** The body language of the move being cast. */
+	EBabelCastStyle GetActiveCastStyle() const { return bMoveActive ? ActiveCastStyle : EBabelCastStyle::Auto; }
+	/** The cast pose right now (neutral when not casting). */
+	FBabelCastPose GetCastPose(EBabelCastPhase& OutPhase) const;
 
 	// ---- Ultimate and Wrath ----
 	/** The ultimate (F / left trigger). Needs a full Wrath meter, which empties on use. */
@@ -399,6 +441,10 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Babel|Animation")
 	TObjectPtr<UBabelProceduralAnimComponent> ProceduralAnim;
 
+	/** The champion's innate trait. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Babel")
+	TObjectPtr<UBabelIntrinsicComponent> Intrinsics;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> HitFlashMaterial;
 
@@ -540,6 +586,39 @@ protected:
 	bool bDrawCombatDebug = true;
 
 private:
+	friend class UBabelIntrinsicComponent;
+
+	/** Cancel every running ability of this class (or its children). True if any was running. */
+	bool CancelAbilitiesOfClass(TSubclassOf<UGameplayAbility> AbilityClass);
+	/** If a swing is running and may be cancelled into Into, cancel it (paying the tax). False if it can't be. */
+	bool TryCancelAttackInto(EBabelCancelInto Into);
+	/** Is an attack ability running right now? */
+	bool IsAttackAbilityActive() const;
+	/** Cut a dash or a connected swing if allowed, then activate the special-move ability for PendingMoveSlot. */
+	bool StartPendingSpecialMove();
+	void TickFlow(float DeltaSeconds);
+	void TickCastPose();
+
+	FBabelDashCharges DashCharges;
+	int32 DashChainIndex = 0;
+	float LastDodgeEndTime = -100.f;
+	float DodgeTravelEndedAt = -100.f;
+	bool bDodgeTravelDone = false;
+	bool bDodgeRunning = false;
+	bool bNextAttackIsDashStrike = false;
+	bool bAttackHitLanded = false;
+	bool bCurrentAttackHeavy = false;
+	bool bCurrentDashStrike = false;
+	ECollisionResponse SavedPawnResponse = ECR_Block;
+	FBabelWeaponArt BorrowedMove;
+	int32 BorrowedUses = 0;
+	FText BorrowedFrom;
+	float MoveBeganAt = -100.f;
+	float CastWindup = 0.4f;
+	float CastRecovery = 0.5f;
+	EBabelCastStyle ActiveCastStyle = EBabelCastStyle::Auto;
+	bool bCastFromMontage = false;
+
 	TWeakObjectPtr<ABabelCharacter> LockTarget;
 	FGameplayAbilitySpecHandle BlockSpecHandle;
 	FVector PendingDodgeDirection = FVector::ZeroVector;

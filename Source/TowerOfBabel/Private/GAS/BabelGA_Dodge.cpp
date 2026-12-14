@@ -76,6 +76,11 @@ void UBabelGA_Dodge::OnInvulnerabilityEnd()
 
 void UBabelGA_Dodge::OnMoveFinished()
 {
+	if (ABabelCharacter* Character = GetBabelCharacter())
+	{
+		// The travel is over: the recovery from here can be cut into a dash strike, a chained dash or a skill.
+		Character->NotifyDodgeTravelEnded();
+	}
 	UAbilityTask_WaitDelay* WaitRecovery = UAbilityTask_WaitDelay::WaitDelay(this, FMath::Max(0.01f, CurrentRecovery));
 	WaitRecovery->OnFinish.AddDynamic(this, &UBabelGA_Dodge::OnRecovered);
 	WaitRecovery->ReadyForActivation();
@@ -102,6 +107,10 @@ void UBabelGA_Dodge::EndAbility(const FGameplayAbilitySpecHandle Handle, const F
 	const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
 {
 	ReleaseInvulnerable();
+	if (ABabelCharacter* Character = GetBabelCharacter())
+	{
+		Character->NotifyDodgeEnded();
+	}
 	if (bHoldsDodging)
 	{
 		if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())

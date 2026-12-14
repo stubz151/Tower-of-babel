@@ -19,6 +19,7 @@
 #include "Data/BabelSkillCatalog.h"
 #include "Data/BabelEconomyCatalog.h"
 #include "Progression/BabelBuildComponent.h"
+#include "Progression/BabelIntrinsics.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/SkeletalMesh.h"
 #include "EngineUtils.h"
@@ -40,6 +41,7 @@ ABabelCharacter::ABabelCharacter(const FObjectInitializer& ObjectInitializer)
 	Attributes = CreateDefaultSubobject<UBabelAttributeSet>(TEXT("Attributes"));
 	Build = CreateDefaultSubobject<UBabelBuildComponent>(TEXT("Build"));
 	ProceduralAnim = CreateDefaultSubobject<UBabelProceduralAnimComponent>(TEXT("ProceduralAnim"));
+	Intrinsics = CreateDefaultSubobject<UBabelIntrinsicComponent>(TEXT("Intrinsics"));
 
 	GetCapsuleComponent()->InitCapsuleSize(38.f, 92.f);
 
@@ -162,6 +164,11 @@ void ABabelCharacter::ApplyBuild()
 	if (const FBabelChampionDef* Def = Build->GetChampion())
 	{
 		ChampionName = Def->Name;
+		const EBabelIntrinsic Trait = BabelIntrinsics::ForChampion(Def->Id);
+		if (Intrinsics && Intrinsics->GetIntrinsic() != Trait)
+		{
+			Intrinsics->SetIntrinsic(Trait);
+		}
 		if (Def->Id == TEXT("Lizard"))
 		{
 			SetActorScale3D(FVector(1.15f));
@@ -208,6 +215,19 @@ void ABabelCharacter::ApplyBuild()
 	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetPoiseDefenseAttribute(), Build->GetDefenseRating(EBabelDamageType::Crushing));
 	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetWardAttribute(), Build->GetDefenseRating(EBabelDamageType::Mystical));
 
+	// Dash charges: DEX decides how many and how fast they come back; intrinsics add.
+	{
+		const int32 MaxDashes = BabelFlow::DashChargesFor(Stats.Dexterity) + (Intrinsics ? Intrinsics->GetBonusDashCharges() : 0);
+		if (DashCharges.Max != MaxDashes || !bBuildApplied)
+		{
+			DashCharges.Reset(MaxDashes, BabelFlow::DashRechargeFor(Stats.Dexterity));
+		}
+		else
+		{
+			DashCharges.RechargeSeconds = BabelFlow::DashRechargeFor(Stats.Dexterity);
+		}
+	}
+
 	// The weapon's special move; keep a Blueprint-assigned montage.
 	{
 		UAnimMontage* ArtMontage = WeaponArt.Montage;
@@ -224,6 +244,10 @@ void ABabelCharacter::ApplyBuild()
 		FBabelWeaponArt Move;
 		if (Build->BuildSkillMove(Slot, Move))
 		{
+			if (Intrinsics)
+			{
+				Intrinsics->ModifyBuiltMove(Move);
+			}
 			Skills.Add(Move);
 		}
 	}
@@ -232,6 +256,14 @@ void ABabelCharacter::ApplyBuild()
 	if (const FBabelUltimateDef* Ult = BabelEconomyCatalog::FindUltimate(Build->GetUltimate()))
 	{
 		UltimateMove = Ult->Move;
+	}
+	if (Intrinsics)
+	{
+		Intrinsics->ModifyBuiltMove(WeaponArt);
+		if (UltimateMove.IsValid())
+		{
+			Intrinsics->ModifyBuiltMove(UltimateMove);
+		}
 	}
 	ApplyAnimSet();
 	ApplySkillMontages();
@@ -292,10 +324,17 @@ void ABabelCharacter::ApplySkillMontages()
 	const TArray<FBabelLearnedSkill>& Learned = Build->GetSkills();
 	for (int32 i = 0; i < Skills.Num() && i < Learned.Num(); ++i)
 	{
-		if (UAnimMontage* Montage = Set->PickSkillMontage(Learned[i].Id, Skills[i].Kind))
+		const EBabelCastStyle Style = BabelCast::Resolve(Skills[i].CastStyle, Skills[i].Kind, GetWeaponFamily());
+		if (UAnimMontage* Montage = Set->PickSkillMontage(Learned[i].Id, Skills[i].Kind, Style))
 		{
 			Skills[i].Montage = Montage;
 		}
+	}
+	// Ultimates use their own id as the override key, then their cast style.
+	if (UltimateMove.IsValid() && !UltimateMove.Montage)
+	{
+		const EBabelCastStyle Style = BabelCast::Resolve(UltimateMove.CastStyle, UltimateMove.Kind, GetWeaponFamily());
+		UltimateMove.Montage = Set->PickSkillMontage(Build->GetUltimate(), UltimateMove.Kind, Style);
 	}
 }
 
@@ -318,6 +357,12 @@ void ABabelCharacter::ResetForDuel(bool bRestoreHealth)
 	bTowersFavorUsed = false;
 	bDeathSaveUsed = false;
 	bPerfectReadReady = false;
+	DashCharges.Refund(DashCharges.Max);
+	DashChainIndex = 0;
+	if (Intrinsics)
+	{
+		Intrinsics->ResetForFight();
+	}
 	LightAttackCounter = 0;
 	LandedHitCounter = 0;
 	if (AbilitySystem)
@@ -426,6 +471,8 @@ void ABabelCharacter::Tick(float DeltaSeconds)
 	}
 
 	UpdateFacing(DeltaSeconds);
+	TickFlow(DeltaSeconds);
+	TickCastPose();
 	TickSprint(DeltaSeconds);
 	TickFootsteps(DeltaSeconds);
 	RegenerateVitals(DeltaSeconds);
@@ -504,12 +551,219 @@ void ABabelCharacter::RegenerateVitals(float DeltaSeconds)
 
 bool ABabelCharacter::TryLightAttack()
 {
-	return !bIsDead && AbilitySystem->TryActivateAbilityByClass(LightAttackAbility);
+	if (bIsDead)
+	{
+		return false;
+	}
+	if (HasStateTag(BabelTags::State_Dodging))
+	{
+		// Mid-travel: wait (the input buffer retries). In the dodge's recovery: cut it and strike out of the dash.
+		if (!bDodgeTravelDone)
+		{
+			return false;
+		}
+		CancelAbilitiesOfClass(DodgeAbility);
+		bNextAttackIsDashStrike = true;
+	}
+	else if (IsInDashStrikeWindow())
+	{
+		bNextAttackIsDashStrike = true;
+	}
+	const bool bStarted = AbilitySystem->TryActivateAbilityByClass(LightAttackAbility);
+	if (!bStarted)
+	{
+		bNextAttackIsDashStrike = false;
+	}
+	return bStarted;
 }
 
 bool ABabelCharacter::TryHeavyAttack()
 {
-	return !bIsDead && AbilitySystem->TryActivateAbilityByClass(HeavyAttackAbility);
+	if (bIsDead)
+	{
+		return false;
+	}
+	if (HasStateTag(BabelTags::State_Dodging))
+	{
+		if (!bDodgeTravelDone)
+		{
+			return false;
+		}
+		CancelAbilitiesOfClass(DodgeAbility);
+	}
+	return AbilitySystem->TryActivateAbilityByClass(HeavyAttackAbility);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Flow
+
+bool ABabelCharacter::CancelAbilitiesOfClass(TSubclassOf<UGameplayAbility> AbilityClass)
+{
+	if (!AbilitySystem || !AbilityClass)
+	{
+		return false;
+	}
+	TArray<FGameplayAbilitySpecHandle, TInlineAllocator<4>> Running;
+	for (const FGameplayAbilitySpec& Spec : AbilitySystem->GetActivatableAbilities())
+	{
+		if (Spec.Ability && Spec.Ability->GetClass()->IsChildOf(AbilityClass) && Spec.IsActive())
+		{
+			Running.Add(Spec.Handle);
+		}
+	}
+	for (const FGameplayAbilitySpecHandle& Handle : Running)
+	{
+		AbilitySystem->CancelAbilityHandle(Handle);
+	}
+	return Running.Num() > 0;
+}
+
+bool ABabelCharacter::IsAttackAbilityActive() const
+{
+	if (!AbilitySystem)
+	{
+		return false;
+	}
+	for (const FGameplayAbilitySpec& Spec : AbilitySystem->GetActivatableAbilities())
+	{
+		if (Spec.Ability && Spec.Ability->IsA<UBabelGA_Attack>() && Spec.IsActive())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool ABabelCharacter::TryCancelAttackInto(EBabelCancelInto Into)
+{
+	// Nothing committed (no swing, or its chain window is already open): nothing to cancel.
+	if (!HasStateTag(BabelTags::State_Attacking) || !IsAttackAbilityActive())
+	{
+		return true;
+	}
+	const bool bHeavyCancels = false;
+	if (!BabelFlow::CanCancelAttack(bAttackHitLanded, bCurrentAttackHeavy, Into, bHeavyCancels))
+	{
+		return false;
+	}
+	SpendStamina(BabelFlow::CancelStaminaTax);
+	CancelAbilitiesOfClass(UBabelGA_Attack::StaticClass());
+	if (UAnimMontage* Playing = GetCurrentMontage())
+	{
+		StopAnimMontage(Playing);
+	}
+	return true;
+}
+
+void ABabelCharacter::RefundDashCharges(int32 Count)
+{
+	DashCharges.Refund(Count);
+}
+
+bool ABabelCharacter::IsInDashStrikeWindow() const
+{
+	return !bDodgeRunning && GetWorld() && GetWorld()->GetTimeSeconds() - DodgeTravelEndedAt <= BabelFlow::DashStrikeWindow;
+}
+
+void ABabelCharacter::NotifyDodgeTravelEnded()
+{
+	bDodgeTravelDone = true;
+	DodgeTravelEndedAt = GetWorld()->GetTimeSeconds();
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, SavedPawnResponse);
+	if (Intrinsics)
+	{
+		Intrinsics->OnDashEnded();
+	}
+}
+
+void ABabelCharacter::NotifyDodgeEnded()
+{
+	if (!bDodgeRunning)
+	{
+		return;
+	}
+	if (!bDodgeTravelDone)
+	{
+		// Cancelled mid-travel: still put collision back and count the dash as ended.
+		NotifyDodgeTravelEnded();
+	}
+	bDodgeRunning = false;
+	LastDodgeEndTime = GetWorld()->GetTimeSeconds();
+}
+
+void ABabelCharacter::ReduceCooldowns(float Seconds)
+{
+	WeaponArtReadyTime -= Seconds;
+	for (float& ReadyAt : SkillReadyTimes)
+	{
+		ReadyAt -= Seconds;
+	}
+}
+
+void ABabelCharacter::BodyCheckedBy(ABabelCharacter* By)
+{
+	if (!By || bIsDead)
+	{
+		return;
+	}
+	ApplyKnockback(By->GetActorLocation(), 420.f);
+	ProceduralAnim->Flinch((GetActorLocation() - By->GetActorLocation()).GetSafeNormal2D(), 1.5f);
+	const float NewPoise = GetPoise() - 20.f;
+	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetPoiseAttribute(), FMath::Max(0.f, NewPoise));
+	if (NewPoise <= 0.f && !HasStateTag(BabelTags::State_HyperArmor))
+	{
+		BeginStagger(StaggerDuration);
+		AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetPoiseAttribute(), GetMaxPoise());
+	}
+	UBabelAudioSubsystem::Play(this, EBabelSoundCue::HitCrushing, GetActorLocation(), 0.8f);
+	Popup(TEXT("BODY CHECK"), FString(), FLinearColor(0.4f, 0.7f, 0.3f));
+}
+
+void ABabelCharacter::TickFlow(float DeltaSeconds)
+{
+	DashCharges.Tick(DeltaSeconds);
+
+	// Dashing through people: pawns overlap during the travel, and whoever we pass is reported once.
+	if (bDodgeRunning && !bDodgeTravelDone && Intrinsics)
+	{
+		const float MyRadius = GetCapsuleComponent()->GetScaledCapsuleRadius();
+		for (TActorIterator<ABabelCharacter> It(GetWorld()); It; ++It)
+		{
+			ABabelCharacter* Other = *It;
+			if (Other == this || Other->IsDead() || Other->GetTeam() == Team)
+			{
+				continue;
+			}
+			const float Reach = MyRadius + Other->GetCapsuleComponent()->GetScaledCapsuleRadius() + 15.f;
+			if (FVector::DistSquared2D(Other->GetActorLocation(), GetActorLocation()) <= Reach * Reach)
+			{
+				Intrinsics->OnPassedThrough(Other);
+			}
+		}
+	}
+}
+
+FBabelCastPose ABabelCharacter::GetCastPose(EBabelCastPhase& OutPhase) const
+{
+	OutPhase = EBabelCastPhase::None;
+	if (!bMoveActive || !GetWorld())
+	{
+		return FBabelCastPose();
+	}
+	return BabelCast::Evaluate(ActiveCastStyle, GetWorld()->GetTimeSeconds() - MoveBeganAt, CastWindup, CastRecovery, OutPhase);
+}
+
+void ABabelCharacter::TickCastPose()
+{
+	if (!ProceduralAnim)
+	{
+		return;
+	}
+	EBabelCastPhase Phase = EBabelCastPhase::None;
+	const FBabelCastPose Pose = bCastFromMontage ? FBabelCastPose() : GetCastPose(Phase);
+	// Skinned bodies get a softer version: the AnimBP reads the same pose at full strength.
+	const float Scale = UsesChampionBuild() ? 0.6f : 1.f;
+	ProceduralAnim->SetCastPose(Pose.Lean * Scale, Pose.Twist * Scale, Pose.Crouch * Scale, Pose.Stretch * Scale);
 }
 
 bool ABabelCharacter::TryDodge(FVector WorldDirection)
@@ -532,10 +786,70 @@ bool ABabelCharacter::TryDodge(FVector WorldDirection)
 		PendingDodgeShape = BabelMovement::DodgeShape(WorldDirection.IsNearlyZero() ? EBabelDodgeKind::Backstep : EBabelDodgeKind::Roll);
 	}
 	SetWantsSprint(false);
+
+	// Flow: a dash needs a charge (unless a perk makes it free), may cut a connected swing's recovery or the
+	// last dash's recovery, and costs less stamina the more of them you chain.
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (HasStateTag(BabelTags::State_Dodging))
+	{
+		if (!bDodgeTravelDone)
+		{
+			return false;
+		}
+	}
+	const bool bFreeAvailable = Intrinsics && Intrinsics->HasFreeDash();
+	if (!bFreeAvailable && !DashCharges.CanDash())
+	{
+		return false;
+	}
+	if (!TryCancelAttackInto(EBabelCancelInto::Dash))
+	{
+		return false;
+	}
+	const bool bFree = bFreeAvailable && Intrinsics->ConsumeFreeDash();
+	if (HasStateTag(BabelTags::State_Dodging))
+	{
+		CancelAbilitiesOfClass(DodgeAbility);
+	}
+	DashChainIndex = (Now - LastDodgeEndTime <= BabelFlow::ChainWindow) ? DashChainIndex + 1 : 0;
+	PendingDodgeShape.StaminaScale *= bFree ? 0.f : BabelFlow::ChainStaminaScale(DashChainIndex);
+	if (Intrinsics)
+	{
+		Intrinsics->ModifyDash(PendingDodgeShape);
+	}
+
 	StopBlocking();
-	const bool bDodged = AbilitySystem->TryActivateAbilityByClass(DodgeAbility);
+	// Set up before activating: an ability that ends inside its own activation reports back through
+	// NotifyDodgeEnded, which then finds the state to undo. Pass through bodies while travelling.
+	bDodgeRunning = true;
+	bDodgeTravelDone = false;
+	bNextAttackIsDashStrike = false;
+	SavedPawnResponse = GetCapsuleComponent()->GetCollisionResponseToChannel(ECC_Pawn);
+	if (SavedPawnResponse == ECR_Overlap)
+	{
+		SavedPawnResponse = ECR_Block;
+	}
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
+	bool bDodged = AbilitySystem->TryActivateAbilityByClass(DodgeAbility);
+	if (!bDodged || !bDodgeRunning)
+	{
+		if (bDodgeRunning)
+		{
+			GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, SavedPawnResponse);
+			bDodgeRunning = false;
+		}
+		bDodged = false;
+	}
 	if (bDodged)
 	{
+		if (!bFree)
+		{
+			DashCharges.Consume();
+		}
+		if (Intrinsics)
+		{
+			Intrinsics->OnDashStarted();
+		}
 		LastDodgeStartTime = GetWorld()->GetTimeSeconds();
 		DodgeStartLocation = GetActorLocation();
 		bPerfectDodgeSpent = false;
@@ -697,7 +1011,8 @@ void ABabelCharacter::ApplyTalismanHitEffects(ABabelCharacter* Attacker, const F
 	}
 
 	// Lifesteal: talismans plus buffs (Ascendance).
-	const float Steal = (AttackerBuild ? AttackerBuild->SumAugment(EBabelAugmentEffect::Lifesteal) : 0.f) + Attacker->GetBuffLifesteal();
+	const float Steal = (AttackerBuild ? AttackerBuild->SumAugment(EBabelAugmentEffect::Lifesteal) : 0.f) + Attacker->GetBuffLifesteal()
+		+ (Attacker->Intrinsics ? Attacker->Intrinsics->GetLifestealBonus() : 0.f);
 	if (Steal > 0.f && Dealt > 0.f)
 	{
 		Attacker->Heal(Dealt * Steal / 100.f);
@@ -780,7 +1095,7 @@ bool ABabelCharacter::TryWeaponArt()
 		return false;
 	}
 	PendingMoveSlot = WeaponArtSlot;
-	return AbilitySystem->TryActivateAbilityByClass(WeaponArtAbility);
+	return StartPendingSpecialMove();
 }
 
 bool ABabelCharacter::TrySkill(int32 Slot)
@@ -790,7 +1105,7 @@ bool ABabelCharacter::TrySkill(int32 Slot)
 		return false;
 	}
 	PendingMoveSlot = Slot;
-	return AbilitySystem->TryActivateAbilityByClass(WeaponArtAbility);
+	return StartPendingSpecialMove();
 }
 
 bool ABabelCharacter::TryUltimate()
@@ -800,7 +1115,89 @@ bool ABabelCharacter::TryUltimate()
 		return false;
 	}
 	PendingMoveSlot = UltimateSlot;
+	return StartPendingSpecialMove();
+}
+
+bool ABabelCharacter::TryBorrowed()
+{
+	if (bIsDead || !HasBorrowed() || !WeaponArtAbility)
+	{
+		return false;
+	}
+	PendingMoveSlot = BorrowedSlot;
+	return StartPendingSpecialMove();
+}
+
+bool ABabelCharacter::StartPendingSpecialMove()
+{
+	// Only cut a swing or a dash for a move that will actually come out.
+	if (!IsPendingMoveReady())
+	{
+		PendingMoveSlot = WeaponArtSlot;
+		return false;
+	}
+	if (HasStateTag(BabelTags::State_Dodging))
+	{
+		if (!bDodgeTravelDone)
+		{
+			return false;
+		}
+		CancelAbilitiesOfClass(DodgeAbility);
+	}
+	if (!TryCancelAttackInto(EBabelCancelInto::Skill))
+	{
+		return false;
+	}
 	return AbilitySystem->TryActivateAbilityByClass(WeaponArtAbility);
+}
+
+void ABabelCharacter::StealMoveFrom(ABabelCharacter* Victim)
+{
+	if (!Victim || Victim == this || !UsesChampionBuild() || !Victim->UsesChampionBuild())
+	{
+		return;
+	}
+	const FBabelWeaponArt* Pick = nullptr;
+	if (Victim->HasUltimate())
+	{
+		Pick = &Victim->UltimateMove;
+	}
+	else if (Victim->WeaponArt.IsValid())
+	{
+		Pick = &Victim->WeaponArt;
+	}
+	else if (Victim->Skills.Num() > 0)
+	{
+		Pick = &Victim->Skills[DamageRng.RandRange(0, Victim->Skills.Num() - 1)];
+	}
+	if (!Pick || !Pick->IsValid())
+	{
+		return;
+	}
+	BorrowedMove = *Pick;
+	BorrowedMove.Montage = nullptr; // their body's clip, not ours: pick ours by cast style
+	BorrowedMove.Cooldown = 0.f;
+	BorrowedMove.StaminaCost *= 0.5f;
+	if (ActiveAnimSet)
+	{
+		const EBabelCastStyle Style = BabelCast::Resolve(BorrowedMove.CastStyle, BorrowedMove.Kind, GetWeaponFamily());
+		BorrowedMove.Montage = ActiveAnimSet->PickSkillMontage(NAME_None, BorrowedMove.Kind, Style);
+	}
+	BorrowedUses = 1;
+	if (Intrinsics)
+	{
+		Intrinsics->EmpowerBorrowed(BorrowedMove);
+		BorrowedUses = Intrinsics->BorrowedUses();
+	}
+	BorrowedFrom = Victim->GetChampionName();
+	Popup(FString::Printf(TEXT("BORROWED: %s"), *BorrowedMove.Name.ToString().ToUpper()),
+		FString::Printf(TEXT("from %s  -  E to cast"), *BorrowedFrom.ToString()), FLinearColor(0.7f, 0.4f, 0.9f));
+	UBabelAudioSubsystem::Play(this, EBabelSoundCue::BuffCast, GetActorLocation(), 0.9f);
+	if (ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>())
+	{
+		GM->RecordPlayerEvent(this, EBabelRunEvent::Borrowed);
+		GM->ReportCombat(FString::Printf(TEXT("%s borrows %s from %s."), *GetChampionName().ToString(), *BorrowedMove.Name.ToString(), *BorrowedFrom.ToString()));
+	}
 }
 
 void ABabelCharacter::AddWrath(float Amount)
@@ -855,6 +1252,10 @@ bool ABabelCharacter::IsPendingMoveReady() const
 	{
 		return IsUltimateReady();
 	}
+	if (PendingMoveSlot == BorrowedSlot)
+	{
+		return HasBorrowed();
+	}
 	return PendingMoveSlot == WeaponArtSlot ? IsWeaponArtReady() : IsSkillReady(PendingMoveSlot);
 }
 
@@ -862,23 +1263,45 @@ FBabelWeaponArt ABabelCharacter::BeginSpecialMove(int32& OutSlot)
 {
 	OutSlot = PendingMoveSlot;
 	const bool bUltimate = OutSlot == UltimateSlot && HasUltimate();
-	const bool bSkill = !bUltimate && Skills.IsValidIndex(OutSlot) && OutSlot < BabelSkills::MaxSlots;
-	if (!bSkill && !bUltimate)
+	const bool bBorrowed = OutSlot == BorrowedSlot && HasBorrowed();
+	const bool bSkill = !bUltimate && !bBorrowed && Skills.IsValidIndex(OutSlot) && OutSlot < BabelSkills::MaxSlots;
+	if (!bSkill && !bUltimate && !bBorrowed)
 	{
 		OutSlot = WeaponArtSlot;
 	}
-	const FBabelWeaponArt& Move = bUltimate ? UltimateMove : (bSkill ? Skills[OutSlot] : WeaponArt);
+	// A copy: intrinsics may empower this one cast.
+	FBabelWeaponArt Move = bUltimate ? UltimateMove : (bBorrowed ? BorrowedMove : (bSkill ? Skills[OutSlot] : WeaponArt));
 	const float Now = GetWorld()->GetTimeSeconds();
 
+	float StaminaScale = 1.f;
+	if (Intrinsics)
+	{
+		const FName MoveKey = bUltimate ? FName(TEXT("Ultimate")) : (bBorrowed ? FName(TEXT("Borrowed")) : (bSkill ? FName(*FString::Printf(TEXT("Skill%d"), OutSlot)) : FName(TEXT("Art"))));
+		StaminaScale = Intrinsics->OnMoveCast(Move, MoveKey);
+	}
+
 	StopBlocking();
-	SpendStamina(Move.StaminaCost);
-	if (bUltimate)
+	SpendStamina(Move.StaminaCost * StaminaScale);
+	if (bBorrowed)
+	{
+		--BorrowedUses;
+		if (BorrowedUses <= 0)
+		{
+			BorrowedMove = FBabelWeaponArt();
+		}
+		if (Intrinsics)
+		{
+			Intrinsics->OnBorrowedCast();
+		}
+	}
+	else if (bUltimate)
 	{
 		Wrath = 0.f;
 		// The world holds its breath for the big one.
 		if (ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>())
 		{
 			GM->TriggerSlowMo(0.35f, 0.25f);
+			GM->RecordPlayerEvent(this, EBabelRunEvent::Ultimate);
 		}
 		if (UBabelAudioSubsystem* Audio = GetWorld()->GetSubsystem<UBabelAudioSubsystem>())
 		{
@@ -900,9 +1323,22 @@ FBabelWeaponArt ABabelCharacter::BeginSpecialMove(int32& OutSlot)
 	ActiveMove = Move;
 	bMoveActive = true;
 
-	if (Move.Montage)
+	// Cast animation: the move's montage, else the anim set's clip for its body language, else the
+	// procedural cast pose (TickCastPose) and the anim instance's pose channels.
+	ActiveCastStyle = BabelCast::Resolve(Move.CastStyle, Move.Kind, GetWeaponFamily());
+	MoveBeganAt = Now;
+	CastWindup = Move.Windup * GetWindupMultiplier();
+	CastRecovery = Move.Recovery + GetMoveTravelTime(Move);
+	UAnimMontage* CastMontage = Move.Montage;
+	if (!CastMontage && ActiveAnimSet)
 	{
-		PlayAnimMontage(Move.Montage, 1.f / FMath::Max(0.1f, GetWindupMultiplier()));
+		CastMontage = ActiveAnimSet->PickSkillMontage(NAME_None, Move.Kind, ActiveCastStyle);
+	}
+	bCastFromMontage = CastMontage != nullptr;
+
+	if (CastMontage)
+	{
+		PlayAnimMontage(CastMontage, 1.f / FMath::Max(0.1f, GetWindupMultiplier()));
 	}
 	else
 	{
@@ -1009,7 +1445,7 @@ void ABabelCharacter::FireMoveHit(const FBabelWeaponArt& Move, const FVector& At
 		}
 		if (HealPer > 0.f) { Self->Heal(HealPer * NumHit); }
 		if (StaminaPer > 0.f) { Self->RefundStamina(StaminaPer * NumHit); }
-		if (RefundPer > 0.f && Slot != UltimateSlot)
+		if (RefundPer > 0.f && (Slot == WeaponArtSlot || Slot >= 0))
 		{
 			float& ReadyAt = Slot == WeaponArtSlot ? Self->WeaponArtReadyTime : Self->SkillReadyTimes[FMath::Clamp(Slot, 0, BabelSkills::MaxSlots - 1)];
 			ReadyAt -= RefundPer * NumHit;
@@ -1383,6 +1819,11 @@ void ABabelCharacter::AddVictimDice(ABabelCharacter* Attacker, const FBabelAttac
 	{
 		return;
 	}
+	// The attacker's intrinsic (Full House, Through the Gap, Momentum).
+	if (Attacker->Intrinsics)
+	{
+		Attacker->Intrinsics->ModifyOutgoing(const_cast<ABabelCharacter*>(this), Attack, Attack.bDashStrike, Ctx);
+	}
 	// Punisher: hitting someone stuck in their recovery.
 	if (AB->HasAugment(EBabelAugmentEffect::Punisher) && IsPunishable())
 	{
@@ -1535,10 +1976,19 @@ FBabelAttack ABabelCharacter::ConsumeNextAttack(bool bHeavy)
 	if (bHeavy || LightCombo.Num() == 0)
 	{
 		ComboIndex = 0;
+		bNextAttackIsDashStrike = false;
 		return HeavyAttack;
 	}
 
 	const float Now = GetWorld()->GetTimeSeconds();
+	if (bNextAttackIsDashStrike)
+	{
+		// Out of a dash: a fast lunging strike, and the chain carries on from its second hit.
+		bNextAttackIsDashStrike = false;
+		ComboIndex = LightCombo.Num() > 1 ? 1 : 0;
+		++LightAttackCounter;
+		return BabelFlow::MakeDashStrike(LightCombo[0]);
+	}
 	// Starting fresh, or paused too long after the last swing: back to the first hit.
 	if (!bAttackInProgress && Now - LastAttackEndTime > ComboResetTime)
 	{
@@ -1618,6 +2068,21 @@ void ABabelCharacter::BeginAttack(const FBabelAttack& Attack)
 {
 	++AttackSerial;
 	bAttackInProgress = true;
+	bAttackHitLanded = false;
+	bCurrentAttackHeavy = Attack.bIsHeavy;
+	bCurrentDashStrike = Attack.bDashStrike;
+	if (Intrinsics)
+	{
+		Intrinsics->OnAttackStarted(Attack.bDashStrike ? FName(TEXT("DashStrike")) : (Attack.bIsHeavy ? FName(TEXT("Heavy")) : FName(TEXT("Light"))), Attack.bIsHeavy);
+	}
+	if (Attack.bDashStrike)
+	{
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::DodgeStep, GetActorLocation(), 1.1f);
+		if (ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>())
+		{
+			GM->RecordPlayerEvent(this, EBabelRunEvent::DashStrike);
+		}
+	}
 	WindupStartTime = GetWorld()->GetTimeSeconds();
 	HitExpectedTime = WindupStartTime + Attack.Windup * WindupMultiplier;
 	bTelegraphing = true;
@@ -1637,6 +2102,7 @@ void ABabelCharacter::EndTelegraph()
 void ABabelCharacter::PerformAttackHit(const FBabelAttack& Attack)
 {
 	bTelegraphing = false;
+	bAttackHitLanded = true; // from here the swing's recovery may be cancelled
 	UBabelAudioSubsystem::Play(this, Attack.bIsHeavy ? EBabelSoundCue::SwingHeavy : EBabelSoundCue::SwingLight, GetActorLocation(),
 		Attack.bIsHeavy ? 1.f : 0.85f);
 
@@ -1669,6 +2135,10 @@ void ABabelCharacter::PerformAttackHit(const FBabelAttack& Attack)
 		{
 			const bool bLanded = Other->ReceiveHit(this, Attack);
 			bHitAnything |= bLanded;
+			if (bLanded && Intrinsics)
+			{
+				Intrinsics->OnHitLanded(Other, Attack, 0);
+			}
 			if (bLanded && !Primary)
 			{
 				Primary = Other;
@@ -1837,6 +2307,12 @@ void ABabelCharacter::HandleDodgedHit(const FBabelAttack& Attack)
 		}
 	}
 
+	if (ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>())
+	{
+		GM->RecordPlayerEvent(this, EBabelRunEvent::PerfectDodge);
+	}
+	// A perfect dodge gives the dash back: dodge into it, dash out of it.
+	DashCharges.Refund(1);
 	OnPerfectDodge.Broadcast();
 }
 
@@ -1877,6 +2353,10 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 		None.Damage.Type = Attack.DamageType;
 		Attacker->BeginStagger(ParriedStaggerDuration);
 		StartHitStop(HitStopDuration * 2.f);
+		if (Intrinsics && Intrinsics->StealsOnParry())
+		{
+			StealMoveFrom(Attacker); // Tongue-Thief: the parry itself takes the words out of their mouth
+		}
 		UBabelAudioSubsystem::Play(this, EBabelSoundCue::Parry, GetActorLocation() + ToSource * 50.f);
 		ReportToGameMode(Attacker, Attack, None, EBabelHitOutcome::Parried);
 		OnHitTaken.Broadcast(Attacker, None.Damage, EBabelHitOutcome::Parried);
@@ -1937,7 +2417,8 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 	else
 	{
 		// 4. Clean hit: poise damage (crushing hits harder on poise), knockback, maybe stagger.
-		const float PoiseHit = Attack.PoiseDamage * (Attack.DamageType == EBabelDamageType::Crushing ? 1.25f : 1.f);
+		const float PoiseHit = Attack.PoiseDamage * (Attack.DamageType == EBabelDamageType::Crushing ? 1.25f : 1.f)
+			* (Intrinsics ? Intrinsics->GetPoiseScale() : 1.f);
 		const float NewPoise = GetPoise() - PoiseHit;
 		AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetPoiseAttribute(), FMath::Max(0.f, NewPoise));
 
@@ -1980,6 +2461,12 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 				PlayAnimMontage(React);
 			}
 		}
+	}
+
+	// A riposte on a champion takes their best move (Prong also takes it on a parry).
+	if (Outcome == EBabelHitOutcome::Riposte && UsesChampionBuild() && Attacker->UsesChampionBuild())
+	{
+		Attacker->StealMoveFrom(this);
 	}
 
 	// Bloodthirst: the attacker heals when they break someone.
@@ -2044,6 +2531,10 @@ void ABabelCharacter::ReportToGameMode(ABabelCharacter* Attacker, const FBabelAt
 {
 	ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>();
 	const FBabelDamageResult& Result = Roll.Damage;
+	if (GM)
+	{
+		GM->RecordHit(Attacker, this, Result.Final, Outcome, Roll.bCrit);
+	}
 	const FString TypeText = BabelDamage::TypeName(Result.Type).ToUpper();
 	const FString CritText = Roll.bCrit ? TEXT("CRIT ") : TEXT("");
 
@@ -2201,6 +2692,10 @@ void ABabelCharacter::NotifyKilledOther(ABabelCharacter* Victim)
 		return;
 	}
 	Build->NotifyKill();
+	if (Intrinsics)
+	{
+		Intrinsics->OnKill(Victim);
+	}
 	const float KillHeal = Build->SumAugment(EBabelAugmentEffect::Bloodthirst);
 	if (KillHeal > 0.f && Victim && !Victim->UsesChampionBuild())
 	{

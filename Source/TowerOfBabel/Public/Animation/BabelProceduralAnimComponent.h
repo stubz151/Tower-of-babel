@@ -58,6 +58,22 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Babel|Procedural Anim")
 	void Topple(FVector WorldDirection);
 
+	/**
+	 * A cast pose from BabelCast (lean, twist, crouch, stretch), held while a special move runs without a
+	 * montage. Springs chase it, so the snap through the release overshoots and settles. Zero to clear.
+	 */
+	void SetCastPose(float InLean, float InTwist, float InCrouch, float InStretch)
+	{
+		CastLean = InLean;
+		CastTwist = InTwist;
+		CastCrouch = InCrouch;
+		CastStretch = InStretch;
+	}
+
+	/** Degrees the body twists at full cast twist. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Babel|Procedural Anim")
+	float CastTwistDegrees = 28.f;
+
 	/** Lift the body off the ground (leaps). World units. */
 	void SetLift(float Height) { Lift = Height; }
 
@@ -107,6 +123,12 @@ private:
 	FBabelSpring ShoveX, ShoveY;
 	// Uniform squash: + = tall and thin, - = short and wide.
 	FBabelSpring Squash;
+	// Cast twist around the vertical axis, degrees.
+	FBabelSpring Twist;
+	float CastLean = 0.f;
+	float CastTwist = 0.f;
+	float CastCrouch = 0.f;
+	float CastStretch = 0.f;
 
 	FVector LastVelocity = FVector::ZeroVector;
 	float Anticipation = 0.f;

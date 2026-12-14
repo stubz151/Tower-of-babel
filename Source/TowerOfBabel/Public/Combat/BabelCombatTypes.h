@@ -142,6 +142,10 @@ struct FBabelAttack
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hit")
 	bool bNoHitStop = false;
 
+	/** Came out of a dash (Flow): intrinsics key off it. */
+	UPROPERTY(BlueprintReadOnly, Category = "Hit")
+	bool bDashStrike = false;
+
 	/** Execute-style bonus: adds this % of the target's missing health to the hit. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Damage", meta = (ClampMin = "0"))
 	float MissingHealthPct = 0.f;
