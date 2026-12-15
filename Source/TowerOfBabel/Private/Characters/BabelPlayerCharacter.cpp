@@ -223,8 +223,12 @@ void ABabelPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInp
 		Input->BindAction(SyllableActions[0], ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnSyllable1);
 		Input->BindAction(SyllableActions[1], ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnSyllable2);
 		Input->BindAction(SyllableActions[2], ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnSyllable3);
+		Input->BindAction(SyllableActions[0], ETriggerEvent::Completed, this, &ABabelPlayerCharacter::OnSyllable1Released);
+		Input->BindAction(SyllableActions[1], ETriggerEvent::Completed, this, &ABabelPlayerCharacter::OnSyllable2Released);
+		Input->BindAction(SyllableActions[2], ETriggerEvent::Completed, this, &ABabelPlayerCharacter::OnSyllable3Released);
 	}
 	Input->BindAction(SpeakAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnSpeak);
+	Input->BindAction(SpeakAction, ETriggerEvent::Completed, this, &ABabelPlayerCharacter::OnSpeakReleased);
 	Input->BindAction(ManualAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnToggleManual);
 	if (OptionActions.Num() == 4)
 	{
@@ -477,6 +481,9 @@ void ABabelPlayerCharacter::UseSpellKey(int32 Key)
 			VoiceSyllable(static_cast<EBabelSpellElement>(Key + 1));
 			return;
 		}
+		// Held through the wind-up, the word is drawn out (Magic/BabelSpellFeel).
+		HeldCastKey = Key;
+		SetCastKeyHeld(true);
 		if (!TrySpell(-1) && IsSpellReady(-1))
 		{
 			BufferedSpellPage = -1;
@@ -484,10 +491,21 @@ void ABabelPlayerCharacter::UseSpellKey(int32 Key)
 		}
 		return;
 	}
+	HeldCastKey = Key;
+	SetCastKeyHeld(true);
 	if (!TrySpell(Key) && IsSpellReady(Key))
 	{
 		BufferedSpellPage = Key;
 		Buffer(EBabelBufferedAction::Spell);
+	}
+}
+
+void ABabelPlayerCharacter::ReleaseSpellKey(int32 Key)
+{
+	if (Key == HeldCastKey)
+	{
+		HeldCastKey = -1;
+		SetCastKeyHeld(false);
 	}
 }
 

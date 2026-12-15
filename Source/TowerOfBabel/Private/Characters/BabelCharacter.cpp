@@ -767,7 +767,9 @@ FBabelCastPose ABabelCharacter::GetCastPose(EBabelCastPhase& OutPhase) const
 		}
 		return GetSwingPose();
 	}
-	return BabelCast::Evaluate(ActiveCastStyle, GetWorld()->GetTimeSeconds() - MoveBeganAt, CastWindup, CastRecovery, OutPhase);
+	// Drawing a word: hold the very top of the wind-up until it's let go.
+	const float Elapsed = bDrawingMove ? CastWindup * 0.98f : GetWorld()->GetTimeSeconds() - MoveBeganAt;
+	return BabelCast::Evaluate(ActiveCastStyle, Elapsed, CastWindup, CastRecovery, OutPhase);
 }
 
 void ABabelCharacter::TickCastPose()
@@ -818,6 +820,12 @@ bool ABabelCharacter::TryDodge(FVector WorldDirection)
 	if (!bFreeAvailable && !DashCharges.CanDash())
 	{
 		return false;
+	}
+	// A move that has already gone off can be cut by a dash, Hades style: the hit is out, get moving.
+	if (bMoveActive && bMoveRecovering && WeaponArtAbility && HasStateTag(BabelTags::State_Attacking))
+	{
+		SpendStamina(BabelFlow::CancelStaminaTax);
+		CancelAbilitiesOfClass(WeaponArtAbility);
 	}
 	if (!TryCancelAttackInto(EBabelCancelInto::Dash))
 	{
@@ -1174,6 +1182,11 @@ bool ABabelCharacter::StartPendingSpecialMove()
 		}
 		CancelAbilitiesOfClass(DodgeAbility);
 	}
+	// Word into word: a spoken word's recovery is cut by the next one, so casts can be strung together.
+	if (PendingMoveSlot == SpellSlot && bMoveActive && bMoveRecovering && bActiveMoveIsSpell && HasStateTag(BabelTags::State_Attacking))
+	{
+		CancelAbilitiesOfClass(WeaponArtAbility);
+	}
 	if (!TryCancelAttackInto(EBabelCancelInto::Skill))
 	{
 		return false;
@@ -1303,6 +1316,9 @@ FBabelWeaponArt ABabelCharacter::BeginSpecialMove(int32& OutSlot)
 	FBabelWeaponArt SpellMove;
 	FName SpellWord;
 	const bool bSpell = OutSlot == SpellSlot && Spellbook && Spellbook->PrepareCast(PendingSpellPage, SpellMove, SpellWord);
+	bActiveMoveIsSpell = bSpell;
+	bMoveRecovering = false;
+	bDrawingMove = false;
 	if (!bSkill && !bUltimate && !bBorrowed && !bSpell)
 	{
 		OutSlot = WeaponArtSlot;
@@ -1425,6 +1441,63 @@ float ABabelCharacter::GetMoveTravelTime(const FBabelWeaponArt& Move)
 void ABabelCharacter::NotifySpecialMoveEnded()
 {
 	bMoveActive = false;
+	bMoveRecovering = false;
+	bDrawingMove = false;
+}
+
+void ABabelCharacter::BeginDraw()
+{
+	bDrawingMove = true;
+	bDrawGleamCued = false;
+	DrawStartTime = GetWorld()->GetTimeSeconds();
+	UBabelAudioSubsystem::Play(this, EBabelSoundCue::WindupHeavy, GetActorLocation(), 0.6f, 1.3f);
+}
+
+float ABabelCharacter::GetDrawExtra() const
+{
+	return bDrawingMove && GetWorld() ? GetWorld()->GetTimeSeconds() - DrawStartTime : 0.f;
+}
+
+bool ABabelCharacter::TickDraw()
+{
+	if (!bDrawingMove || bIsDead)
+	{
+		return false;
+	}
+	const float Extra = GetDrawExtra();
+	if (BabelSpellFeel::IsDrawGleam(Extra) && !bDrawGleamCued)
+	{
+		// The gleam has a sound, so the timing works without looking at the meter.
+		bDrawGleamCued = true;
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::CritSting, GetActorLocation(), 0.8f, 1.2f);
+		OnImpactKick(0.06f);
+	}
+	return bCastKeyHeld && Extra < BabelSpellFeel::DrawMax;
+}
+
+void ABabelCharacter::FinishDraw(FBabelWeaponArt& Move)
+{
+	if (!bDrawingMove)
+	{
+		return;
+	}
+	const float Extra = GetDrawExtra();
+	const EBabelDraw Draw = BabelSpellFeel::DrawAt(Extra, Extra >= BabelSpellFeel::DrawMax);
+	bDrawingMove = false;
+	BabelSpellFeel::ApplyDraw(Move, Draw);
+	if (Draw == EBabelDraw::Perfect)
+	{
+		if (Spellbook)
+		{
+			Spellbook->RefundLastCast(BabelSpellFeel::PerfectDrawRefund);
+		}
+		Popup(TEXT("PERFECT DRAW"), TEXT("40% of the cooldown back"), FLinearColor(1.f, 0.95f, 0.7f));
+		OnImpactKick(0.2f);
+	}
+	else if (Draw == EBabelDraw::Drawn)
+	{
+		Popup(TEXT("DRAWN"), FString(), FLinearColor(0.85f, 0.8f, 1.f));
+	}
 }
 
 FVector ABabelCharacter::PickMovePoint(const FBabelWeaponArt& Move)

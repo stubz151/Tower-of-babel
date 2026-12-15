@@ -5,6 +5,7 @@
 #include "Abilities/Tasks/AbilityTask_WaitDelay.h"
 #include "Characters/BabelCharacter.h"
 #include "Core/BabelTags.h"
+#include "Magic/BabelSpellFeel.h"
 #include "GameFramework/RootMotionSource.h"
 
 UBabelGA_WeaponArt::UBabelGA_WeaponArt()
@@ -40,6 +41,7 @@ void UBabelGA_WeaponArt::ActivateAbility(const FGameplayAbilitySpecHandle Handle
 	bHoldsAttacking = true;
 
 	// Spends stamina, starts the cooldown (the art's or the skill slot's), faces the target, plays the montage.
+	bDrawChecked = false;
 	Art = Character->BeginSpecialMove(MoveSlot);
 	if (Art.bHyperArmor)
 	{
@@ -53,6 +55,52 @@ void UBabelGA_WeaponArt::ActivateAbility(const FGameplayAbilitySpecHandle Handle
 }
 
 void UBabelGA_WeaponArt::OnWindupDone()
+{
+	ABabelCharacter* Character = GetBabelCharacter();
+	if (!Character)
+	{
+		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
+		return;
+	}
+	// A word whose key is still held is drawn out: it waits at the top of the wind-up and grows.
+	if (!bDrawChecked)
+	{
+		bDrawChecked = true;
+		if (Character->WantsToDrawMove())
+		{
+			Character->BeginDraw();
+			ScheduleDrawTick();
+			return;
+		}
+	}
+	ReleaseMove();
+}
+
+void UBabelGA_WeaponArt::ScheduleDrawTick()
+{
+	UAbilityTask_WaitDelay* Wait = UAbilityTask_WaitDelay::WaitDelay(this, BabelSpellFeel::DrawPoll);
+	Wait->OnFinish.AddDynamic(this, &UBabelGA_WeaponArt::OnDrawTick);
+	Wait->ReadyForActivation();
+}
+
+void UBabelGA_WeaponArt::OnDrawTick()
+{
+	ABabelCharacter* Character = GetBabelCharacter();
+	if (!Character)
+	{
+		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
+		return;
+	}
+	if (Character->TickDraw())
+	{
+		ScheduleDrawTick();
+		return;
+	}
+	Character->FinishDraw(Art);
+	ReleaseMove();
+}
+
+void UBabelGA_WeaponArt::ReleaseMove()
 {
 	ABabelCharacter* Character = GetBabelCharacter();
 	if (!Character)
@@ -102,6 +150,10 @@ void UBabelGA_WeaponArt::OnTravelDone()
 
 void UBabelGA_WeaponArt::StartRecovery()
 {
+	if (ABabelCharacter* Character = GetBabelCharacter())
+	{
+		Character->NotifySpecialMoveRecovering();
+	}
 	UAbilityTask_WaitDelay* Wait = UAbilityTask_WaitDelay::WaitDelay(this, FMath::Max(0.01f, Art.Recovery));
 	Wait->OnFinish.AddDynamic(this, &UBabelGA_WeaponArt::OnRecovered);
 	Wait->ReadyForActivation();

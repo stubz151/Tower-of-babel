@@ -89,6 +89,8 @@ public:
 	/** The weave the last cast got (for the popup and HUD), and when. */
 	EBabelWeave GetLastWeave() const { return LastWeave; }
 	float GetLastWeaveTime() const { return LastWeaveTime; }
+	/** Hand back a share of the cooldown the last cast paid (a Perfect draw). */
+	void RefundLastCast(float Fraction);
 	/** A page (or the voiced word, Page -1) just came off cooldown: the HUD flashes it. */
 	bool IsReadyFlashing(int32 Page) const;
 
@@ -161,6 +163,8 @@ private:
 	FRandomStream CastRng;
 
 	FBabelWeaveClock WeaveClock;
+	FName LastCastWord;
+	int32 LastCastPage = -1;
 	EBabelWeave LastWeave = EBabelWeave::None;
 	float LastWeaveTime = -100.f;
 	TArray<bool> PageWasReady;

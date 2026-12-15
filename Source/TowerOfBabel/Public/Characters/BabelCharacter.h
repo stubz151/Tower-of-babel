@@ -20,6 +20,7 @@
 #include "Magic/BabelSpells.h"
 #include "Magic/BabelImbues.h"
 #include "Combat/BabelAttackControls.h"
+#include "Magic/BabelSpellFeel.h"
 #include "BabelCharacter.generated.h"
 
 class UAbilitySystemComponent;
@@ -221,6 +222,23 @@ public:
 	/** The move being performed right now, if any (anim instance, HUD). */
 	const FBabelWeaponArt* GetActiveMove() const { return bMoveActive ? &ActiveMove : nullptr; }
 	void NotifySpecialMoveEnded();
+	/** The move has released and is in recovery: a dash or another word may cut it (Magic/BabelSpellFeel). */
+	void NotifySpecialMoveRecovering() { bMoveRecovering = true; }
+
+	// ---- Drawing a word (hold the cast key through the wind-up) ----
+	/** The player holds (or let go of) the key that cast the current word. */
+	void SetCastKeyHeld(bool bHeld) { bCastKeyHeld = bHeld; }
+	/** At the end of the wind-up: a word whose key is still held gets drawn out. */
+	bool WantsToDrawMove() const { return bMoveActive && bActiveMoveIsSpell && bCastKeyHeld && IsPlayerControlled(); }
+	void BeginDraw();
+	/** Polled while drawing: false once the key is let go or the limit is reached. Plays the gleam cue. */
+	bool TickDraw();
+	/** Shape the move by how long it was drawn and pay out a Perfect draw. */
+	void FinishDraw(FBabelWeaponArt& Move);
+	bool IsDrawing() const { return bDrawingMove; }
+	float GetDrawExtra() const;
+	float GetDrawMeter() const { return bDrawingMove ? BabelSpellFeel::DrawMeter(GetDrawExtra()) : 0.f; }
+	bool IsDrawGleaming() const { return bDrawingMove && BabelSpellFeel::IsDrawGleam(GetDrawExtra()); }
 
 	// ---- Buffs from moves ----
 	void AddBuff(const FBabelMoveBuff& Buff);
@@ -516,6 +534,13 @@ protected:
 	bool bChargingHeavy = false;
 	/** The swing in progress ends the light chain / is a Full charged heavy (weaves key off both). */
 	bool bSwingIsChainEnd = false;
+	/** The special move in progress is a word, it's in recovery, its key is held, it's being drawn. */
+	bool bActiveMoveIsSpell = false;
+	bool bMoveRecovering = false;
+	bool bCastKeyHeld = false;
+	bool bDrawingMove = false;
+	float DrawStartTime = 0.f;
+	bool bDrawGleamCued = false;
 	bool bSwingIsFullCharge = false;
 	float HeavyChargeMeter = 0.f;
 	bool bHeavyChargeGleam = false;

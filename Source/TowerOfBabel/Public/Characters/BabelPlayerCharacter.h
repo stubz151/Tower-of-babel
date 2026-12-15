@@ -91,6 +91,12 @@ protected:
 	void OnSyllable3(const FInputActionValue& Value) { UseSpellKey(2); }
 	void OnSpeak(const FInputActionValue& Value) { UseSpellKey(3); }
 	void UseSpellKey(int32 Key);
+	/** Letting go of a casting key ends a drawn word. */
+	void OnSyllable1Released(const FInputActionValue& Value) { ReleaseSpellKey(0); }
+	void OnSyllable2Released(const FInputActionValue& Value) { ReleaseSpellKey(1); }
+	void OnSyllable3Released(const FInputActionValue& Value) { ReleaseSpellKey(2); }
+	void OnSpeakReleased(const FInputActionValue& Value) { ReleaseSpellKey(3); }
+	void ReleaseSpellKey(int32 Key);
 	void OnToggleManual(const FInputActionValue& Value);
 
 	bool TryAction(EBabelBufferedAction Action);
@@ -215,6 +221,8 @@ private:
 	bool bBlockHeld = false;
 	/** Hades-style controls: hold light to keep swinging, hold heavy to charge. */
 	bool bLightHeld = false;
+	/** The spell key that cast the current word (-1: none held). */
+	int32 HeldCastKey = -1;
 	float LastLightRepeat = -100.f;
 	bool bHeavyCharging = false;
 	float HeavyChargeStart = 0.f;

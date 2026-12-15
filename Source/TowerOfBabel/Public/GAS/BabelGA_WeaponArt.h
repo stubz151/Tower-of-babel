@@ -35,6 +35,10 @@ protected:
 	UFUNCTION()
 	void OnTravelDone();
 
+	/** Drawing a word: poll the key until it's let go (Magic/BabelSpellFeel). */
+	UFUNCTION()
+	void OnDrawTick();
+
 	UFUNCTION()
 	void OnRecovered();
 
@@ -44,6 +48,9 @@ protected:
 
 private:
 	void StartRecovery();
+	/** The wind-up (and any draw) is over: put the move into the world. */
+	void ReleaseMove();
+	void ScheduleDrawTick();
 	void ReleaseTag(FGameplayTag Tag, bool& bHeld);
 
 	FBabelWeaponArt Art;
@@ -51,4 +58,5 @@ private:
 	bool bHoldsAttacking = false;
 	bool bHoldsHyperArmor = false;
 	bool bHoldsInvulnerable = false;
+	bool bDrawChecked = false;
 };

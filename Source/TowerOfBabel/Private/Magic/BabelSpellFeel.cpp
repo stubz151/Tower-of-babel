@@ -136,6 +136,43 @@ namespace BabelSpellFeel
 		return Out;
 	}
 
+	EBabelDraw DrawAt(float Extra, bool bForced)
+	{
+		if (Extra < DrawMark)
+		{
+			return EBabelDraw::None;
+		}
+		return !bForced && IsDrawGleam(Extra) ? EBabelDraw::Perfect : EBabelDraw::Drawn;
+	}
+
+	bool IsDrawGleam(float Extra)
+	{
+		return Extra >= DrawMark && Extra < DrawMark + DrawGleam;
+	}
+
+	float DrawMeter(float Extra)
+	{
+		return FMath::Clamp(Extra / DrawMark, 0.f, 1.f);
+	}
+
+	void ApplyDraw(FBabelWeaponArt& Move, EBabelDraw Draw)
+	{
+		if (Draw == EBabelDraw::None)
+		{
+			return;
+		}
+		const bool bPerfect = Draw == EBabelDraw::Perfect;
+		const float Damage = bPerfect ? 1.5f : 1.3f;
+		const float Size = bPerfect ? 1.3f : 1.2f;
+		Move.Hit.BaseDamage = FMath::RoundToInt(Move.Hit.BaseDamage * Damage);
+		Move.Hit.PoiseDamage *= Size;
+		Move.Shape.Radius *= Size;
+		Move.Shape.InnerRadius *= Size;
+		Move.Shape.Length *= Size;
+		Move.Shape.Width *= Size;
+		Move.Name = FText::FromString(FString::Printf(TEXT("%s %s"), bPerfect ? TEXT("Perfect") : TEXT("Drawn"), *Move.Name.ToString()));
+	}
+
 	bool RisingEdge(bool& bWasReady, bool bReadyNow)
 	{
 		const bool bRose = bReadyNow && !bWasReady;

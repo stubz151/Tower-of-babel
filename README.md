@@ -669,6 +669,10 @@ A word spoken right after a good piece of fighting comes out better, so the real
 | Follow-through | A Full or Perfect charged heavy that lands | 0.9 s | 30% bigger area, 15% harder |
 | Bladecast | Your light chain's last blow landing | 0.7 s | Wind-up x0.6, 15% off the cooldown |
 
+**Drawing a word.** Keep the cast key held through the wind-up and the word waits at the top of the cast and grows, while you stand there open. Past 0.5 s it's Drawn (30% harder, 20% bigger). Let go in the 0.15 s gleam right after (a sting plays, the meter under you says NOW) for a Perfect draw: 50% harder, 30% bigger, and 40% of the cooldown back. Held past 1.2 s it goes by itself. A tap casts exactly as before, so quick casting never waits for a release.
+
+**Cancels.** Once a word (or any skill) has gone off, a dash cuts its recovery, and another word cuts a word's recovery, so casts string together.
+
 One weave per word (the best open window, in that order), and using it closes it. The spell panel shows SPEAK NOW with the time left while a window is open.
 
 The panel also reads the enemy you're aiming at: "Kindled: Hush > SHATTER  Gale > WILDFIRE" tells you which syllable sets off what, so you don't need to remember the table. Words and pages that come off cooldown chime and flash. Reactions now hit-stop and kick the camera. Words wait 0.45 s in the input buffer (swings wait 0.3 s), so a word pressed mid-swing still comes out. Rules: `Magic/BabelSpellFeel` (unit tested).

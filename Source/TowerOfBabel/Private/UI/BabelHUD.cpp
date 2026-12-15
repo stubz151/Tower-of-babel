@@ -511,7 +511,8 @@ void ABabelHUD::DrawDiscipline(ABabelCharacter* Champion, float SW, float SH)
 
 void ABabelHUD::DrawChargeMeter(ABabelCharacter* Champion)
 {
-	if (!Champion->IsChargingHeavy())
+	const bool bDrawing = Champion->IsDrawing();
+	if (!Champion->IsChargingHeavy() && !bDrawing)
 	{
 		return;
 	}
@@ -523,13 +524,17 @@ void ABabelHUD::DrawChargeMeter(ABabelCharacter* Champion)
 	const float W = 90.f;
 	const float X = S.X - W * 0.5f;
 	const float Y = S.Y + 12.f;
-	const float Meter = Champion->GetHeavyChargeMeter();
-	const bool bGleam = Champion->IsHeavyChargeGleaming();
+	// One meter for both holds: the coiled heavy, and a word being drawn out.
+	const float Meter = bDrawing ? Champion->GetDrawMeter() : Champion->GetHeavyChargeMeter();
+	const bool bGleam = bDrawing ? Champion->IsDrawGleaming() : Champion->IsHeavyChargeGleaming();
 	DrawRect(Soot, X - 2.f, Y - 2.f, W + 4.f, 10.f);
 	const FLinearColor Fill = bGleam ? FLinearColor(1.f, 0.97f, 0.75f) : (Meter >= 1.f ? FLinearColor(1.f, 0.6f, 0.25f) : (Meter >= 0.5f ? Gold : Bone));
 	DrawRect(Fill, X, Y, W * Meter, 6.f);
 	// The two marks: Charged at half, Full at the end.
-	DrawRect(Iron, X + W * 0.5f - 1.f, Y - 3.f, 2.f, 12.f);
+	if (!bDrawing)
+	{
+		DrawRect(Iron, X + W * 0.5f - 1.f, Y - 3.f, 2.f, 12.f);
+	}
 	DrawRect(Iron, X + W - 1.f, Y - 3.f, 2.f, 12.f);
 	if (bGleam)
 	{

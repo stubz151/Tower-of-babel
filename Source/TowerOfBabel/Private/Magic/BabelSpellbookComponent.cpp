@@ -232,6 +232,8 @@ bool UBabelSpellbookComponent::PrepareCast(int32 Page, FBabelWeaponArt& OutMove,
 		}
 	}
 
+	LastCastWord = OutWord;
+	LastCastPage = Page;
 	// Pay: cooldown on the word (crafting) or the page (book).
 	if (Crafts())
 	{
@@ -596,6 +598,34 @@ float UBabelSpellbookComponent::GetOpenWeaveTimeLeft() const
 {
 	const EBabelWeave Open = GetOpenWeave();
 	return Open == EBabelWeave::None ? 0.f : BabelSpellFeel::TimeLeft(WeaveClock, Open, GetWorld()->GetTimeSeconds());
+}
+
+void UBabelSpellbookComponent::RefundLastCast(float Fraction)
+{
+	if (!GetWorld() || Fraction <= 0.f)
+	{
+		return;
+	}
+	const float Now = GetWorld()->GetTimeSeconds();
+	auto Refund = [Now, Fraction](float& ReadyAt)
+	{
+		const float Left = ReadyAt - Now;
+		if (Left > 0.f)
+		{
+			ReadyAt -= Left * FMath::Clamp(Fraction, 0.f, 1.f);
+		}
+	};
+	if (Crafts())
+	{
+		if (float* ReadyAt = WordReadyAt.Find(LastCastWord))
+		{
+			Refund(*ReadyAt);
+		}
+	}
+	else if (PageReadyAt.IsValidIndex(LastCastPage))
+	{
+		Refund(PageReadyAt[LastCastPage]);
+	}
 }
 
 bool UBabelSpellbookComponent::IsReadyFlashing(int32 Page) const

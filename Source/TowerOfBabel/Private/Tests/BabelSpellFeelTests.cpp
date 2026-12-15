@@ -85,4 +85,31 @@ bool FBabelFollowUpTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBabelDrawTest, "Babel.Magic.Feel.Draw", BabelSpellFeelTestFlags)
+bool FBabelDrawTest::RunTest(const FString& Parameters)
+{
+	TestTrue(TEXT("a tap draws nothing"), BabelSpellFeel::DrawAt(0.f, false) == EBabelDraw::None);
+	TestTrue(TEXT("short of the mark: nothing"), BabelSpellFeel::DrawAt(0.4f, false) == EBabelDraw::None);
+	TestTrue(TEXT("on the gleam: perfect"), BabelSpellFeel::DrawAt(0.55f, false) == EBabelDraw::Perfect);
+	TestTrue(TEXT("past the gleam: drawn"), BabelSpellFeel::DrawAt(0.8f, false) == EBabelDraw::Drawn);
+	TestTrue(TEXT("forced out is never perfect"), BabelSpellFeel::DrawAt(0.55f, true) == EBabelDraw::Drawn);
+	TestEqual(TEXT("meter halfway"), BabelSpellFeel::DrawMeter(0.25f), 0.5f, 0.001f);
+	TestTrue(TEXT("the limit is past the gleam"), BabelSpellFeel::DrawMax > BabelSpellFeel::DrawMark + BabelSpellFeel::DrawGleam);
+
+	FBabelWeaponArt Base;
+	Base.Name = FText::FromString(TEXT("Slagfall"));
+	Base.Hit.BaseDamage = 20;
+	Base.Shape.Radius = 200.f;
+	FBabelWeaponArt Drawn = Base;
+	BabelSpellFeel::ApplyDraw(Drawn, EBabelDraw::Drawn);
+	TestEqual(TEXT("drawn hits 30% harder"), Drawn.Hit.BaseDamage, 26);
+	TestEqual(TEXT("drawn is 20% bigger"), Drawn.Shape.Radius, 240.f, 0.01f);
+	FBabelWeaponArt Perfect = Base;
+	BabelSpellFeel::ApplyDraw(Perfect, EBabelDraw::Perfect);
+	TestEqual(TEXT("perfect hits 50% harder"), Perfect.Hit.BaseDamage, 30);
+	TestEqual(TEXT("perfect is 30% bigger"), Perfect.Shape.Radius, 260.f, 0.01f);
+	TestTrue(TEXT("and says so"), Perfect.Name.ToString().StartsWith(TEXT("Perfect")));
+	return true;
+}
+
 #endif

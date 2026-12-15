@@ -18,6 +18,11 @@
  * can name the good choice instead of making you remember the table.
  *
  * Ready pings. A word coming off cooldown makes a small sound and flashes, so you can keep your eyes on the fight.
+ *
+ * Drawing a word. Keep the key held as the cast winds up and the word is drawn out: you stand there, open,
+ * while it grows. Past the mark it's Drawn (30% harder, 20% bigger). Let go in the short gleam just after for
+ * a Perfect draw (50% harder, 30% bigger, and 40% of the cooldown back). Hold too long and it goes by itself.
+ * A tap casts as always: nothing waits for the release, so quick casting never gets slower.
  */
 enum class EBabelWeave : uint8
 {
@@ -55,6 +60,13 @@ struct TOWEROFBABEL_API FBabelWeaveClock
 	float LastAt(EBabelWeave Weave) const;
 };
 
+enum class EBabelDraw : uint8
+{
+	None,
+	Drawn,
+	Perfect
+};
+
 struct FBabelFollowUp
 {
 	EBabelSpellElement Element = EBabelSpellElement::None;
@@ -79,6 +91,25 @@ namespace BabelSpellFeel
 
 	/** For a body carrying Residue: each syllable (and Unity) that would set something off, and what. */
 	TOWEROFBABEL_API TArray<FBabelFollowUp> FollowUps(EBabelSpellElement Residue);
+
+	// ---- Drawing ----
+	/** Seconds held past the wind-up to reach Drawn. */
+	constexpr float DrawMark = 0.5f;
+	/** The Perfect gleam right after the mark. */
+	constexpr float DrawGleam = 0.15f;
+	/** Held this long past the wind-up, the word goes by itself. */
+	constexpr float DrawMax = 1.2f;
+	/** How often a drawn cast checks the key. */
+	constexpr float DrawPoll = 0.03f;
+	/** Share of the word's cooldown a Perfect draw hands back. */
+	constexpr float PerfectDrawRefund = 0.4f;
+
+	/** The draw for Extra seconds held past the wind-up. bForced: it went by itself (never Perfect). */
+	TOWEROFBABEL_API EBabelDraw DrawAt(float Extra, bool bForced);
+	TOWEROFBABEL_API bool IsDrawGleam(float Extra);
+	/** 0..1 toward the mark. */
+	TOWEROFBABEL_API float DrawMeter(float Extra);
+	TOWEROFBABEL_API void ApplyDraw(FBabelWeaponArt& Move, EBabelDraw Draw);
 
 	/** True once when Ready goes from false to true (tracks the previous value in bWasReady). */
 	TOWEROFBABEL_API bool RisingEdge(bool& bWasReady, bool bReadyNow);
