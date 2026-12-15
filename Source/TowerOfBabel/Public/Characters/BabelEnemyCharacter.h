@@ -297,4 +297,7 @@ private:
 	bool bTraitArmor = false;
 	float TraitArmorUntil = -1.f;
 	float CenserPulse = 0.f;
+	bool bFuseLit = false;
+	bool bFuseBlown = false;
+	float FuseBurstAt = -1.f;
 };

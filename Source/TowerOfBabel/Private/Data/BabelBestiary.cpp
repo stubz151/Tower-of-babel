@@ -102,6 +102,10 @@ namespace BabelBestiary
 			case EBabelEnemyTrait::BlinkAway: return TEXT("bait it in, then catch it");
 			case EBabelEnemyTrait::HexOnDeath: return TEXT("being killed in the open");
 			case EBabelEnemyTrait::StoneShell: return TEXT("bursts timed between its hardenings");
+			case EBabelEnemyTrait::Brander: return TEXT("parries and dodges: a brand only lands on a hit");
+			case EBabelEnemyTrait::Echoing: return TEXT("punishing after the echo, not the first blow");
+			case EBabelEnemyTrait::Fuse: return TEXT("burst from full: never let it sit at half");
+			case EBabelEnemyTrait::Martyr: return TEXT("being pulled away from the crowd before it dies");
 			default: return FString();
 			}
 		}

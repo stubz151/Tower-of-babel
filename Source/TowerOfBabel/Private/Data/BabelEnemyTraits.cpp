@@ -39,6 +39,10 @@ namespace
 		Set(T::BlinkAway, LOCTEXT("BlinkAway", "Blink Away"), LOCTEXT("BlinkAwayD", "Blinks away if you stay on top of it (every 6s)."), LOCTEXT("BlinkAwayH", "bait the blink"));
 		Set(T::HexOnDeath, LOCTEXT("HexOnDeath", "Dying Hex"), LOCTEXT("HexOnDeathD", "Leaves a chilling hex circle where it falls."), LOCTEXT("HexOnDeathH", "step off its corpse"));
 		Set(T::StoneShell, LOCTEXT("StoneShell", "Stone Shell"), LOCTEXT("StoneShellD", "Each quarter of HP lost, it hardens for 2s and takes 75% less damage."), LOCTEXT("StoneShellH", "time your burst"));
+		Set(T::Brander, LOCTEXT("Brander", "Brander"), LOCTEXT("BranderD", "Its landed hits brand you for 4s: you take 25% more damage from everything."), LOCTEXT("BranderH", "don't get touched"));
+		Set(T::Echoing, LOCTEXT("Echoing", "Echoing"), LOCTEXT("EchoingD", "Its strikes and rings land again 0.8s later in the same place, at 75%."), LOCTEXT("EchoingH", "wait out the echo"));
+		Set(T::Fuse, LOCTEXT("Fuse", "Fuse"), LOCTEXT("FuseD", "Below half health it lights its fuse, runs at you, and bursts 2.5s later."), LOCTEXT("FuseH", "kill it fast or bait it"));
+		Set(T::Martyr, LOCTEXT("Martyr", "Martyr"), LOCTEXT("MartyrD", "When it dies, enemies near it heal 25% and gain hyper armor for 3s."), LOCTEXT("MartyrH", "kill it last, or alone"));
 		return L;
 	}
 }
@@ -68,6 +72,10 @@ namespace BabelEnemyTraits
 			{ TEXT("PitSummoner"), T::BlinkAway },
 			{ TEXT("MireHag"), T::HexOnDeath },
 			{ TEXT("StoneGuardian"), T::StoneShell },
+			{ TEXT("AshenBrander"), T::Brander },
+			{ TEXT("EchoWraith"), T::Echoing },
+			{ TEXT("KilnSapper"), T::Fuse },
+			{ TEXT("Penitent"), T::Martyr },
 			// Floor guardians borrow a rule the floor has already taught you, at boss scale.
 			{ TEXT("Kilnmother"), T::Armored },
 			{ TEXT("Castellan"), T::FrontPlate },
@@ -121,6 +129,29 @@ namespace BabelEnemyTraits
 	{
 		const float Lost = 1.f - FMath::Clamp(HealthFraction, 0.f, 1.f);
 		return FMath::Clamp(FMath::FloorToInt(Lost / 0.25f + 1e-4f), 0, 3);
+	}
+}
+
+namespace BabelEnemyTraits
+{
+	bool FuseLights(float HealthFraction)
+	{
+		return HealthFraction > 0.f && HealthFraction < FuseAt;
+	}
+
+	float MartyrHealFor(float AllyMaxHealth)
+	{
+		return FMath::Max(0.f, AllyMaxHealth) * MartyrHeal;
+	}
+
+	FBabelAttack MakeEcho(const FBabelAttack& Original)
+	{
+		FBabelAttack A = Original;
+		A.DisplayName = FText::Format(LOCTEXT("EchoName", "Echo of {0}"), Original.DisplayName);
+		A.BaseDamage = FMath::Max(1, FMath::RoundToInt(Original.BaseDamage * EchoDamageScale));
+		A.PoiseDamage = Original.PoiseDamage * EchoDamageScale;
+		A.bUnparryable = true;
+		return A;
 	}
 }
 

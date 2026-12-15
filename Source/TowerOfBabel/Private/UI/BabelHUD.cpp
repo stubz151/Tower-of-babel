@@ -571,6 +571,11 @@ void ABabelHUD::DrawOmens(ABabelCharacter* Champion, float SW, float SH)
 		DrawText(bNext ? TEXT("OVERWHELM NEXT") : FString::Printf(TEXT("overwhelm in %d"), Left), bNext ? FLinearColor(1.f, 0.55f, 0.25f) : Dim, X, Y, GEngine->GetSmallFont(), 0.9f);
 		Y -= 16.f;
 	}
+	if (Champion->IsExposed())
+	{
+		DrawText(TEXT("BRANDED: you take +25% from everything"), FLinearColor(1.f, 0.45f, 0.15f), X, Y, GEngine->GetSmallFont(), 0.9f);
+		Y -= 16.f;
+	}
 	const int32 Grudge = Champion->GetGrudgeBanked();
 	if (Grudge > 0)
 	{

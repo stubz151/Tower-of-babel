@@ -3576,6 +3576,13 @@ bool ABabelCharacter::IsExposed() const
 	return GetWorld() && GetWorld()->GetTimeSeconds() < ExposedUntil;
 }
 
+void ABabelCharacter::Expose(float Seconds, float Pct)
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	ExposedPct = IsExposed() ? FMath::Max(ExposedPct, Pct) : Pct;
+	ExposedUntil = FMath::Max(ExposedUntil, Now + Seconds);
+}
+
 bool ABabelCharacter::IsUnnerved() const
 {
 	return GetWorld() && GetWorld()->GetTimeSeconds() < UnnervedUntil;
@@ -3780,8 +3787,7 @@ void ABabelCharacter::ApplyOmensOnReceive(ABabelCharacter* Attacker, const FBabe
 		{
 			Popup(TEXT("EXPOSED"), FString(), FLinearColor(1.f, 0.6f, 0.3f));
 		}
-		ExposedUntil = Now + BabelOmens::ExposedSeconds;
-		ExposedPct = FMath::Max(ExposedPct, AB->SumAugment(EBabelAugmentEffect::LaidBare));
+		Expose(BabelOmens::ExposedSeconds, AB->SumAugment(EBabelAugmentEffect::LaidBare));
 	}
 
 	// Unnerve: dash strikes and finishers rattle it.

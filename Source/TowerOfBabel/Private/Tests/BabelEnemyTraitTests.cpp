@@ -102,4 +102,37 @@ bool FBabelTraitTimingTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBabelEnemyNewTraitsTest, "Babel.Enemies.Traits.NewDenizens", BabelTraitTestFlags)
+bool FBabelEnemyNewTraitsTest::RunTest(const FString& Parameters)
+{
+	using T = EBabelEnemyTrait;
+	TestTrue(TEXT("brander"), BabelEnemyTraits::TraitOf(TEXT("AshenBrander")) == T::Brander);
+	TestTrue(TEXT("echo"), BabelEnemyTraits::TraitOf(TEXT("EchoWraith")) == T::Echoing);
+	TestTrue(TEXT("sapper"), BabelEnemyTraits::TraitOf(TEXT("KilnSapper")) == T::Fuse);
+	TestTrue(TEXT("penitent"), BabelEnemyTraits::TraitOf(TEXT("Penitent")) == T::Martyr);
+
+	TestFalse(TEXT("a healthy sapper is calm"), BabelEnemyTraits::FuseLights(0.8f));
+	TestTrue(TEXT("a hurt sapper lights"), BabelEnemyTraits::FuseLights(0.4f));
+	TestFalse(TEXT("a dead one doesn't"), BabelEnemyTraits::FuseLights(0.f));
+	TestEqual(TEXT("martyr gives a quarter"), BabelEnemyTraits::MartyrHealFor(80.f), 20.f, 0.001f);
+
+	FBabelAttack Hit;
+	Hit.BaseDamage = 8;
+	Hit.PoiseDamage = 20.f;
+	Hit.DisplayName = FText::FromString(TEXT("Grief Arc"));
+	const FBabelAttack Echo = BabelEnemyTraits::MakeEcho(Hit);
+	TestEqual(TEXT("the echo is weaker"), Echo.BaseDamage, 6);
+	TestTrue(TEXT("and named"), Echo.DisplayName.ToString().Contains(TEXT("Echo")));
+	TestTrue(TEXT("no parrying a memory"), Echo.bUnparryable);
+
+	// None of the new rules change damage taken: they're about how you approach the body, not a bigger bar.
+	const FBabelTraitContext C;
+	for (T Trait : { T::Brander, T::Echoing, T::Fuse, T::Martyr })
+	{
+		TestEqual(TEXT("plain damage"), BabelEnemyTraits::DamageTakenScale(Trait, C), 1.f, 0.001f);
+		TestFalse(TEXT("described"), BabelEnemyTraits::Def(Trait).Description.IsEmpty());
+	}
+	return true;
+}
+
 #endif

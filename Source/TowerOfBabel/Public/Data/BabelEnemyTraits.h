@@ -34,6 +34,10 @@ enum class EBabelEnemyTrait : uint8
 	BlinkAway,      // Pit Summoner: blinks away if you stand on it. Bait it, then catch it.
 	HexOnDeath,     // Mire Hag: leaves a chilling hex where it falls. Don't finish it in a corridor.
 	StoneShell,     // Stone Guardian: each quarter of HP lost, it hardens for a moment. Time your burst.
+	Brander,        // Ashen Brander: its hits brand you, and branded you take more from everything. Don't get touched.
+	Echoing,        // Echo Wraith: its strikes and rings land again a beat later in the same place. Wait out the echo.
+	Fuse,           // Kiln Sapper: below half health it lights up and runs at you, then bursts. Kill it fast or bait it.
+	Martyr,         // Penitent: its death heals and hardens the enemies around it. Kill it last, or alone.
 	Count
 };
 
@@ -92,6 +96,18 @@ namespace BabelEnemyTraits
 	constexpr float TaskmasterRadius = 600.f;
 	constexpr float TaskmasterStagger = 1.2f;
 	constexpr float HardenDuration = 2.f;
+	constexpr float BrandSeconds = 4.f;
+	constexpr float BrandPct = 25.f;
+	constexpr float EchoDelay = 0.8f;
+	constexpr float EchoDamageScale = 0.75f;
+	constexpr float FuseAt = 0.5f;
+	constexpr float FuseSeconds = 2.5f;
+	constexpr float FuseRadius = 230.f;
+	constexpr float FuseSpeed = 1.6f;
+	constexpr float FuseBlastTelegraph = 0.6f;
+	constexpr float MartyrRadius = 520.f;
+	constexpr float MartyrHeal = 0.25f;  // of each ally's max HP
+	constexpr float MartyrArmor = 3.f;
 
 	TOWEROFBABEL_API EBabelEnemyTrait TraitOf(FName EnemyId);
 	TOWEROFBABEL_API const FBabelEnemyTraitDef& Def(EBabelEnemyTrait Trait);
@@ -104,4 +120,13 @@ namespace BabelEnemyTraits
 
 	/** Stone Shell: how many quarter-HP thresholds this health fraction has crossed (0..3). */
 	TOWEROFBABEL_API int32 ShellSteps(float HealthFraction);
+
+	/** Fuse: does this health light it? */
+	TOWEROFBABEL_API bool FuseLights(float HealthFraction);
+
+	/** Martyr: what the penitent's death gives back to an ally of this max HP. */
+	TOWEROFBABEL_API float MartyrHealFor(float AllyMaxHealth);
+
+	/** Echoing: the echo's hit, from the original. Weaker, and named so you know which one got you. */
+	TOWEROFBABEL_API FBabelAttack MakeEcho(const FBabelAttack& Original);
 }

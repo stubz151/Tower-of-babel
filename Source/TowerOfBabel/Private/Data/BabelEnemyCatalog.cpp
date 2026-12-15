@@ -536,6 +536,57 @@ namespace BabelEnemyCatalog
 				L.Add(E);
 			}
 
+			// =========================================================================================== NEWER DENIZENS
+			{
+				FBabelEnemyDef E = Enemy("KilnSapper", LOCTEXT("KilnSapper", "Kiln Sapper"),
+					LOCTEXT("KilnSapperL", "Tunnellers who carry their own charges. Hurt one badly and it decides to take you with it."),
+					EBabelForce::Neutral, EBabelEnemyBody::Humanoid, Mudbrick * 0.9f + FLinearColor(0.2f, 0.1f, 0.f), 30.f, 18.f, 330.f, 260.f, 1);
+				E.Scale = 0.85f;
+				E.Attacks.Add(Atk(LOCTEXT("PickSwing", "Pick Swing"), M::Strike, Cone(200.f, 45.f), 0.7f, 4, 1, 4, D::Physical, 0.f, 230.f, 2.4f, 0.8f));
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("SatchelToss", "Satchel Toss"), M::Barrage, Circle(130.f), 0.95f, 5, 1, 6, D::Crushing, 300.f, 900.f, 4.5f, 0.9f, 20.f, 300.f);
+					A.Count = 1;
+					A.Spread = 0.f;
+					E.Attacks.Add(A);
+				}
+				L.Add(E);
+			}
+			{
+				FBabelEnemyDef E = Enemy("Penitent", LOCTEXT("Penitent", "Penitent"),
+					LOCTEXT("PenitentL", "It whips itself as it walks. When it finally falls, the choir around it is lifted up."),
+					EBabelForce::Angelic, EBabelEnemyBody::Humanoid, Gold * 0.6f, 55.f, 35.f, 280.f, 280.f, 2);
+				E.Ward = 15.f;
+				E.Attacks.Add(Atk(LOCTEXT("Scourge", "Scourge"), M::Strike, Lane(320.f, 100.f), 0.85f, 6, 1, 6, D::Physical, 0.f, 320.f, 3.2f, 0.9f, 25.f, 280.f));
+				E.Attacks.Add(Atk(LOCTEXT("PrayerOfAsh", "Prayer of Ash"), M::Nova, Circle(260.f), 1.1f, 5, 1, 6, D::Mystical, 0.f, 260.f, 5.f, 1.1f, 25.f, 300.f));
+				L.Add(E);
+			}
+			{
+				FBabelEnemyDef E = Enemy("AshenBrander", LOCTEXT("AshenBrander", "Ashen Brander"),
+					LOCTEXT("AshenBranderL", "It marks what it means to own. Everything else in the pit can smell the mark."),
+					EBabelForce::Demonic, EBabelEnemyBody::Humanoid, Ember * 0.7f, 48.f, 28.f, 360.f, 230.f, 2);
+				E.Stats.Dexterity = 14;
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("BrandLunge", "Brand Lunge"), M::Charge, Lane(440.f, 90.f), 0.75f, 5, 1, 6, D::Physical, 200.f, 480.f, 4.f, 0.9f, 20.f, 250.f);
+					A.Speed = 1500.f;
+					E.Attacks.Add(A);
+				}
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("SearingPalm", "Searing Palm"), M::Strike, Cone(190.f, 40.f), 0.6f, 4, 1, 4, D::Mystical, 0.f, 220.f, 3.f, 0.8f, 15.f, 200.f);
+					A.Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Burn, 0.5f);
+					E.Attacks.Add(A);
+				}
+				L.Add(E);
+			}
+			{
+				FBabelEnemyDef E = Enemy("EchoWraith", LOCTEXT("EchoWraith", "Echo Wraith"),
+					LOCTEXT("EchoWraithL", "A word someone shouted at the Tower long ago. It still hasn't stopped repeating."),
+					EBabelForce::Spirit, EBabelEnemyBody::Floater, Teal * 0.8f, 40.f, 25.f, 300.f, 300.f, 2);
+				E.Ward = 20.f;
+				E.Attacks.Add(Atk(LOCTEXT("GriefArc", "Grief Arc"), M::Strike, Cone(300.f, 50.f), 0.8f, 5, 1, 4, D::Physical, 0.f, 320.f, 3.2f, 0.9f, 20.f, 250.f));
+				E.Attacks.Add(Atk(LOCTEXT("HollowToll", "Hollow Toll"), M::Nova, Ring(120.f, 330.f), 0.95f, 5, 1, 6, D::Mystical, 0.f, 360.f, 4.5f, 1.0f, 20.f, 280.f));
+				L.Add(E);
+			}
+
 			// ---- Strings ----
 			LinkString(L, "KilnThrall", 0, 1, FollowWhen::IfClose);    // swipe, then the mould comes down if you stayed
 			LinkString(L, "KilnBrute", 0, 1, FollowWhen::Always);      // leap, then the ground cracks in a ring
@@ -548,6 +599,9 @@ namespace BabelEnemyCatalog
 			LinkString(L, "CenserBearer", 0, 1, FollowWhen::IfClose);  // drag you in, swing the censer
 			LinkString(L, "MireHag", 0, 1, FollowWhen::Always);        // pull you into the bog, drop the bog on you
 			LinkString(L, "StoneGuardian", 0, 1, FollowWhen::Always);  // glyph plus, glyph X
+			LinkString(L, "Penitent", 0, 1, FollowWhen::IfClose);      // the scourge, then the prayer at its feet
+			LinkString(L, "AshenBrander", 0, 1, FollowWhen::IfLanded); // branded by the lunge: the palm follows
+			LinkString(L, "EchoWraith", 0, 1, FollowWhen::IfClose);    // arc, then toll; both echo
 			return L;
 		}();
 		return List;

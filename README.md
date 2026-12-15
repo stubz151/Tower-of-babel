@@ -772,6 +772,17 @@ Two new Concords fuse them: **Storm Verdict** (Angelic + Demonic: arcs, seals, a
 
 **Reading.** The Tower watches what you lean on: holding block, staying far away, rolling through everything, casting from range. Habits fade with an 8 s half-life. Once one is strong, the HUD says so ("THE TOWER READS YOUR GUARD: guard breakers are coming. Move.") and every enemy favours the attacks that answer it (up to 2.5x as likely): guard breakers against a turtle, gap closers against a kiter, barrages and lingering shapes against a roller, quick jabs and blinks against a caster. Change how you fight and they change with you. The monster manual lists each attack's string and the habit it punishes. Rules: `AI/BabelEnemyIntent` (unit tested).
 
+## Four newer denizens
+
+| Enemy | Force | Rule | How to beat it |
+| --- | --- | --- | --- |
+| Kiln Sapper | Kiln | Fuse: below half health it lights up, sprints at you and bursts 2.5 s later (unblockable ring) | Burst it from full, or bait the run and walk away |
+| Penitent | Angelic | Martyr: its death heals the enemies near it 25% and gives them 3 s of hyper armor | Kill it last, or pull it away from the crowd |
+| Ashen Brander | Demonic | Brander: its hits brand you for 4 s, and branded you take +25% from everything | Don't get touched: parry, dodge, or kill it first |
+| Echo Wraith | Spirit | Echoing: its strikes and rings land again 0.8 s later in the same place, at 75% | Wait out the echo, then punish |
+
+Each comes with a string (the Brander's lunge flows into a searing palm if it brands you). Rules live in `Data/BabelEnemyTraits` (unit tested).
+
 ## Monster manual
 
 Press M (the fight pauses). There is one page per denizen, guardian and the Architect: health, poise, speed, resistances by damage type, the trait, what it is weak to and what it shrugs off, every attack with its telegraph time, damage and how to answer it, and a spell tip naming the reaction that works best. Everything is derived from the enemy catalog and trait table (Data/BabelBestiary), so the manual cannot drift from the game.
@@ -832,7 +843,7 @@ and they wait for you at the Summit one level stronger, until you win a climb an
 | `Combat/BabelTelegraphShapes` | Circle, cone, lane and ring hit tests and indicator meshes (pure, unit tested) |
 | `Combat/BabelTelegraphActor` | Ground telegraph: fill, flash, land, linger as burning ground |
 | `Combat/BabelProjectile` | Readable projectiles: homing, dodge-through, block, parry, Mirror Ward reflect |
-| `Data/BabelEnemyTypes`, `BabelEnemyCatalog` | Enemy and attack data, the 20 enemies, wave rolling by threat budget, elite affixes |
+| `Data/BabelEnemyTypes`, `BabelEnemyCatalog` | Enemy and attack data, the 24 enemies, wave rolling by threat budget, elite affixes |
 | `Characters/BabelEnemyCharacter` | Enemy brain (spacing, kiting, attack tokens, wind-up, charge, leap, blink, spokes, pulls, summons, recovery), affixes and their death effects, greybox silhouettes |
 | `Animation/BabelProceduralAnimComponent` | Spring-driven lean, bob, anticipation, strike stretch, flinch, stagger wobble, topple |
 | `Animation/BabelAnimNotifyState_GrantTag` | Montage window that grants a tag: hyper armor, i-frames, parry frames on exact frames |

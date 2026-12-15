@@ -631,7 +631,7 @@ void ABabelEnemyCharacter::RefreshSlot(const ABabelCharacter* Target)
 bool ABabelEnemyCharacter::TryStartAttack(ABabelCharacter* Target)
 {
 	const FBabelEnemyDef* Def = GetDef();
-	if (!Def || !Target || Target->IsDead())
+	if (!Def || !Target || Target->IsDead() || bFuseLit)
 	{
 		return false;
 	}
@@ -1039,6 +1039,12 @@ void ABabelEnemyCharacter::Execute(ABabelCharacter* Target)
 			if (T.IsValid())
 			{
 				T->Detonate();
+				// Echoing: the same shape lands again a beat later, right where it was.
+				if (Trait == EBabelEnemyTrait::Echoing && A->Move != EBabelEnemyMove::Vortex && A->Move != EBabelEnemyMove::Blink)
+				{
+					SpawnHazard(T->GetActorLocation(), T->GetActorRotation().Yaw, A->Shape, BabelEnemyTraits::EchoDelay,
+						BabelEnemyTraits::MakeEcho(A->Hit), EBabelTelegraphStyle::Danger, true, 0.f);
+				}
 			}
 		}
 		OwnedTelegraphs.Reset();
@@ -1353,6 +1359,7 @@ FString ABabelEnemyCharacter::GetTraitLabel() const
 	case EBabelEnemyTrait::Armored: if (bArmorCracked) { return TEXT("CRACKED"); } break;
 	case EBabelEnemyTrait::Enrage: if (bEnraged) { return TEXT("ENRAGED"); } break;
 	case EBabelEnemyTrait::Retaliate: if (bTraitArmor) { return TEXT("RETALIATING"); } break;
+	case EBabelEnemyTrait::Fuse: if (bFuseLit) { return FString::Printf(TEXT("FUSE %.1fs: get away"), FMath::Max(0.f, FuseBurstAt - Now)); } break;
 	default: break;
 	}
 	const FBabelEnemyTraitDef& D = BabelEnemyTraits::Def(Trait);
@@ -1457,6 +1464,15 @@ void ABabelEnemyCharacter::OnLandedHit(ABabelCharacter* Victim, int32 Damage, EB
 	{
 		bCurrentAttackLanded = true; // strings that press an advantage key off this
 	}
+	if (Trait == EBabelEnemyTrait::Brander && Victim && Damage > 0 && Outcome != EBabelHitOutcome::Parried && !Victim->IsDead())
+	{
+		if (!Victim->IsExposed())
+		{
+			Victim->ShowPopup(TEXT("BRANDED"), TEXT("+25% damage taken"), FLinearColor(1.f, 0.4f, 0.15f));
+			UBabelAudioSubsystem::Play(this, EBabelSoundCue::EmberIgnite, Victim->GetActorLocation(), 0.8f);
+		}
+		Victim->Expose(BabelEnemyTraits::BrandSeconds, BabelEnemyTraits::BrandPct);
+	}
 	if (Trait == EBabelEnemyTrait::Bloodlust && Damage > 0 && !IsDead())
 	{
 		Heal(GetMaxHealth() * BabelEnemyTraits::BloodlustHeal);
@@ -1467,19 +1483,19 @@ void ABabelEnemyCharacter::OnLandedHit(ABabelCharacter* Victim, int32 Damage, EB
 void ABabelEnemyCharacter::TickTrait(float DeltaSeconds)
 {
 	using namespace BabelEnemyTraits;
-	if (Trait == EBabelEnemyTrait::None || State == EBabelEnemyState::Spawning)
-	{
-		return;
-	}
 	const float Now = GetWorld()->GetTimeSeconds();
-	TraitClock += DeltaSeconds;
-	const float HealthFraction = GetHealth() / FMath::Max(1.f, GetMaxHealth());
-
+	// Trait armor can be granted from outside (a Penitent's death), so it wears off whatever this body's trait.
 	if (bTraitArmor && Now >= TraitArmorUntil)
 	{
 		bTraitArmor = false;
 		AbilitySystem->RemoveLooseGameplayTag(BabelTags::State_HyperArmor);
 	}
+	if (Trait == EBabelEnemyTrait::None || State == EBabelEnemyState::Spawning)
+	{
+		return;
+	}
+	TraitClock += DeltaSeconds;
+	const float HealthFraction = GetHealth() / FMath::Max(1.f, GetMaxHealth());
 
 	switch (Trait)
 	{
@@ -1584,6 +1600,56 @@ void ABabelEnemyCharacter::TickTrait(float DeltaSeconds)
 		break;
 	}
 
+	case EBabelEnemyTrait::Fuse:
+	{
+		if (!bFuseLit && FuseLights(HealthFraction))
+		{
+			// Lit: no more attacks, just a sprint at you with a hissing, brightening body.
+			bFuseLit = true;
+			FuseBurstAt = Now + FuseSeconds;
+			CancelAttack();
+			if (State == EBabelEnemyState::Telegraph || State == EBabelEnemyState::Active)
+			{
+				EnterRecover(0.f);
+			}
+			GetCharacterMovement()->MaxWalkSpeed *= FuseSpeed;
+			Popup(TEXT("FUSE LIT"), FString(), FLinearColor(1.f, 0.55f, 0.1f));
+			PlayBodyCue(EBabelSoundCue::EmberIgnite, 1.1f);
+		}
+		if (bFuseLit)
+		{
+			const float Left = FuseBurstAt - Now;
+			const float Glow = FMath::Clamp(1.f - Left / FuseSeconds, 0.f, 1.f);
+			// Faster blinking as it runs down: the body is the timer.
+			const bool bBlink = FMath::Fmod(Now * (3.f + 9.f * Glow), 1.f) < 0.5f;
+			SetBodyColor(bBlink ? FLinearColor(1.f, 0.5f, 0.1f) * (1.f + 2.f * Glow) : BaseColor, 4.f + 10.f * Glow);
+			if (ABabelCharacter* Target = FindTarget())
+			{
+				AddMovementInput((Target->GetActorLocation() - GetActorLocation()).GetSafeNormal2D(), 1.f);
+			}
+			if (Left <= 0.f && !bFuseBlown)
+			{
+				bFuseBlown = true;
+				FBabelShapeParams Blast;
+				Blast.Shape = EBabelTelegraphShape::Circle;
+				Blast.Radius = FuseRadius;
+				FBabelAttack Hit;
+				Hit.DisplayName = NSLOCTEXT("BabelEnemies", "SapperBlast", "Sapper's Charge");
+				Hit.BaseDamage = 8 + DamageBonus;
+				Hit.DiceCount = 2;
+				Hit.DiceSides = 6;
+				Hit.DamageType = EBabelDamageType::Crushing;
+				Hit.PoiseDamage = 40.f;
+				Hit.Knockback = 450.f;
+				Hit.bUnparryable = true;
+				Hit.bUnblockable = true;
+				SpawnHazard(GetFeet(), 0.f, Blast, FuseBlastTelegraph, Hit, EBabelTelegraphStyle::Unblockable, true, 0.f);
+				ApplyDirectDamage(FMath::CeilToInt(GetHealth()) + 1, nullptr, TEXT("fuse"), FLinearColor(1.f, 0.55f, 0.1f));
+			}
+		}
+		break;
+	}
+
 	default:
 		break;
 	}
@@ -1643,6 +1709,36 @@ void ABabelEnemyCharacter::TriggerDeathTrait()
 		SpawnHazard(Feet, 0.f, Circle(240.f), 0.9f, Hit, EBabelTelegraphStyle::Danger, true, 2.5f);
 		break;
 	}
+	case EBabelEnemyTrait::Martyr:
+	{
+		// Its death is a blessing for the ones around it: heal and harden. Kill it last, or pull it away.
+		const FVector Here = GetActorLocation();
+		int32 Blessed = 0;
+		for (TActorIterator<ABabelEnemyCharacter> It(GetWorld()); It; ++It)
+		{
+			ABabelEnemyCharacter* Other = *It;
+			if (Other != this && !Other->IsDead() && !Other->IsBoss()
+				&& FVector::DistSquared2D(Other->GetActorLocation(), Here) <= FMath::Square(BabelEnemyTraits::MartyrRadius))
+			{
+				Other->Heal(BabelEnemyTraits::MartyrHealFor(Other->GetMaxHealth()));
+				Other->GrantTraitArmor(BabelEnemyTraits::MartyrArmor);
+				Other->FlashHit(FLinearColor(1.f, 0.9f, 0.5f) * 3.f, 0.3f);
+				++Blessed;
+			}
+		}
+		if (Blessed > 0)
+		{
+			Popup(TEXT("MARTYRED"), FString::Printf(TEXT("%d blessed"), Blessed), FLinearColor(1.f, 0.9f, 0.55f));
+			PlayBodyCue(EBabelSoundCue::BuffCast, 1.1f);
+		}
+		break;
+	}
+	case EBabelEnemyTrait::Fuse:
+		if (bFuseLit && !bFuseBlown)
+		{
+			Popup(TEXT("DEFUSED"), FString(), FLinearColor(0.7f, 0.9f, 0.6f));
+		}
+		break;
 	case EBabelEnemyTrait::Taskmaster:
 	{
 		// The crew's will breaks with it: a free opening on everyone close by.

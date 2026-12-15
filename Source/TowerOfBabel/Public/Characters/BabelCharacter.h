@@ -198,6 +198,8 @@ public:
 	bool IsExposed() const;
 	/** Unnerve: deals less damage for a moment. */
 	bool IsUnnerved() const;
+	/** Exposes this body: +Pct% damage from everything for Seconds (Laid Bare, an Ashen Brander's brand). */
+	void Expose(float Seconds, float Pct);
 	/** "EXPOSED  SEAL x3 0.6s" for the enemy bar. */
 	FString GetOmenText() const;
 	/** Overwhelm: swings until the next one overwhelms (0 without the augment). */
