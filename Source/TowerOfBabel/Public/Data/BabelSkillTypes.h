@@ -102,6 +102,8 @@ struct FBabelLearnedSkill
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Skill") FName Id;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Skill") int32 Rank = 1;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Skill") int32 Rune = INDEX_NONE;
+	/** Chosen at rank 5 (see BabelMasteries). None until then. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Skill") FName Mastery;
 };
 
 /**
@@ -136,7 +138,7 @@ namespace BabelSkills
 	/** Bend the move by a rune. Pure. */
 	TOWEROFBABEL_API void ApplyRune(const FBabelSkillRune& Rune, FBabelWeaponArt& InOut);
 
-	/** The finished move for a learned skill: rank, then rune. False if the skill doesn't exist. */
+	/** The finished move for a learned skill: rank, then rune, then Mastery. False if the skill doesn't exist. */
 	TOWEROFBABEL_API bool BuildMove(const FBabelLearnedSkill& Learned, FBabelWeaponArt& OutMove);
 
 	/** True once the skill reached the rune rank and still has no rune. */

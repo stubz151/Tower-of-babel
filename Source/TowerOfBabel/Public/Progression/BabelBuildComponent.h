@@ -202,6 +202,13 @@ public:
 	/** First skill on the bar that reached the rune rank without a rune, or None. */
 	FName GetSkillAwaitingRune() const;
 
+	/** Rank 5: keep one of the skill's Masteries. False if it isn't waiting for one or MasteryId isn't offered. */
+	UFUNCTION(BlueprintCallable, Category = "Build|Skills")
+	bool ChooseMastery(FName SkillId, FName MasteryId);
+
+	/** A skill at rank 5 still choosing its Mastery, or None. */
+	FName GetSkillAwaitingMastery() const;
+
 	/**
 	 * Up to Count skill offers: new skills you qualify for (while the bar has room, at least one when possible)
 	 * and rank-ups of skills you have, favouring the floor's force and your primary stat's school.

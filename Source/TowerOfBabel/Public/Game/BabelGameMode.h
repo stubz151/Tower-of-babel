@@ -131,7 +131,8 @@ enum class EBabelRewardKind : uint8
 	Rune,     // a skill reached rank 3: pick how it changes
 	Ultimate, // level 4: choose your ultimate
 	Shop,     // the Broker: spend gold on talismans, draughts, tomes, lessons and blessings
-	Path      // choose the stair to the next floor
+	Path,     // choose the stair to the next floor
+	Mastery   // a skill reached rank 5: choose what it becomes
 };
 
 /** One choice screen after a duel: "Assign a stat point", "Choose an augment", "Take gear". */
@@ -395,6 +396,8 @@ private:
 	void BeginSkillShrine();
 	/** If a skill is waiting for its rune, put the rune choice at the front of the queue. */
 	void QueueRuneIfPending(UBabelBuildComponent* Build, int32 InsertAt);
+	/** Same for a skill that reached rank 5 and hasn't chosen its Mastery. */
+	void QueueMasteryIfPending(UBabelBuildComponent* Build, int32 InsertAt);
 	void RollShopOffers(UBabelBuildComponent* Build);
 	/** Buy offer Index. False if it can't be afforded or is gone. */
 	bool BuyShopOffer(int32 Index, UBabelBuildComponent* Build, ABabelCharacter* Player);

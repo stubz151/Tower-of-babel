@@ -492,6 +492,54 @@ Every skill has a role derived from what it does: **DAMAGE**, **MOVEMENT** (dash
 you toward a rounded bar: a new skill whose role you don't have yet is 1.8x as likely, every offer has a new
 skill while you have a free slot, and once you know skills, one card always deepens one of them.
 
+## Masteries (rank 5)
+
+When a skill reaches rank 5 it asks one last question: what does it become? You get up to three **Masteries**
+(Data/BabelMasteries) and keep one. They change what a skill is for, not just its numbers:
+
+| Mastery | What it does | Fits |
+| --- | --- | --- |
+| Twin Cast | Strikes again a beat later where it landed; +2s cooldown | hitting bursts, waves, thrusts, volleys, novas, leaps that don't echo yet |
+| Quickened | -3s cooldown, +0.3s refund per hit, -2 damage | anything still on a 5s+ cooldown |
+| Gravity Well | Pulls everything in and leaves a 2s well; +15% area | bursts, novas, leaps, zones, blinks that hit |
+| Bloodbound | Heals 3 per hit, 50% bleed | anything that hits and doesn't heal already |
+| Unstoppable | Hyper armor for the whole move, +30 poise damage, -5 stamina | thrusts, dashes, leaps, waves without hyper armor |
+| Windborne | +150 travel; each hit returns 6 stamina and 0.5s | dashes, leaps, blinks |
+| Shield Hymn | Buff +3s, +20 Armor/Poise/Ward, hyper armor, heal 10 on cast | war cries and buffs |
+| Cataclysm | +40% area, +4 damage, +20 poise damage, +3s cooldown | bursts, waves, novas, leaps, zones |
+| Seekers | One more projectile, and they home | volleys of three or fewer (never past four) |
+
+Which Masteries are offered depends on the finished move, so the rune you chose at rank 3 changes what rank 5
+can be. Offers are stable per skill and rune, so you can plan for them. The Mastery card shows the move's
+role change (for example `[DAMAGE > CONTROL] Gravity Well`) and the new numbers. Skill cards at rank 4 say
+"MASTERY: choose 1 of 3".
+
+## Concords (two-force augments)
+
+Hold two augments of one force and two of another, and that pair's **Concords** start turning up in augment
+offers (at most one per offer, weighted high, on any floor). A Concord fuses an effect from each force into
+one legendary pick that takes no slot:
+
+| Forces | Concord | Effect |
+| --- | --- | --- |
+| Angelic + Demonic | Sentence and Sword | Ripostes +50%, staggers heal 8, hits under 25% HP add 1d8 |
+| Angelic + Demonic | Hallowed Pyre | Weapon hits add 1d6 mystical and burn 25%; runed skills +2 |
+| Angelic + Spirit | Clear Sight | Telegraphs +25% longer, perfect dodge window +0.08s, perfect dodges set up a max roll |
+| Angelic + Spirit | Litany of Echoes | Echoes hit for 80%, skill crits 1 lower, runed skills +3 |
+| Demonic + Spirit | Hungry Ghosts | Bleed 30%, chill 20%, +1d4 per different status on the target |
+| Demonic + Spirit | Devil's Dice | 6s explode and add +1, crits refund your dodge |
+
+Concords are data: an augment's `Riders` carry its extra effects, and `HasAugment`/`SumAugment` read them, so no
+combat code changed. Augment cards tag them `CONCORD`, colour them as a blend of both forces, and name both.
+
+## The build at a glance
+
+The character sheet (C) opens with what the run has become (Progression/BabelBuildProfile): a build name from
+your augments, skills and Masteries (Dicebound, Plaguehand, Runewright, Windstep, Bulwark, Bladesworn, or a
+hybrid like "Plaguehand / Dicebound"), your augment count per force, the five action slots and what holds
+them, Concords held, how many are ready to be offered or the nearest one ("Clear Sight (1 more Angelic/Spirit)"),
+your Masteries, and the roles your skill bar is missing.
+
 ## Between runs: the conqueror
 
 The Tower remembers (Game/BabelSaveGame, slot `BabelTower`): climbs, summits and best floor per champion.
@@ -524,6 +572,8 @@ and they wait for you at the Summit one level stronger, until you win a climb an
 | `Combat/BabelWeaponArt`, `GAS/BabelGA_WeaponArt` | Special moves (weapon arts and skills): data, and the one ability that winds up, releases, dashes and leaps |
 | `Animation/BabelAnimSet` | One data asset per weapon family holding its whole moveset, skill montages by kind or by skill, and directional hit reacts |
 | `Data/BabelSkillTypes`, `BabelSkillCatalog` | Learnable skills, ranks and runes (rank and rune math is pure and unit tested) |
+| `Data/BabelMasteries` | Rank-5 Masteries: definitions, which fit a move, stable offers (pure, unit tested) |
+| `Progression/BabelBuildProfile` | Build name, force counts, slots, Concords ready and nearest, Masteries, missing roles (pure, unit tested) |
 | `Movement/BabelFlow` | Dash charges, chain costs, dash strikes and cancel rules (pure, unit tested) |
 | `Progression/BabelIntrinsics` | The seven champion intrinsics: definitions, plain state (hand, momentum, weave; unit tested) and the component that runs them |
 | `Combat/BabelCastStyle` | Cast styles, the style each kind and family defaults to, and the cast pose curve (pure, unit tested) |

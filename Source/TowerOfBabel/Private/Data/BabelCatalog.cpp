@@ -121,6 +121,17 @@ namespace
 		return A;
 	}
 
+	/** Two forces fused: one effect from each (and sometimes a third that ties them together). No stat gate: the
+	 *  gate is holding two augments of each force. Always legendary. */
+	FBabelAugmentDef Concord(FName Id, const FText& Name, const FText& Desc, EBabelForce A, EBabelForce B,
+		EBabelAugmentEffect Effect, float Magnitude, std::initializer_list<FBabelAugmentRider> Riders)
+	{
+		FBabelAugmentDef D = Aug(Id, Name, Desc, Effect, FBabelStatRequirement(), A, EBabelRarity::Legendary, Magnitude);
+		D.SecondForce = B;
+		D.Riders = TArray<FBabelAugmentRider>(Riders);
+		return D;
+	}
+
 	FBabelAugmentDef StatAug(FName Id, const FText& Name, EBabelStat Stat, int32 Amount)
 	{
 		FBabelAugmentDef A;
@@ -520,6 +531,32 @@ namespace BabelCatalog
 			L.Add(Aug("KeenMind", LOCTEXT("KeenMind", "Keen Mind"), LOCTEXT("KeenMindD", "Skill hits crit 2 lower on the d20."), E::KeenMind, FBabelStatRequirement::Make(0, 0, 0, 13), Fo::Angelic, R::Rare, 2.f));
 
 			L.Add(Aug("Opportunist", LOCTEXT("Opportunist", "Opportunist"), LOCTEXT("OpportunistD", "+1d4 for each different status on the target."), E::Opportunist, FBabelStatRequirement::Make(0, 12, 0, 14), Fo::Spirit, R::Rare));
+
+			// ---- Concords: two forces agree on one gift (unlocked by holding 2 augments of each) ----
+			{
+				using AR = FBabelAugmentRider;
+				// Angelic + Demonic: judgement and ruin.
+				L.Add(Concord("SentenceAndSword", LOCTEXT("SentenceAndSword", "Sentence and Sword"),
+					LOCTEXT("SentenceAndSwordD", "Ripostes hit 50% harder, every stagger you cause heals 8, and hits on a foe under 25% HP add 1d8. Parry, break, finish."),
+					Fo::Angelic, Fo::Demonic, E::Riposteur, 50.f, { AR::Make(E::Bloodthirst, 8.f), AR::Make(E::Executioner) }));
+				L.Add(Concord("HallowedPyre", LOCTEXT("HallowedPyre", "Hallowed Pyre"),
+					LOCTEXT("HallowedPyreD", "Weapon hits add 1d6 mystical and burn 25% of the time; runed skills deal +2. Holy fire on every swing."),
+					Fo::Angelic, Fo::Demonic, E::Spellblade, 0.f, { AR::Make(E::Kindling, 25.f), AR::Make(E::RuneResonance, 2.f) }));
+				// Angelic + Spirit: sight and stillness.
+				L.Add(Concord("ClearSight", LOCTEXT("ClearSight", "Clear Sight"),
+					LOCTEXT("ClearSightD", "Telegraphs last 25% longer, the perfect dodge window grows by 0.08s, and a perfect dodge makes your next hit roll max."),
+					Fo::Angelic, Fo::Spirit, E::PerfectRead, 0.f, { AR::Make(E::Foresight, 25.f), AR::Make(E::Slipstream, 0.08f) }));
+				L.Add(Concord("LitanyOfEchoes", LOCTEXT("LitanyOfEchoes", "Litany of Echoes"),
+					LOCTEXT("LitanyOfEchoesD", "Echoes hit for 80% instead of half, skill hits crit 1 lower, and runed skills deal +3. Build around your bar."),
+					Fo::Angelic, Fo::Spirit, E::EchoChamber, 0.f, { AR::Make(E::KeenMind, 1.f), AR::Make(E::RuneResonance, 3.f) }));
+				// Demonic + Spirit: hunger and luck.
+				L.Add(Concord("HungryGhosts", LOCTEXT("HungryGhosts", "Hungry Ghosts"),
+					LOCTEXT("HungryGhostsD", "Hits bleed 30% and chill 20% of the time, and add 1d4 for each different status on the target. Stack them, then cash in."),
+					Fo::Demonic, Fo::Spirit, E::Opportunist, 0.f, { AR::Make(E::Hemorrhage, 30.f), AR::Make(E::Frostbite, 20.f) }));
+				L.Add(Concord("DevilsDice", LOCTEXT("DevilsDice", "Devil's Dice"),
+					LOCTEXT("DevilsDiceD", "6s explode and add +1, and a crit refunds your dodge. The luck build's ending."),
+					Fo::Demonic, Fo::Spirit, E::SixesExplode, 0.f, { AR::Make(E::LoadedDie), AR::Make(E::GamblersEdge) }));
+			}
 
 			// ---- Stat augments (stackable, no requirements) ----
 			L.Add(StatAug("MightOfTheKiln", LOCTEXT("MightKiln", "Might of the Kiln"), EBabelStat::Strength, 2));

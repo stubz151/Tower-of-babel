@@ -36,7 +36,28 @@ EBabelAugmentSlot BabelAugments::SlotFor(EBabelAugmentEffect Effect)
 
 EBabelAugmentSlot BabelAugments::SlotOf(const FBabelAugmentDef& Def)
 {
-	return Def.bStackable ? EBabelAugmentSlot::None : SlotFor(Def.Effect);
+	return Def.bStackable || IsConcord(Def) ? EBabelAugmentSlot::None : SlotFor(Def.Effect);
+}
+
+bool BabelAugments::IsConcord(const FBabelAugmentDef& Def)
+{
+	return Def.SecondForce != EBabelForce::Neutral && Def.SecondForce != Def.Force;
+}
+
+int32 BabelAugments::CountForce(const TArray<FName>& Owned, EBabelForce Force)
+{
+	int32 N = 0;
+	for (const FName& Id : Owned)
+	{
+		const FBabelAugmentDef* Def = BabelCatalog::FindAugment(Id);
+		N += Def && !IsConcord(*Def) && Def->Force == Force ? 1 : 0;
+	}
+	return N;
+}
+
+bool BabelAugments::IsConcordUnlocked(const FBabelAugmentDef& Concord, const TArray<FName>& Owned)
+{
+	return IsConcord(Concord) && CountForce(Owned, Concord.Force) >= ConcordForceNeed && CountForce(Owned, Concord.SecondForce) >= ConcordForceNeed;
 }
 
 FString BabelAugments::SlotName(EBabelAugmentSlot Slot)

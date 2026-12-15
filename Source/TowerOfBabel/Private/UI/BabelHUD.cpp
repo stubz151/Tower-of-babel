@@ -3,6 +3,8 @@
 #include "Game/BabelSaveGame.h"
 #include "Game/BabelPaths.h"
 #include "Data/BabelAugmentSlots.h"
+#include "Data/BabelMasteries.h"
+#include "Progression/BabelBuildProfile.h"
 
 #include "Characters/BabelCharacter.h"
 #include "Characters/BabelEnemyCharacter.h"
@@ -740,12 +742,53 @@ void ABabelHUD::DrawSheet(ABabelCharacter* Champion, float SW, float SH)
 		}
 	}
 
-	// ---- Modifier stack, right column ----
+	// ---- Build summary, right column: what this run has become ----
 	const float RX = X + W * 0.62f;
 	float RY = Top + 60.f;
+	{
+		const FBabelBuildProfile Profile = BabelBuildProfile::Make(Build->GetAugments(), Build->GetSkills());
+		RY = DrawLine(FString::Printf(TEXT("BUILD: %s"), *BabelBuildProfile::Title(Profile).ToUpper()), Gold, RX, RY);
+		RY = DrawLine(FString::Printf(TEXT("Angelic %d   Demonic %d   Spirit %d   Neutral %d"), Profile.ForceCount(EBabelForce::Angelic),
+			Profile.ForceCount(EBabelForce::Demonic), Profile.ForceCount(EBabelForce::Spirit), Profile.ForceCount(EBabelForce::Neutral)), Bone, RX, RY);
+		for (const EBabelAugmentSlot Slot : { EBabelAugmentSlot::Attack, EBabelAugmentSlot::Heavy, EBabelAugmentSlot::Skill, EBabelAugmentSlot::Dash, EBabelAugmentSlot::Parry })
+		{
+			const TPair<EBabelAugmentSlot, FName>* Held = Profile.Slots.FindByPredicate([Slot](const TPair<EBabelAugmentSlot, FName>& P) { return P.Key == Slot; });
+			const FBabelAugmentDef* Aug = Held ? BabelCatalog::FindAugment(Held->Value) : nullptr;
+			RY = DrawLine(FString::Printf(TEXT("[%-6s] %s"), *BabelAugments::SlotName(Slot), Aug ? *Aug->Name.ToString() : TEXT("-")),
+				Aug ? ForceColor(Aug->Force) : Dim, RX, RY);
+		}
+		for (const FName& Id : Profile.Concords)
+		{
+			if (const FBabelAugmentDef* Aug = BabelCatalog::FindAugment(Id))
+			{
+				RY = DrawLine(FString::Printf(TEXT("CONCORD  %s"), *Aug->Name.ToString()), FMath::Lerp(ForceColor(Aug->Force), ForceColor(Aug->SecondForce), 0.5f), RX, RY);
+			}
+		}
+		if (Profile.ConcordsReady.Num() > 0)
+		{
+			RY = DrawLine(FString::Printf(TEXT("%d Concord(s) can now be offered"), Profile.ConcordsReady.Num()), Good, RX, RY);
+		}
+		else if (const FBabelAugmentDef* Near = BabelCatalog::FindAugment(Profile.NearestConcord))
+		{
+			RY = DrawLine(FString::Printf(TEXT("Nearest Concord: %s (%d more %s/%s)"), *Near->Name.ToString(), Profile.NearestConcordNeed,
+				*BabelText::ForceName(Near->Force), *BabelText::ForceName(Near->SecondForce)), Dim, RX, RY);
+		}
+		for (const FString& Line : Profile.Masteries)
+		{
+			RY = DrawLine(FString::Printf(TEXT("MASTERY  %s"), *Line), FLinearColor(1.f, 0.62f, 0.25f), RX, RY);
+		}
+		const FString Missing = BabelBuildProfile::MissingRoles(Profile);
+		if (!Missing.IsEmpty())
+		{
+			RY = DrawLine(FString::Printf(TEXT("Bar has %s"), *Missing), Dim, RX, RY);
+		}
+		RY += 8.f;
+	}
+
+	// ---- Modifier stack, under the build ----
 	RY = DrawLine(TEXT("MODIFIER STACK"), Gold, RX, RY);
 	const TArray<FBabelModifierLine>& Stack = Build->GetModifierStack();
-	const int32 First = FMath::Max(0, Stack.Num() - 18);
+	const int32 First = FMath::Max(0, Stack.Num() - 10);
 	for (int32 i = First; i < Stack.Num(); ++i)
 	{
 		const FBabelModifierLine& L = Stack[i];
@@ -794,17 +837,24 @@ void ABabelHUD::DrawReward(ABabelCharacter* Champion, float SW, float SH)
 			if (Aug)
 			{
 				const FString Slot = BabelAugments::SlotName(BabelAugments::SlotOf(*Aug));
-				Tag = BabelAugments::IsDuo(*Aug) ? TEXT("DUO  ") : FString();
+				Tag = BabelAugments::IsConcord(*Aug) ? TEXT("CONCORD  ") : (BabelAugments::IsDuo(*Aug) ? TEXT("DUO  ") : FString());
 				Tag += Slot.IsEmpty() ? FString() : FString::Printf(TEXT("[%s]  "), *Slot);
 			}
 			Names.Add(Tag + (Aug ? Aug->Name.ToString() : Id.ToString()));
 			Lines1.Add(Aug ? Aug->Description.ToString() : FString());
 			const FString Req = Aug ? Aug->Requirement.Describe() : FString();
 			const FBabelAugmentDef* Replaces = BabelCatalog::FindAugment(BabelAugments::FindSlotConflict(Build->GetAugments(), Id));
-			Lines2.Add(FString::Printf(TEXT("%s%s%s"), Aug ? *BabelText::ForceName(Aug->Force) : TEXT(""),
+			const FString ForceText = !Aug ? FString() : (BabelAugments::IsConcord(*Aug)
+				? FString::Printf(TEXT("%s + %s"), *BabelText::ForceName(Aug->Force), *BabelText::ForceName(Aug->SecondForce))
+				: BabelText::ForceName(Aug->Force));
+			Lines2.Add(FString::Printf(TEXT("%s%s%s"), *ForceText,
 				Req.IsEmpty() ? TEXT("") : *FString::Printf(TEXT("  -  needs %s"), *Req),
 				Replaces ? *FString::Printf(TEXT("  -  REPLACES %s"), *Replaces->Name.ToString()) : TEXT("")));
-			Colors.Add(Replaces ? FLinearColor(1.f, 0.7f, 0.35f) : (Aug && BabelAugments::IsDuo(*Aug) ? Gold : (Aug ? ForceColor(Aug->Force) : Bone)));
+			// Concords blend their two forces' colours, so the card reads as both before you read a word.
+			const FLinearColor Base = !Aug ? Bone : (BabelAugments::IsConcord(*Aug)
+				? FMath::Lerp(ForceColor(Aug->Force), ForceColor(Aug->SecondForce), 0.5f) * 1.15f
+				: (BabelAugments::IsDuo(*Aug) ? Gold : ForceColor(Aug->Force)));
+			Colors.Add(Replaces ? FLinearColor(1.f, 0.7f, 0.35f) : Base);
 		}
 		break;
 
@@ -866,6 +916,15 @@ void ABabelHUD::DrawReward(ABabelCharacter* Champion, float SW, float SH)
 			{
 				Footer += TEXT("  -  unlocks a rune");
 			}
+			else if (Known && Next.Rank == BabelMasteries::MasteryRank)
+			{
+				Next.Mastery = NAME_None;
+				const int32 Offers = BabelMasteries::OptionsFor(Next).Num();
+				if (Offers > 0)
+				{
+					Footer += FString::Printf(TEXT("  -  MASTERY: choose 1 of %d"), Offers);
+				}
+			}
 			Lines2.Add(Known ? Footer : FString::Printf(TEXT("NEW  %s"), *Footer));
 			Colors.Add(Known ? Bone : ForceColor(Def->Force));
 		}
@@ -889,6 +948,42 @@ void ABabelHUD::DrawReward(ABabelCharacter* Champion, float SW, float SH)
 				Lines1.Add(Def->Runes[r].Description.ToString());
 				Lines2.Add(BabelSkills::Summarize(Preview));
 				Colors.Add(Gold);
+			}
+		}
+		break;
+	}
+
+	case EBabelRewardKind::Mastery:
+	{
+		const FBabelSkillDef* Def = BabelSkillCatalog::FindSkill(Step->Subject);
+		const FBabelLearnedSkill* Known = Build->FindLearnedSkill(Step->Subject);
+		Title = FString::Printf(TEXT("%s IS MASTERED  -  CHOOSE WHAT IT BECOMES"), Def ? *Def->GetName().ToString().ToUpper() : TEXT("A SKILL"));
+		if (Def && Known)
+		{
+			FBabelLearnedSkill Bare = *Known;
+			Bare.Mastery = NAME_None;
+			FBabelWeaponArt Before;
+			BabelSkills::BuildMove(Bare, Before);
+			const EBabelSkillRole RoleBefore = BabelSkills::RoleOf(Before);
+			for (const FName& MasteryId : Step->Options)
+			{
+				const FBabelSkillRune* Mastery = BabelMasteries::Find(MasteryId);
+				if (!Mastery)
+				{
+					continue;
+				}
+				FBabelLearnedSkill With = Bare;
+				With.Mastery = MasteryId;
+				FBabelWeaponArt After;
+				BabelSkills::BuildMove(With, After);
+				// Show the role change: a Mastery that turns a nuke into a pull is the point of the screen.
+				const EBabelSkillRole RoleAfter = BabelSkills::RoleOf(After);
+				const FString RoleText = RoleAfter == RoleBefore ? FString::Printf(TEXT("[%s]  "), *BabelSkills::RoleName(RoleAfter))
+					: FString::Printf(TEXT("[%s > %s]  "), *BabelSkills::RoleName(RoleBefore), *BabelSkills::RoleName(RoleAfter));
+				Names.Add(RoleText + Mastery->Name.ToString());
+				Lines1.Add(Mastery->Description.ToString());
+				Lines2.Add(BabelSkills::Summarize(After));
+				Colors.Add(FLinearColor(1.f, 0.62f, 0.25f));
 			}
 		}
 		break;

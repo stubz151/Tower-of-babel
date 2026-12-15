@@ -31,6 +31,18 @@ namespace BabelAugments
 	/** Needs two different stats: the rare build-defining picks. */
 	TOWEROFBABEL_API bool IsDuo(const FBabelAugmentDef& Def);
 
+	/** A Concord: an augment of two forces at once (see FBabelAugmentDef::SecondForce). Concords take no slot. */
+	TOWEROFBABEL_API bool IsConcord(const FBabelAugmentDef& Def);
+
+	/** How many owned augments (Concords not counted) belong to Force. */
+	TOWEROFBABEL_API int32 CountForce(const TArray<FName>& Owned, EBabelForce Force);
+
+	/** Augments of each force a Concord needs before it's offered. */
+	constexpr int32 ConcordForceNeed = 2;
+
+	/** Owned holds ConcordForceNeed augments of both the Concord's forces. */
+	TOWEROFBABEL_API bool IsConcordUnlocked(const FBabelAugmentDef& Concord, const TArray<FName>& Owned);
+
 	/** The augment you own that taking NewId would replace (same slot), or None. */
 	TOWEROFBABEL_API FName FindSlotConflict(const TArray<FName>& Owned, FName NewId);
 }

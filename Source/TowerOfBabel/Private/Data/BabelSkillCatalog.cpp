@@ -1,4 +1,5 @@
 #include "Data/BabelSkillCatalog.h"
+#include "Data/BabelMasteries.h"
 
 #define LOCTEXT_NAMESPACE "BabelSkills"
 
@@ -799,6 +800,13 @@ namespace BabelSkills
 		if (Def->Runes.IsValidIndex(Learned.Rune))
 		{
 			ApplyRune(Def->Runes[Learned.Rune], OutMove);
+		}
+		if (const FBabelSkillRune* Mastery = BabelMasteries::Find(Learned.Mastery))
+		{
+			// A Mastery is written as a rune, so it bends the move the same way, last.
+			const int32 CountBefore = OutMove.Count;
+			ApplyRune(*Mastery, OutMove);
+			OutMove.Count = FMath::Min(OutMove.Count, FMath::Max(BabelMasteries::MaxVolleyCount, CountBefore));
 		}
 		OutMove.Hit.DisplayName = OutMove.Name;
 		OutMove.Hit.bIsSkill = true;

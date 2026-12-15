@@ -1,6 +1,7 @@
 #include "Progression/BabelBuildComponent.h"
 
 #include "Data/BabelAugmentSlots.h"
+#include "Data/BabelMasteries.h"
 #include "Data/BabelCatalog.h"
 #include "Data/BabelSkillCatalog.h"
 #include "Data/BabelEconomyCatalog.h"
@@ -309,9 +310,9 @@ bool UBabelBuildComponent::HasAugment(EBabelAugmentEffect Effect) const
 	for (const FName& Id : Augments)
 	{
 		const FBabelAugmentDef* Def = BabelCatalog::FindAugment(Id);
-		if (Def && Def->Effect == Effect)
+		if (Def && Def->Carries(Effect))
 		{
-			return true;
+			return true; // a Concord's riders count too
 		}
 	}
 	// Talismans carry the same effects.
@@ -336,10 +337,9 @@ float UBabelBuildComponent::SumAugment(EBabelAugmentEffect Effect) const
 	float Sum = 0.f;
 	for (const FName& Id : Augments)
 	{
-		const FBabelAugmentDef* Def = BabelCatalog::FindAugment(Id);
-		if (Def && Def->Effect == Effect)
+		if (const FBabelAugmentDef* Def = BabelCatalog::FindAugment(Id))
 		{
-			Sum += Def->Magnitude;
+			Sum += Def->MagnitudeOf(Effect);
 		}
 	}
 	for (const FName& Id : Talismans)
@@ -365,6 +365,10 @@ void UBabelBuildComponent::GatherPassives(TArray<TPair<FString, FBabelPassive>>&
 		if (const FBabelAugmentDef* Aug = BabelCatalog::FindAugment(Id))
 		{
 			Out.Add(TPair<FString, FBabelPassive>(Aug->Name.ToString(), FBabelPassive::Make(Aug->Effect, Aug->Magnitude, Aug->Stat)));
+			for (const FBabelAugmentRider& R : Aug->Riders)
+			{
+				Out.Add(TPair<FString, FBabelPassive>(Aug->Name.ToString(), FBabelPassive::Make(R.Effect, R.Magnitude)));
+			}
 		}
 	}
 	for (const FName& Id : Talismans)
@@ -524,6 +528,16 @@ TArray<FName> UBabelBuildComponent::RollAugmentChoices(int32 Count, EBabelForce 
 		{
 			continue;
 		}
+		if (BabelAugments::IsConcord(Def))
+		{
+			// Concords only show up once you've leaned into both forces, and then they show up a lot: they're the
+			// payoff for mixing, so they shouldn't hide behind the floor's force.
+			if (BabelAugments::IsConcordUnlocked(Def, Augments))
+			{
+				Pool.Add({ Def.Id, 2.5f });
+			}
+			continue;
+		}
 		float Weight = Def.Force == FloorForce ? 3.f : (Def.Force == EBabelForce::Neutral ? 1.f : 0.5f);
 		if (BabelAugments::IsFiller(Def.Effect))
 		{
@@ -542,8 +556,22 @@ TArray<FName> UBabelBuildComponent::RollAugmentChoices(int32 Count, EBabelForce 
 
 	TArray<FName> Picks;
 	bool bHasFiller = false;
+	bool bHasConcord = false;
 	while (Picks.Num() < Count && Pool.Num() > 0)
 	{
+		if (bHasConcord)
+		{
+			// One Concord per offer: it should feel like an event, not a menu.
+			Pool.RemoveAll([](const FCandidate& C)
+			{
+				const FBabelAugmentDef* D = BabelCatalog::FindAugment(C.Id);
+				return D && BabelAugments::IsConcord(*D);
+			});
+			if (Pool.Num() == 0)
+			{
+				break;
+			}
+		}
 		if (bHasFiller)
 		{
 			// Never two plain stat bumps in one offer.
@@ -574,6 +602,7 @@ TArray<FName> UBabelBuildComponent::RollAugmentChoices(int32 Count, EBabelForce 
 		if (const FBabelAugmentDef* Picked = BabelCatalog::FindAugment(Pool[Chosen].Id))
 		{
 			bHasFiller |= BabelAugments::IsFiller(Picked->Effect);
+			bHasConcord |= BabelAugments::IsConcord(*Picked);
 		}
 		Pool.RemoveAtSwap(Chosen);
 	}
@@ -1165,6 +1194,30 @@ bool UBabelBuildComponent::ChooseRune(FName SkillId, int32 RuneIndex)
 	Learned->Rune = RuneIndex;
 	Recalculate();
 	return true;
+}
+
+bool UBabelBuildComponent::ChooseMastery(FName SkillId, FName MasteryId)
+{
+	FBabelLearnedSkill* Learned = Skills.FindByPredicate([SkillId](const FBabelLearnedSkill& S) { return S.Id == SkillId; });
+	if (!Learned || !BabelMasteries::NeedsMastery(*Learned) || !BabelMasteries::OptionsFor(*Learned).Contains(MasteryId))
+	{
+		return false;
+	}
+	Learned->Mastery = MasteryId;
+	Recalculate();
+	return true;
+}
+
+FName UBabelBuildComponent::GetSkillAwaitingMastery() const
+{
+	for (const FBabelLearnedSkill& S : Skills)
+	{
+		if (BabelMasteries::NeedsMastery(S))
+		{
+			return S.Id;
+		}
+	}
+	return NAME_None;
 }
 
 FName UBabelBuildComponent::GetSkillAwaitingRune() const

@@ -11,6 +11,7 @@
 #include "Characters/BabelRivalCharacter.h"
 #include "Data/BabelCatalog.h"
 #include "Data/BabelSkillCatalog.h"
+#include "Data/BabelMasteries.h"
 #include "EngineUtils.h"
 #include "Game/BabelArena.h"
 #include "Game/BabelSaveGame.h"
@@ -1124,6 +1125,7 @@ void ABabelGameMode::BeginRewards()
 	}
 
 	QueueRuneIfPending(Build, RewardQueue.Num());
+	QueueMasteryIfPending(Build, RewardQueue.Num());
 
 	if (Build->GetLevel() >= BabelEconomy::UltimateLevel && Build->GetUltimate().IsNone())
 	{
@@ -1317,6 +1319,7 @@ void ABabelGameMode::ChooseOption(int32 Index)
 				RewardQueue.Insert(Points, 0);
 			}
 			QueueRuneIfPending(Build, 0);
+			QueueMasteryIfPending(Build, 0);
 		}
 		return;
 
@@ -1324,6 +1327,20 @@ void ABabelGameMode::ChooseOption(int32 Index)
 		if (Step.Options.IsValidIndex(Index))
 		{
 			bAccepted = ApplyPath(Step.Options[Index], Build, Player);
+		}
+		break;
+
+	case EBabelRewardKind::Mastery:
+		if (Step.Options.IsValidIndex(Index))
+		{
+			bAccepted = Build->ChooseMastery(Step.Subject, Step.Options[Index]);
+			const FBabelSkillDef* Def = BabelSkillCatalog::FindSkill(Step.Subject);
+			const FBabelSkillRune* Mastery = BabelMasteries::Find(Step.Options[Index]);
+			if (bAccepted && Def && Mastery)
+			{
+				ReportCombat(FString::Printf(TEXT("MASTERY  %s: %s."), *Def->GetName().ToString(), *Mastery->Name.ToString()));
+				UBabelAudioSubsystem::Play(this, EBabelSoundCue::ShopBuy, FVector::ZeroVector, 1.1f);
+			}
 		}
 		break;
 
@@ -1355,6 +1372,7 @@ void ABabelGameMode::ChooseOption(int32 Index)
 	{
 		// Rank 3 just happened: choose the rune right away, while the choice is fresh.
 		QueueRuneIfPending(Build, 0);
+		QueueMasteryIfPending(Build, 0);
 	}
 	if (RewardQueue.Num() == 0)
 	{
@@ -1390,6 +1408,7 @@ void ABabelGameMode::BeginSkillShrine()
 			RerollsLeft = StartingRerolls(Build->GetFinalStats().Luck);
 		}
 		QueueRuneIfPending(Build, 0);
+		QueueMasteryIfPending(Build, 0);
 		FBabelRewardStep Step;
 		Step.Kind = EBabelRewardKind::Skill;
 		RollStepOptions(Step, Build);
@@ -1423,6 +1442,25 @@ void ABabelGameMode::QueueRuneIfPending(UBabelBuildComponent* Build, int32 Inser
 	for (const FBabelSkillRune& Rune : Def->Runes)
 	{
 		Step.Options.Add(Rune.Id);
+	}
+	RewardQueue.Insert(Step, FMath::Clamp(InsertAt, 0, RewardQueue.Num()));
+}
+
+void ABabelGameMode::QueueMasteryIfPending(UBabelBuildComponent* Build, int32 InsertAt)
+{
+	const FName Pending = Build ? Build->GetSkillAwaitingMastery() : NAME_None;
+	const FBabelLearnedSkill* Learned = Build ? Build->FindLearnedSkill(Pending) : nullptr;
+	if (!Learned || RewardQueue.ContainsByPredicate([Pending](const FBabelRewardStep& S) { return S.Kind == EBabelRewardKind::Mastery && S.Subject == Pending; }))
+	{
+		return;
+	}
+	FBabelRewardStep Step;
+	Step.Kind = EBabelRewardKind::Mastery;
+	Step.Subject = Pending;
+	Step.Options = BabelMasteries::OptionsFor(*Learned);
+	if (Step.Options.Num() == 0)
+	{
+		return;
 	}
 	RewardQueue.Insert(Step, FMath::Clamp(InsertAt, 0, RewardQueue.Num()));
 }

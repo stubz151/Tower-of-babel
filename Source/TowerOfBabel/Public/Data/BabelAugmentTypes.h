@@ -80,6 +80,24 @@ enum class EBabelAugmentEffect : uint8
 	WrathGain           // Wrath (ultimate meter) fills Magnitude% faster
 };
 
+/** A second (or third) effect an augment carries. Concords use these to fuse two forces' effects into one pick. */
+USTRUCT(BlueprintType)
+struct FBabelAugmentRider
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Augment") EBabelAugmentEffect Effect = EBabelAugmentEffect::StatBoost;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Augment") float Magnitude = 0.f;
+
+	static FBabelAugmentRider Make(EBabelAugmentEffect InEffect, float InMagnitude = 0.f)
+	{
+		FBabelAugmentRider R;
+		R.Effect = InEffect;
+		R.Magnitude = InMagnitude;
+		return R;
+	}
+};
+
 USTRUCT(BlueprintType)
 struct FBabelAugmentDef
 {
@@ -121,4 +139,46 @@ struct FBabelAugmentDef
 	/** Needs spells or projectiles, which the melee demo doesn't have yet. Never offered. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Augment")
 	bool bNeedsSpells = false;
+
+	/**
+	 * Concords only: the second force. A Concord is offered once you hold two augments of each of its forces, and
+	 * fuses an effect from each (Effect plus Riders), like two gods agreeing on one gift.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Augment")
+	EBabelForce SecondForce = EBabelForce::Neutral;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Augment")
+	TArray<FBabelAugmentRider> Riders;
+
+	/** Effect and riders: the magnitude it adds for Query (summed), and whether it carries Query at all. */
+	float MagnitudeOf(EBabelAugmentEffect Query, bool* bOutCarries = nullptr) const
+	{
+		float Sum = 0.f;
+		bool bCarries = false;
+		if (Effect == Query)
+		{
+			Sum += Magnitude;
+			bCarries = true;
+		}
+		for (const FBabelAugmentRider& R : Riders)
+		{
+			if (R.Effect == Query)
+			{
+				Sum += R.Magnitude;
+				bCarries = true;
+			}
+		}
+		if (bOutCarries)
+		{
+			*bOutCarries = bCarries;
+		}
+		return Sum;
+	}
+
+	bool Carries(EBabelAugmentEffect Query) const
+	{
+		bool bCarries = false;
+		MagnitudeOf(Query, &bCarries);
+		return bCarries;
+	}
 };
