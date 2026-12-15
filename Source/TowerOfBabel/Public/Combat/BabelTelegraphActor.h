@@ -60,6 +60,15 @@ public:
 	/** Gold rim: the attacker has hyper armor during this wind-up and won't be interrupted. */
 	void SetHyperArmorRim(bool bOn) { bHyperArmorRim = bOn; }
 
+	/** The attacker is still aiming this shape: the outline stays dim until MarkLocked (BabelTelegraphRead). */
+	void SetTracking(bool bOn);
+	/** The attacker has committed: the outline snaps bright. From here a dodge works. */
+	void MarkLocked();
+	bool IsLocked() const { return bLocked; }
+	int32 GetOwnerTeam() const { return OwnerTeam; }
+	/** The colour shown (the Confusion may lie about danger and unblockable). */
+	FLinearColor GetShownColor() const { return StyleColor(); }
+
 	/** Fired once when it lands, with the number of targets hit. */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnTelegraphLanded, int32 /*NumHit*/);
 	FOnTelegraphLanded OnLanded;
@@ -157,6 +166,9 @@ private:
 	bool bAutoDetonate = true;
 	bool bDetonated = false;
 	bool bHyperArmorRim = false;
+	bool bLocked = true;
+	int32 LastOutlineStep = -1;
+	void RebuildOutline();
 	bool bSetup = false;
 
 	static TArray<TWeakObjectPtr<ABabelTelegraphActor>> Active;

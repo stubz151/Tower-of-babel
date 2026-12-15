@@ -23,6 +23,7 @@
 #include "Magic/BabelSpellFeel.h"
 #include "Combat/BabelCombo.h"
 #include "Combat/BabelOmens.h"
+#include "Combat/BabelAbilityKit.h"
 #include "AI/BabelEnemyIntent.h"
 #include "BabelCharacter.generated.h"
 
@@ -118,6 +119,14 @@ public:
 	/** Null for an empty slot. */
 	const FBabelWeaponArt* GetSkill(int32 Slot) const { return Skills.IsValidIndex(Slot) ? &Skills[Slot] : nullptr; }
 	bool IsSkillReady(int32 Slot) const;
+	/** Charges ready on a skill with charges (-1 for a plain cooldown skill). */
+	int32 GetSkillCharges(int32 Slot) const;
+	/** A recast skill whose window is open: the next press is its next part. */
+	bool IsSkillRecastOpen(int32 Slot) const;
+	/** Seconds left on an open recast window (0 if none). */
+	float GetSkillRecastTimeLeft(int32 Slot) const;
+	/** Shield left (0 if none or expired). */
+	float GetShield() const;
 	float GetSkillCooldownRemaining(int32 Slot) const;
 
 	// ---- Special moves: the weapon art and every skill run through one ability ----
@@ -815,6 +824,11 @@ private:
 	float WeaponArtReadyTime = 0.f;
 	TArray<FBabelWeaponArt> Skills;
 	float SkillReadyTimes[BabelSkills::MaxSlots] = { 0.f, 0.f, 0.f, 0.f };
+	/** MOBA verbs per skill slot (Combat/BabelAbilityKit). */
+	FBabelCastCharges SkillCharges[BabelSkills::MaxSlots];
+	FBabelRecast SkillRecasts[BabelSkills::MaxSlots];
+	float ShieldHP = 0.f;
+	float ShieldUntil = -1.f;
 	int32 PendingMoveSlot = WeaponArtSlot;
 	int32 PendingSpellPage = -1;
 	EBabelSpellElement SpellResidue = EBabelSpellElement::None;

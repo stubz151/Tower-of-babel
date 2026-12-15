@@ -8,6 +8,7 @@
 #include "Combat/BabelEnemyPose.h"
 #include "Combat/BabelHitReact.h"
 #include "Combat/BabelProjectile.h"
+#include "Combat/BabelTelegraphRead.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -726,6 +727,12 @@ ABabelTelegraphActor* ABabelEnemyCharacter::SpawnTelegraph(const FVector& Feet, 
 	if (T)
 	{
 		T->SetHyperArmorRim(A->bHyperArmor);
+		// Aimed shapes start dim and lock bright when the enemy commits (TickTelegraph).
+		if (bOwned && A->TrackFraction > 0.f && A->Move != EBabelEnemyMove::Barrage && A->Move != EBabelEnemyMove::Cross
+			&& A->Move != EBabelEnemyMove::Summon)
+		{
+			T->SetTracking(true);
+		}
 		if (bOwned)
 		{
 			OwnedTelegraphs.Add(T);
@@ -953,8 +960,21 @@ void ABabelEnemyCharacter::TickTelegraph(float DeltaSeconds, ABabelCharacter* Ta
 	const float Alpha = FMath::Clamp(StateTime / TelegraphDuration, 0.f, 1.f);
 	ProceduralAnim->SetAnticipation(Alpha);
 
-	// Track the target early in the wind-up, then commit: that's what makes a late dodge work.
-	if (Target && Alpha < A->TrackFraction)
+	// Track the target early in the wind-up, then commit: that's what makes a late dodge work. The commit always
+	// comes at least BabelTelegraphRead::MinCommitWindow before the hit, and the outline flashes bright when it does.
+	const float Track = BabelTelegraphRead::EffectiveTrackFraction(A->TrackFraction, TelegraphDuration);
+	if (Alpha >= Track)
+	{
+		for (TWeakObjectPtr<ABabelTelegraphActor>& Owned : OwnedTelegraphs)
+		{
+			if (Owned.IsValid() && !Owned->IsLocked())
+			{
+				Owned->MarkLocked();
+				ProceduralAnim->Flinch(GetActorForwardVector(), 0.4f); // the body sets its feet
+			}
+		}
+	}
+	if (Target && Alpha < Track)
 	{
 		if (A->Move == EBabelEnemyMove::Leap)
 		{

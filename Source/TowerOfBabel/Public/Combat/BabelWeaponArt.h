@@ -44,11 +44,13 @@ struct FBabelMoveBuff
 	/** Instant on cast. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Buff") float HealOnCast = 0.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Buff") float StaminaOnCast = 0.f;
+	/** A shield that soaks damage before health, for Duration (scaled by the school's stat). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Buff") float Shield = 0.f;
 	/** Heal this % of the damage you deal while it lasts. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Buff") float LifestealPct = 0.f;
 
 	bool HasDuration() const { return Duration > 0.f; }
-	bool IsSet() const { return HasDuration() || HealOnCast > 0.f || StaminaOnCast > 0.f; }
+	bool IsSet() const { return HasDuration() || HealOnCast > 0.f || StaminaOnCast > 0.f || Shield > 0.f; }
 };
 
 /**
@@ -106,6 +108,17 @@ struct FBabelWeaponArt
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Echo") bool bEcho = false;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Echo") float EchoDelay = 0.6f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Echo") float EchoDamageScale = 0.5f;
+
+	// ---- MOBA verbs (Combat/BabelAbilityKit) ----
+	/** Charges banked (2-4); 0 or 1 is a plain cooldown. Each charge recharges in Cooldown seconds, one at a time. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Kit", meta = (ClampMin = "0", ClampMax = "4")) int32 Charges = 0;
+	/** Times the move can come out again after the first cast, within RecastWindow. The cooldown starts after the last. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Kit", meta = (ClampMin = "0", ClampMax = "3")) int32 Recasts = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Kit") float RecastWindow = 3.5f;
+	/** The last recast stuns for this long (the payoff of a three-part move). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Kit") float FinalRecastStun = 0.f;
+	/** The last recast hits this much harder. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Kit") float FinalRecastScale = 1.f;
 
 	/** Wind-up can't be interrupted. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Art") bool bHyperArmor = false;

@@ -126,7 +126,7 @@ The HUD shows the live state over the skill bar (hand size, momentum, weave coun
 
 ## Cast animations for every ability
 
-Every special move (weapon arts, all 32 skills, ultimates and borrowed moves) has a **cast style**: overhead, slam, sweep, thrust, throw, draw, point, channel, roar, stomp, vanish or charge. A move can name one, or it's picked from its kind and the weapon family: a volley is a bow draw, a staff point or a dagger throw, and a nova is a stomp for claws and a channel for a staff. All 7 ultimates name their own.
+Every special move (weapon arts, all 40 skills, ultimates and borrowed moves) has a **cast style**: overhead, slam, sweep, thrust, throw, draw, point, channel, roar, stomp, vanish or charge. A move can name one, or it's picked from its kind and the weapon family: a volley is a bow draw, a staff point or a dagger throw, and a nova is a stomp for claws and a channel for a staff. All 7 ultimates name their own.
 
 The montage is picked in this order: the skill's own override, then the anim set's `CastByStyle` clip, then its `SkillByKind` clip. That means 12 clips per weapon family cover every ability in the game. With no clip, the cast still reads. `BabelCast::Evaluate` gives a pose (lean, twist, crouch, arm raise, reach, both hands, stretch) that eases in through the windup, snaps through the release with an overshoot, holds the follow-through, then settles. The anim instance exposes `CastStyle`, `CastPhase` and `CastPose` for the AnimBP to blend additive poses, and the procedural rig drives the body from the same pose on greybox bodies. The anim instance also exposes `DashChain`, `DashCharges`, `bDashStrike` and `bHasBorrowed`.
 
@@ -783,6 +783,42 @@ Two new Concords fuse them: **Storm Verdict** (Angelic + Demonic: arcs, seals, a
 
 Each comes with a string (the Brander's lunge flows into a searing palm if it brands you). Rules live in `Data/BabelEnemyTraits` (unit tested).
 
+## Reading a telegraph
+
+Every ground warning follows the same rules, so a glance is enough:
+
+- **Two danger colours you can't mix up.** Blood red means block, parry or dodge. Bright amber means unblockable: dodge or leave. Amber outlines also pulse, so they read for colour-blind players and against a burning floor. Burnt-out ground that still lingers is a dull ember, never the live red.
+- **The lock flash.** While an enemy is still turning to follow you, its outline is dim. The instant it commits, the outline snaps bright and the enemy twitches. That is the moment a dodge starts to work. Every attack leaves at least 0.3 s between the lock and the hit, even the quicker second part of a string (tested across all enemies, guardians and bosses).
+- **The last beat.** The fill whitens over the final 15%, so "now" is always visible.
+- **Nothing from where you can't see.** A danger shape forming off screen within 17 m puts an arrow on the screen edge, and standing inside a live shape puts a "!" over your head.
+
+Rules: `Combat/BabelTelegraphRead` (unit tested).
+
+## Ability verbs: charges, recasts, stuns, shields, executes
+
+Skills now use the verbs that make MOBA kits feel good, each one scaled by the skill's own school stat:
+
+- **Charges.** Some skills hold 2 to 4 uses that refill one at a time (pips on the skill bar).
+- **Recasts.** Some skills can be cast again within 3.5 s ("AGAIN" bar). The last recast hits harder and can stun.
+- **Stuns.** A short hard disable, longer with more of the school stat (capped at 2.5 s, a third as long on bosses). It doesn't go through hyper armor.
+- **Shields.** Absorb damage before health for a few seconds, bigger with the stat.
+- **Executes.** Extra damage against foes missing health.
+
+Eight new skills, two per school, each with two runes:
+
+| Skill | School (stat) | What it does |
+|---|---|---|
+| Kiln Breaker | Might (STR) | Thrust with two recasts; the last stuns and hits 1.5x |
+| Bulwark Oath | Might (STR) | Warcry: shield yourself and stun those close |
+| Binding Glyph | Arcane (INT) | Zone at the target that arms, then stuns |
+| Starfall | Arcane (INT) | Volley with 3 charges |
+| Twin Fang | Shadow (DEX) | Dash with one recast |
+| Last Rites | Shadow (DEX) | Execute thrust under hyper armor |
+| Loaded Chamber | Fortune (LUCK) | d10 volley with 4 charges |
+| Rigged Table | Fortune (LUCK) | Burst that stuns and shields |
+
+Every skill's main requirement and its damage scaling stay on its school's stat (tested). Rules: `Combat/BabelAbilityKit` (unit tested).
+
 ## Monster manual
 
 Press M (the fight pauses). There is one page per denizen, guardian and the Architect: health, poise, speed, resistances by damage type, the trait, what it is weak to and what it shrugs off, every attack with its telegraph time, damage and how to answer it, and a spell tip naming the reaction that works best. Everything is derived from the enemy catalog and trait table (Data/BabelBestiary), so the manual cannot drift from the game.
@@ -804,6 +840,8 @@ and they wait for you at the Summit one level stronger, until you win a climb an
 | `Magic/BabelSpellFeel` | Weaves (Answer, Slipcast, Follow-through, Bladecast), reaction follow-up hints, ready pings (pure, unit tested) |
 | `Combat/BabelCombo` | The combo chain: variety tiers and recipes (pure, unit tested) |
 | `Combat/BabelOmens` | Omens: seals, overwhelm, grudge, arc targets, exposure and the omen hits (pure, unit tested) |
+| `Combat/BabelTelegraphRead` | How telegraphs read: colours, lock moment, commit window, edge arrows (pure, unit tested) |
+| `Combat/BabelAbilityKit` | Charges, recasts, and stat-scaled stuns, shields and executes (pure, unit tested) |
 | `AI/BabelEnemyIntent` | Enemy strings and habit reading: what each attack answers, follow-up rules (pure, unit tested) |
 | `Combat/BabelAttackControls` | Charged heavy tiers and Perfect release, hold-to-repeat, aim-to-stick (pure, unit tested) |
 | `Combat/BabelDiscipline` | Disciplines: breath, Forms, Techniques, Vows, shrine options (pure, unit tested) |

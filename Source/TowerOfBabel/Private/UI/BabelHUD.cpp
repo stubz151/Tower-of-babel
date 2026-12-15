@@ -26,6 +26,9 @@
 #include "Combat/BabelAttackControls.h"
 #include "Progression/BabelBuildComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "Combat/BabelTelegraphActor.h"
+#include "Combat/BabelTelegraphRead.h"
+#include "Combat/BabelTelegraphShapes.h"
 
 namespace
 {
@@ -292,6 +295,21 @@ void ABabelHUD::DrawHUD()
 				{
 					DrawRect(Gold, X, SkillY + 27.f, SkillW - 4.f, 3.f); // runed skills get a gold underline
 				}
+				// MOBA verbs: banked charges as pips, an open recast as a draining bar and the next part's number.
+				const int32 Charges = PlayerChar->GetSkillCharges(i);
+				if (Charges >= 0)
+				{
+					for (int32 c = 0; c < Move->Charges; ++c)
+					{
+						DrawRect(c < Charges ? Gold : Soot, X + 3.f + c * 9.f, SkillY - 6.f, 7.f, 4.f);
+					}
+				}
+				if (PlayerChar->IsSkillRecastOpen(i))
+				{
+					const float Left = PlayerChar->GetSkillRecastTimeLeft(i) / FMath::Max(0.1f, Move->RecastWindow);
+					DrawRect(FLinearColor(1.f, 0.85f, 0.4f), X, SkillY - 6.f, (SkillW - 4.f) * Left, 4.f);
+					DrawCentered(TEXT("AGAIN"), FLinearColor(1.f, 0.9f, 0.5f), X + SkillW * 0.5f - 2.f, SkillY - 20.f, GEngine->GetSmallFont(), 0.75f);
+				}
 			}
 		}
 
@@ -416,6 +434,7 @@ void ABabelHUD::DrawHUD()
 		DrawChargeMeter(PlayerChar);
 		DrawCombo(PlayerChar, SW, SH);
 		DrawOmens(PlayerChar, SW, SH);
+		DrawThreats(PlayerChar, SW, SH);
 	}
 	if (bShowManual)
 	{
@@ -551,6 +570,70 @@ void ABabelHUD::DrawCombo(ABabelCharacter* Champion, float SW, float SH)
 	DrawRect(TierColor, X, Y, 236.f * Fuse, 3.f);
 }
 
+void ABabelHUD::DrawThreats(ABabelCharacter* Champion, float SW, float SH)
+{
+	if (Champion->IsDead())
+	{
+		return;
+	}
+	const FVector Me = Champion->GetActorLocation();
+	float InsideFill = -1.f;
+	FLinearColor InsideColor = FLinearColor::Red;
+	for (const TWeakObjectPtr<ABabelTelegraphActor>& Weak : ABabelTelegraphActor::GetActive())
+	{
+		const ABabelTelegraphActor* T = Weak.Get();
+		if (!T || T->HasDetonated() || T->GetOwnerTeam() == Champion->GetTeam() || !BabelTelegraphRead::IsHarmful(T->GetStyle()))
+		{
+			continue;
+		}
+		const FVector Origin = T->GetActorLocation();
+		const float Fill = T->GetFill();
+		const FLinearColor Color = T->GetShownColor();
+		// Standing in it: remember the most urgent one for the mark over the champion's head.
+		if (BabelShapes::IsInside(T->GetShape(), Origin, T->GetActorForwardVector(), Me, 0.f) && Fill > InsideFill)
+		{
+			InsideFill = Fill;
+			InsideColor = Color;
+		}
+		// Forming off screen near you: an arrow on the edge, growing with the fill.
+		if (FVector::Dist2D(Origin, Me) > BabelTelegraphRead::WarnRange)
+		{
+			continue;
+		}
+		const FVector S = Project(Origin);
+		FVector2D Edge;
+		float Angle = 0.f;
+		const FVector2D Screen = S.Z > 0.f ? FVector2D(S.X, S.Y) : FVector2D(SW - S.X, SH - S.Y); // behind the camera: mirror
+		if (!BabelTelegraphRead::EdgeArrow(Screen, FVector2D(SW, SH), BabelTelegraphRead::EdgeMargin, Edge, Angle))
+		{
+			continue;
+		}
+		const float Size = 14.f + 16.f * Fill;
+		const FVector2D Dir(FMath::Cos(FMath::DegreesToRadians(Angle)), FMath::Sin(FMath::DegreesToRadians(Angle)));
+		const FVector2D Side(-Dir.Y, Dir.X);
+		const FVector2D Tip = Edge + Dir * Size * 0.5f;
+		const FVector2D BackL = Edge - Dir * Size * 0.5f + Side * Size * 0.6f;
+		const FVector2D BackR = Edge - Dir * Size * 0.5f - Side * Size * 0.6f;
+		const FLinearColor ArrowColor = BabelTelegraphRead::FillColor(Color, Fill);
+		AHUD::DrawLine(BackL.X, BackL.Y, Tip.X, Tip.Y, ArrowColor, 4.f);
+		AHUD::DrawLine(BackR.X, BackR.Y, Tip.X, Tip.Y, ArrowColor, 4.f);
+		AHUD::DrawLine(BackL.X, BackL.Y, BackR.X, BackR.Y, ArrowColor * 0.6f, 2.f);
+	}
+
+	// A mark over your head while you stand in a live shape: it brightens as the fill closes. No text: the
+	// ground says what it is, this just makes sure you've noticed.
+	if (InsideFill >= 0.f)
+	{
+		const FVector Head = Project(Me + FVector(0.f, 0.f, 150.f));
+		if (Head.Z > 0.f)
+		{
+			const float Pulse = InsideFill > 0.6f ? 0.6f + 0.4f * FMath::Sin(GetWorld()->GetTimeSeconds() * 30.f) : 0.8f;
+			DrawCentered(TEXT("!"), BabelTelegraphRead::FillColor(InsideColor, InsideFill) * Pulse, Head.X, Head.Y - 10.f,
+				GEngine->GetLargeFont(), 1.f + 0.4f * InsideFill);
+		}
+	}
+}
+
 void ABabelHUD::DrawOmens(ABabelCharacter* Champion, float SW, float SH)
 {
 	// Read: the Tower has noticed what you lean on. Tell the player, and tell them how to change it.
@@ -569,6 +652,11 @@ void ABabelHUD::DrawOmens(ABabelCharacter* Champion, float SW, float SH)
 	{
 		const bool bNext = Left == 1;
 		DrawText(bNext ? TEXT("OVERWHELM NEXT") : FString::Printf(TEXT("overwhelm in %d"), Left), bNext ? FLinearColor(1.f, 0.55f, 0.25f) : Dim, X, Y, GEngine->GetSmallFont(), 0.9f);
+		Y -= 16.f;
+	}
+	if (Champion->GetShield() > 0.f)
+	{
+		DrawText(FString::Printf(TEXT("SHIELD %.0f"), Champion->GetShield()), FLinearColor(0.75f, 0.85f, 1.f), X, Y, GEngine->GetSmallFont(), 0.9f);
 		Y -= 16.f;
 	}
 	if (Champion->IsExposed())

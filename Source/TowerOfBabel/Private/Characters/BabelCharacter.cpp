@@ -359,6 +359,13 @@ void ABabelCharacter::ResetForDuel(bool bRestoreHealth)
 	{
 		ReadyAt = 0.f;
 	}
+	for (int32 i = 0; i < BabelSkills::MaxSlots; ++i)
+	{
+		SkillCharges[i].Reset();
+		SkillRecasts[i].Close();
+	}
+	ShieldHP = 0.f;
+	ShieldUntil = -1.f;
 	bTowersFavorUsed = false;
 	bDeathSaveUsed = false;
 	bPerfectReadReady = false;
@@ -1286,7 +1293,44 @@ float ABabelCharacter::GetWeaponArtCooldownRemaining() const
 
 bool ABabelCharacter::IsSkillReady(int32 Slot) const
 {
-	return Skills.IsValidIndex(Slot) && Slot < BabelSkills::MaxSlots && GetWorld()->GetTimeSeconds() >= SkillReadyTimes[Slot];
+	if (!Skills.IsValidIndex(Slot) || Slot >= BabelSkills::MaxSlots)
+	{
+		return false;
+	}
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (SkillRecasts[Slot].IsOpen(Now))
+	{
+		return true; // the next part of a recast move
+	}
+	if (Skills[Slot].Charges > 1)
+	{
+		return SkillCharges[Slot].Available(Now, Skills[Slot].Charges) > 0;
+	}
+	return Now >= SkillReadyTimes[Slot];
+}
+
+int32 ABabelCharacter::GetSkillCharges(int32 Slot) const
+{
+	if (!Skills.IsValidIndex(Slot) || Slot >= BabelSkills::MaxSlots || Skills[Slot].Charges <= 1)
+	{
+		return -1;
+	}
+	return SkillCharges[Slot].Available(GetWorld()->GetTimeSeconds(), Skills[Slot].Charges);
+}
+
+bool ABabelCharacter::IsSkillRecastOpen(int32 Slot) const
+{
+	return Slot >= 0 && Slot < BabelSkills::MaxSlots && SkillRecasts[Slot].IsOpen(GetWorld()->GetTimeSeconds());
+}
+
+float ABabelCharacter::GetSkillRecastTimeLeft(int32 Slot) const
+{
+	return IsSkillRecastOpen(Slot) ? FMath::Max(0.f, SkillRecasts[Slot].Until - GetWorld()->GetTimeSeconds()) : 0.f;
+}
+
+float ABabelCharacter::GetShield() const
+{
+	return GetWorld() && GetWorld()->GetTimeSeconds() <= ShieldUntil ? ShieldHP : 0.f;
 }
 
 float ABabelCharacter::GetSkillCooldownRemaining(int32 Slot) const
@@ -1295,7 +1339,16 @@ float ABabelCharacter::GetSkillCooldownRemaining(int32 Slot) const
 	{
 		return 0.f;
 	}
-	return FMath::Max(0.f, SkillReadyTimes[Slot] - GetWorld()->GetTimeSeconds());
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (SkillRecasts[Slot].IsOpen(Now))
+	{
+		return 0.f;
+	}
+	if (Skills.IsValidIndex(Slot) && Skills[Slot].Charges > 1)
+	{
+		return SkillCharges[Slot].NextIn(Now, Skills[Slot].Charges);
+	}
+	return FMath::Max(0.f, SkillReadyTimes[Slot] - Now);
 }
 
 bool ABabelCharacter::IsPendingMoveReady() const
@@ -1394,11 +1447,56 @@ FBabelWeaponArt ABabelCharacter::BeginSpecialMove(int32& OutSlot)
 	}
 	else if (bSkill)
 	{
-		SkillReadyTimes[OutSlot] = Now + Move.Cooldown * CooldownScale;
+		// MOBA verbs: a recast window, banked charges, or a plain cooldown.
+		const float Cd = Move.Cooldown * CooldownScale;
+		FBabelRecast& Recast = SkillRecasts[OutSlot];
+		if (Recast.IsOpen(Now))
+		{
+			if (Recast.Spend())
+			{
+				// The last part: the payoff, then the cooldown starts.
+				Recast.Close();
+				SkillReadyTimes[OutSlot] = Now + Cd;
+				Move.Hit.StunSeconds = FMath::Max(Move.Hit.StunSeconds, Move.FinalRecastStun);
+				Move.Hit.BaseDamage = FMath::RoundToInt(Move.Hit.BaseDamage * Move.FinalRecastScale);
+				Move.Hit.PoiseDamage *= Move.FinalRecastScale;
+			}
+		}
+		else if (Move.Recasts > 0)
+		{
+			// Unused recasts expire with the window, and the cooldown runs from there.
+			Recast.Open(Move.Recasts, Now, Move.RecastWindow);
+			SkillReadyTimes[OutSlot] = Now + Move.RecastWindow + Cd;
+		}
+		else if (Move.Charges > 1)
+		{
+			SkillCharges[OutSlot].Spend(Now, Move.Charges, Cd);
+		}
+		else
+		{
+			SkillReadyTimes[OutSlot] = Now + Cd;
+		}
 	}
 	else
 	{
 		WeaponArtReadyTime = Now + Move.Cooldown * CooldownScale;
+	}
+	// Stuns, shields and executes grow with the move's own stat, so a skill never leans on another school's stat.
+	if (!bSpell)
+	{
+		const int32 StatMod = FBabelStats::Modifier(GetStats().Get(Move.Hit.ScalingStat));
+		if (Move.Hit.StunSeconds > 0.f)
+		{
+			Move.Hit.StunSeconds = BabelAbilityKit::StunFor(Move.Hit.StunSeconds, StatMod);
+		}
+		if (Move.Buff.Shield > 0.f)
+		{
+			Move.Buff.Shield = BabelAbilityKit::ShieldFor(Move.Buff.Shield, StatMod);
+		}
+		if (Move.Hit.MissingHealthPct > 0.f)
+		{
+			Move.Hit.MissingHealthPct = BabelAbilityKit::ExecuteFor(Move.Hit.MissingHealthPct, StatMod);
+		}
 	}
 	FaceBestTarget();
 	GetCharacterMovement()->StopMovementImmediately();
@@ -1767,6 +1865,13 @@ void ABabelCharacter::AddBuff(const FBabelMoveBuff& Buff)
 	if (Buff.HealOnCast > 0.f)
 	{
 		Heal(Buff.HealOnCast);
+	}
+	if (Buff.Shield > 0.f)
+	{
+		// Shields don't stack: the bigger one holds, and the timer refreshes.
+		ShieldHP = FMath::Max(GetShield(), Buff.Shield);
+		ShieldUntil = GetWorld()->GetTimeSeconds() + FMath::Max(1.f, Buff.Duration);
+		Popup(FString::Printf(TEXT("SHIELD %.0f"), ShieldHP), FString(), FLinearColor(0.75f, 0.85f, 1.f));
 	}
 	if (Buff.StaminaOnCast > 0.f)
 	{
@@ -2987,6 +3092,18 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 		Attacker->Discipline->NoteDamageDealt(this, Result.Final);
 	}
 
+	// A shield soaks first.
+	if (Result.Final > 0 && GetShield() > 0.f)
+	{
+		const int32 Before = Result.Final;
+		Result.Final = BabelAbilityKit::Absorb(ShieldHP, Result.Final);
+		Roll.Notes.Add(FString::Printf(TEXT("shield -%d"), Before - Result.Final));
+		if (ShieldHP <= 0.f)
+		{
+			Popup(TEXT("SHIELD BROKEN"), FString(), FLinearColor(0.75f, 0.85f, 1.f));
+		}
+	}
+
 	const float HealthBefore = GetHealth();
 	float NewHealth = FMath::Max(0.f, GetHealth() - Result.Final);
 	if (NewHealth <= 0.f)
@@ -3006,6 +3123,14 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 			Roll.Notes.Add(TEXT("shattered"));
 		}
 		ApplyOnHitStatuses(Attacker, Attack);
+		// Stuns: a clean hit locks the body, unless it's armoured against it. Big bodies shake most of it off.
+		if (Attack.StunSeconds > 0.f && !HasStateTag(BabelTags::State_HyperArmor) && !HasStateTag(BabelTags::State_Staggered))
+		{
+			const float Stun = BabelAbilityKit::StunOnBody(Attack.StunSeconds, GetBodyWeight() == EBabelBodyWeight::Colossal);
+			BeginStagger(Stun);
+			Outcome = EBabelHitOutcome::Staggered;
+			Popup(TEXT("STUNNED"), FString::Printf(TEXT("%.1fs"), Stun), FLinearColor(1.f, 0.9f, 0.4f));
+		}
 	}
 	ApplyOmensOnReceive(Attacker, Attack, HealthBefore, Result.Final, Outcome);
 

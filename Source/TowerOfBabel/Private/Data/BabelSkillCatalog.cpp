@@ -658,6 +658,156 @@ namespace
 			B.CooldownDelta = 2.f;
 			D.Runes = { A, B };
 		}
+		// ================================================================ MOBA VERBS
+		// Charges, recasts, stuns, shields and executes. Each one scales with its own school's stat only.
+
+		// ---- MIGHT (STR) ----
+		{
+			FBabelSkillDef& D = Begin(L, "KilnBreaker", S::Might, LOCTEXT("KilnBreaker", "Kiln Breaker"),
+				LOCTEXT("KilnBreakerD", "Three advancing slams: press again within 3.5s for the next. The third hits half again as hard and stuns for 0.8s (longer with STR)."),
+				K::Thrust, FBabelStatRequirement::Make(13));
+			D.Move.Shape = Lane(280.f, 160.f);
+			D.Move.TravelDistance = 170.f;
+			D.Move.Hit = MakeHit(D.GetName(), 5, 1, 6, DT::Crushing, StatStr, 25.f, 220.f);
+			D.Move.Recasts = 2;
+			D.Move.RecastWindow = 3.5f;
+			D.Move.FinalRecastStun = 0.8f;
+			D.Move.FinalRecastScale = 1.5f;
+			Timing(D, 0.22f, 0.35f, 9.f, 14.f);
+			FBabelSkillRune A = MakeRune("Rubble", LOCTEXT("Rubble", "Rubble"), LOCTEXT("RubbleD", "Each slam leaves broken, burning brick for 1.5s."));
+			A.LingerSeconds = 1.5f;
+			A.Status = FBabelStatusApplication::Make(EBabelStatus::Burn, 0.6f);
+			FBabelSkillRune B = MakeRune("Momentous", LOCTEXT("Momentous", "Momentous"), LOCTEXT("MomentousD", "Slams carry 80 further and hit 30% wider."));
+			B.TravelBonus = 80.f;
+			B.AreaScale = 1.3f;
+			D.Runes = { A, B };
+		}
+		{
+			FBabelSkillDef& D = Begin(L, "BulwarkOath", S::Might, LOCTEXT("BulwarkOath", "Bulwark Oath"),
+				LOCTEXT("BulwarkOathD", "Swear on the kiln wall: a 30 point shield (+3 per STR modifier) for 4s, and a shove that stuns whatever is close for 0.5s."),
+				K::Warcry, FBabelStatRequirement::Make(14));
+			D.Move.Shape = Circle(200.f);
+			D.Move.Hit = MakeHit(D.GetName(), 3, 1, 4, DT::Crushing, StatStr, 30.f, 380.f);
+			D.Move.Hit.StunSeconds = 0.5f;
+			D.Move.Buff.Label = D.GetName();
+			D.Move.Buff.Duration = 4.f;
+			D.Move.Buff.Shield = 30.f;
+			Timing(D, 0.25f, 0.3f, 15.f, 15.f);
+			FBabelSkillRune A = MakeRune("Unbroken", LOCTEXT("Unbroken", "Unbroken"), LOCTEXT("UnbrokenD", "While the oath lasts you can't be staggered."));
+			A.bBuffHyperArmor = true;
+			FBabelSkillRune B = MakeRune("Retribution", LOCTEXT("Retribution", "Retribution"), LOCTEXT("RetributionD", "Every hit you land while it lasts deals +3."));
+			B.BuffFlatDamage = 3;
+			D.Runes = { A, B };
+		}
+
+		// ---- ARCANE (INT) ----
+		{
+			FBabelSkillDef& D = Begin(L, "BindingGlyph", S::Arcane, LOCTEXT("BindingGlyph", "Binding Glyph"),
+				LOCTEXT("BindingGlyphD", "Write a glyph under your target. 0.7s later it snaps shut: everything inside is stunned for 1.2s (longer with INT)."),
+				K::Zone, FBabelStatRequirement::Make(0, 0, 14));
+			D.Move.Shape = Circle(190.f);
+			D.Move.bPlaceAtTarget = true;
+			D.Move.TravelDistance = 750.f;
+			D.Move.ArmSeconds = 0.7f;
+			D.Move.LingerSeconds = 0.5f;
+			D.Move.Hit = MakeHit(D.GetName(), 4, 1, 6, DT::Mystical, StatInt, 20.f, 0.f);
+			D.Move.Hit.StunSeconds = 1.2f;
+			Timing(D, 0.3f, 0.35f, 12.f, 22.f);
+			FBabelSkillRune A = MakeRune("WideBinding", LOCTEXT("WideBinding", "Wide Binding"), LOCTEXT("WideBindingD", "The glyph is 40% wider."));
+			A.AreaScale = 1.4f;
+			FBabelSkillRune B = MakeRune("ColdBinding", LOCTEXT("ColdBinding", "Cold Binding"), LOCTEXT("ColdBindingD", "The bound are chilled, and it comes back 3s sooner."));
+			B.Status = FBabelStatusApplication::Make(EBabelStatus::Chill, 1.f);
+			B.CooldownDelta = -3.f;
+			D.Runes = { A, B };
+		}
+		{
+			FBabelSkillDef& D = Begin(L, "Starfall", S::Arcane, LOCTEXT("Starfall", "Starfall Charges"),
+				LOCTEXT("StarfallD", "Three banked stars. Each cast throws one homing star (2 + 1d8 mystical); each charge comes back in 5s, one at a time."),
+				K::Volley, FBabelStatRequirement::Make(0, 0, 13));
+			D.Move.Count = 1;
+			D.Move.ProjectileSpeed = 1700.f;
+			D.Move.HomingRate = 6.f;
+			D.Move.Charges = 3;
+			D.Move.Hit = MakeHit(D.GetName(), 2, 1, 8, DT::Mystical, StatInt, 10.f, 120.f);
+			Timing(D, 0.15f, 0.2f, 5.f, 10.f);
+			FBabelSkillRune A = MakeRune("Constellation", LOCTEXT("Constellation", "Constellation"), LOCTEXT("ConstellationD", "Each cast throws three stars in a fan."));
+			A.CountBonus = 2;
+			A.SpreadBonus = 24.f;
+			FBabelSkillRune B = MakeRune("Falling", LOCTEXT("Falling", "Falling Star"), LOCTEXT("FallingD", "Stars hit for +3 and burn."));
+			B.BonusDamage = 3;
+			B.Status = FBabelStatusApplication::Make(EBabelStatus::Burn, 0.8f);
+			D.Runes = { A, B };
+		}
+
+		// ---- SHADOW (DEX) ----
+		{
+			FBabelSkillDef& D = Begin(L, "TwinFang", S::Shadow, LOCTEXT("TwinFang", "Twin Fang"),
+				LOCTEXT("TwinFangD", "Dash through a lane, cutting everything in it. Press again within 3s to dash a second time."),
+				K::Dash, FBabelStatRequirement::Make(0, 13));
+			D.Move.Shape = Lane(420.f, 110.f);
+			D.Move.TravelDistance = 420.f;
+			D.Move.Hit = MakeHit(D.GetName(), 4, 1, 6, DT::Physical, StatDex, 15.f, 100.f);
+			D.Move.Recasts = 1;
+			D.Move.RecastWindow = 3.f;
+			D.Move.FinalRecastScale = 1.25f;
+			Timing(D, 0.1f, 0.25f, 8.f, 16.f);
+			FBabelSkillRune A = MakeRune("Venom", LOCTEXT("Venom", "Venom Fang"), LOCTEXT("VenomD", "Both dashes bleed."));
+			A.Status = FBabelStatusApplication::Make(EBabelStatus::Bleed, 1.f, 2);
+			FBabelSkillRune B = MakeRune("LongFang", LOCTEXT("LongFang", "Long Fang"), LOCTEXT("LongFangD", "Each dash goes 150 further."));
+			B.TravelBonus = 150.f;
+			D.Runes = { A, B };
+		}
+		{
+			FBabelSkillDef& D = Begin(L, "LastRites", S::Shadow, LOCTEXT("LastRites", "Last Rites"),
+				LOCTEXT("LastRitesD", "One exact thrust that adds 25% of the target's missing health (+2% per DEX modifier). Finish what the fight started."),
+				K::Thrust, FBabelStatRequirement::Make(0, 15));
+			D.Move.Shape = Lane(240.f, 90.f);
+			D.Move.TravelDistance = 120.f;
+			D.Move.Hit = MakeHit(D.GetName(), 5, 1, 6, DT::Physical, StatDex, 25.f, 150.f);
+			D.Move.Hit.MissingHealthPct = 25.f;
+			D.Move.bHyperArmor = true;
+			Timing(D, 0.45f, 0.4f, 14.f, 24.f);
+			FBabelSkillRune A = MakeRune("Reaper", LOCTEXT("Reaper", "Reaper's Due"), LOCTEXT("ReaperD", "Gives back 4s of its cooldown for every enemy it hits."));
+			A.CooldownRefundPerHit = 4.f;
+			FBabelSkillRune B = MakeRune("Bloodprice", LOCTEXT("Bloodprice", "Bloodprice"), LOCTEXT("BloodpriceD", "Heal 8 for every enemy it hits."));
+			B.HealPerHit = 8.f;
+			D.Runes = { A, B };
+		}
+
+		// ---- FORTUNE (LUCK) ----
+		{
+			FBabelSkillDef& D = Begin(L, "LoadedChamber", S::Fortune, LOCTEXT("LoadedChamber", "Loaded Chamber"),
+				LOCTEXT("LoadedChamberD", "Four banked coin shots, each rolling a d10. Each charge comes back in 4s, one at a time."),
+				K::Volley, FBabelStatRequirement::Make(0, 0, 0, 13));
+			D.Move.Count = 1;
+			D.Move.ProjectileSpeed = 2000.f;
+			D.Move.Charges = 4;
+			D.Move.Hit = MakeHit(D.GetName(), 1, 1, 10, DT::Physical, StatLck, 10.f, 100.f);
+			Timing(D, 0.1f, 0.15f, 4.f, 8.f);
+			FBabelSkillRune A = MakeRune("Ricochet", LOCTEXT("Ricochet", "Spread Shot"), LOCTEXT("RicochetD", "Each shot is a fan of three coins."));
+			A.CountBonus = 2;
+			A.SpreadBonus = 20.f;
+			FBabelSkillRune B = MakeRune("HeavyCoin", LOCTEXT("HeavyCoin", "Heavy Coin"), LOCTEXT("HeavyCoinD", "Coins roll a d20 instead."));
+			B.DiceSides = 20;
+			D.Runes = { A, B };
+		}
+		{
+			FBabelSkillDef& D = Begin(L, "RiggedTable", S::Fortune, LOCTEXT("RiggedTable", "Rigged Table"),
+				LOCTEXT("RiggedTableD", "Flip the table: a burst of cards stuns everyone around you for 0.7s (longer with LUCK), and you keep a 15 point shield for 3s."),
+				K::Burst, FBabelStatRequirement::Make(0, 0, 0, 14));
+			D.Move.Shape = Circle(300.f);
+			D.Move.Hit = MakeHit(D.GetName(), 3, 1, 12, DT::Physical, StatLck, 20.f, 260.f);
+			D.Move.Hit.StunSeconds = 0.7f;
+			D.Move.Buff.Label = D.GetName();
+			D.Move.Buff.Duration = 3.f;
+			D.Move.Buff.Shield = 15.f;
+			Timing(D, 0.3f, 0.35f, 13.f, 20.f);
+			FBabelSkillRune A = MakeRune("HouseRules", LOCTEXT("HouseRules", "House Rules"), LOCTEXT("HouseRulesD", "For 3s you crit on 17+."));
+			A.BuffCritDrop = 3;
+			FBabelSkillRune B = MakeRune("BigTable", LOCTEXT("BigTable", "Big Table"), LOCTEXT("BigTableD", "The burst is 35% wider."));
+			B.AreaScale = 1.35f;
+			D.Runes = { A, B };
+		}
 		return L;
 	}
 }

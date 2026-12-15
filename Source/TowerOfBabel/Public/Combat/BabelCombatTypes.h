@@ -162,6 +162,10 @@ struct FBabelAttack
 	UPROPERTY(BlueprintReadOnly, Category = "Hit")
 	bool bOmen = false;
 
+	/** Stuns the target for this long on a clean hit (not through hyper armor). Bosses take a third. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hit", meta = (ClampMin = "0"))
+	float StunSeconds = 0.f;
+
 	/** Execute-style bonus: adds this % of the target's missing health to the hit. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Damage", meta = (ClampMin = "0"))
 	float MissingHealthPct = 0.f;

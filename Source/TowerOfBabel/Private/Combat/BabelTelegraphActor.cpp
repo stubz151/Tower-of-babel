@@ -1,5 +1,6 @@
 #include "Combat/BabelTelegraphActor.h"
 #include "Audio/BabelAudioSubsystem.h"
+#include "Combat/BabelTelegraphRead.h"
 
 #include "Characters/BabelCharacter.h"
 #include "Core/BabelTags.h"
@@ -81,7 +82,9 @@ void ABabelTelegraphActor::Setup(const FBabelShapeParams& InShape, float InDurat
 	{
 		Style = EBabelTelegraphStyle::Unblockable;
 	}
-	RebuildMesh(Outline, 1.f, StyleColor() * 0.35f, 0);
+	bLocked = true; // anything not aimed is committed from the start
+	LastOutlineStep = -1;
+	RebuildOutline();
 	RebuildMesh(Fill, 0.f, StyleColor(), 0);
 
 	// Each danger level has its own sound: you can hear an orange slam coming behind you.
@@ -107,15 +110,44 @@ FLinearColor ABabelTelegraphActor::StyleColor() const
 	{
 		Shown = Style == EBabelTelegraphStyle::Danger ? EBabelTelegraphStyle::Unblockable : EBabelTelegraphStyle::Danger;
 	}
-	switch (Shown)
+	return BabelTelegraphRead::StyleColor(Shown);
+}
+
+void ABabelTelegraphActor::SetTracking(bool bOn)
+{
+	bLocked = !bOn;
+	LastOutlineStep = -1;
+	RebuildOutline();
+}
+
+void ABabelTelegraphActor::MarkLocked()
+{
+	if (bLocked || bDetonated)
 	{
-	case EBabelTelegraphStyle::Danger:      return FLinearColor(1.f, 0.08f, 0.04f);
-	case EBabelTelegraphStyle::Unblockable: return FLinearColor(1.f, 0.45f, 0.02f);
-	case EBabelTelegraphStyle::Ally:        return FLinearColor(0.25f, 0.6f, 1.f);
-	case EBabelTelegraphStyle::Spawn:       return FLinearColor(0.6f, 0.25f, 1.f);
-	case EBabelTelegraphStyle::Aim:         return FLinearColor(1.f, 0.85f, 0.6f);
+		return;
 	}
-	return FLinearColor::Red;
+	bLocked = true;
+	LastOutlineStep = -1;
+	RebuildOutline();
+}
+
+void ABabelTelegraphActor::RebuildOutline()
+{
+	// The outline only changes in 12 brightness steps (and amber ones pulse), so this rarely rebuilds.
+	EBabelTelegraphStyle Shown = Style;
+	if (bScrambled)
+	{
+		Shown = Style == EBabelTelegraphStyle::Danger ? EBabelTelegraphStyle::Unblockable : EBabelTelegraphStyle::Danger;
+	}
+	const float Brightness = BabelTelegraphRead::OutlineBrightness(Shown, bLocked, Elapsed);
+	const int32 Step = FMath::RoundToInt(Brightness * 12.f);
+	if (Step == LastOutlineStep)
+	{
+		return;
+	}
+	LastOutlineStep = Step;
+	const FLinearColor Edge = bHyperArmorRim && bLocked ? FLinearColor(1.f, 0.85f, 0.35f) : StyleColor();
+	RebuildMesh(Outline, 1.f, Edge * (0.2f + 0.5f * Step / 12.f), 0);
 }
 
 void ABabelTelegraphActor::RebuildMesh(UProceduralMeshComponent* Mesh, float FillAmount, const FLinearColor& Color, int32 Section)
@@ -186,6 +218,7 @@ void ABabelTelegraphActor::Tick(float DeltaSeconds)
 
 	Elapsed += DeltaSeconds;
 	const float Alpha = GetFill();
+	RebuildOutline();
 
 	// Rebuild the fill mesh in 40 steps, not every frame. Ease-in so the last moment reads as "now".
 	const float Eased = Alpha * Alpha * (3.f - 2.f * Alpha);
@@ -193,19 +226,17 @@ void ABabelTelegraphActor::Tick(float DeltaSeconds)
 	if (Step != LastBuiltFillStep)
 	{
 		LastBuiltFillStep = Step;
-		FLinearColor Color = StyleColor();
 		// Last 15% flashes toward white: the cue to dodge.
-		if (Alpha > 0.85f)
-		{
-			Color = FLinearColor::LerpUsingHSV(Color, FLinearColor::White, (Alpha - 0.85f) / 0.15f * 0.7f);
-		}
+		const FLinearColor Color = BabelTelegraphRead::FillColor(StyleColor(), Alpha);
 		RebuildMesh(Fill, Step / 40.f, Color * (Style == EBabelTelegraphStyle::Aim ? 0.6f : 0.9f), 0);
 	}
 
 #if ENABLE_DRAW_DEBUG
 	// Crisp outline on top until real decals exist.
 	const FVector O = GetActorLocation() + FVector(0.f, 0.f, 6.f);
-	const FColor Edge = bHyperArmorRim ? FColor(255, 200, 60) : StyleColor().ToFColor(true);
+	// Dim while the attacker still aims, bright once it commits (amber pulses).
+	const FColor Edge = ((bHyperArmorRim ? FLinearColor(1.f, 0.8f, 0.25f) : StyleColor())
+		* FMath::Max(0.3f, BabelTelegraphRead::OutlineBrightness(Style, bLocked, Elapsed))).ToFColor(true);
 	const FVector Fwd = GetActorForwardVector();
 	const FVector Right = GetActorRightVector();
 	switch (Shape.Shape)
@@ -306,7 +337,8 @@ void ABabelTelegraphActor::TickLinger(float DeltaSeconds)
 	if (FMath::RoundToInt(LingerElapsed * 10.f) % 2 == 0)
 	{
 		// Enemy hazards burn ember; a player's zone keeps its own colour.
-		const FLinearColor Base = Style == EBabelTelegraphStyle::Ally ? StyleColor() : FLinearColor(0.9f, 0.25f, 0.02f);
+		// Smouldering ground is a dull ember, never the bright red of a live wind-up.
+		const FLinearColor Base = Style == EBabelTelegraphStyle::Ally ? StyleColor() : FLinearColor(0.55f, 0.16f, 0.03f);
 		RebuildMesh(Fill, 1.f, Base * Pulse, 0);
 	}
 
@@ -347,6 +379,7 @@ void ABabelTelegraphActor::TickLinger(float DeltaSeconds)
 		Burn.bUnblockable = true;
 		Burn.bUnparryable = true;
 	}
+	Burn.StunSeconds = 0.f; // the landing stuns; the ground after it never does
 	Burn.bNoHitStop = true;
 	int32 NumHit = 0;
 
