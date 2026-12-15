@@ -218,6 +218,20 @@ bool UBabelSpellbookComponent::PrepareCast(int32 Page, FBabelWeaponArt& OutMove,
 		return false;
 	}
 
+	// Weaving: spoken at the right moment, the word comes out better (before the cooldown is paid).
+	LastWeave = BabelSpellFeel::Evaluate(WeaveClock, Now);
+	if (LastWeave != EBabelWeave::None)
+	{
+		BabelSpellFeel::ApplyWeave(OutMove, LastWeave);
+		WeaveClock.Spend(LastWeave);
+		LastWeaveTime = Now;
+		if (const FBabelWeaveDef* Weave = BabelSpellFeel::Find(LastWeave))
+		{
+			Owner->ShowPopup(Weave->Name.ToString().ToUpper(), Weave->Description.ToString(), Weave->Color);
+			Owner->OnImpactKick(0.12f);
+		}
+	}
+
 	// Pay: cooldown on the word (crafting) or the page (book).
 	if (Crafts())
 	{
@@ -558,6 +572,86 @@ void UBabelSpellbookComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	if (Glyphs.Num() > 0 || HasPerk(EBabelSpellPerk::TrailSigils))
 	{
 		TickGlyphs();
+	}
+	if (HasMagic())
+	{
+		TickReadyPings();
+	}
+}
+
+void UBabelSpellbookComponent::NoteWeave(EBabelWeave Weave)
+{
+	if (HasMagic() && GetWorld())
+	{
+		WeaveClock.Note(Weave, GetWorld()->GetTimeSeconds());
+	}
+}
+
+EBabelWeave UBabelSpellbookComponent::GetOpenWeave() const
+{
+	return GetWorld() ? BabelSpellFeel::Evaluate(WeaveClock, GetWorld()->GetTimeSeconds()) : EBabelWeave::None;
+}
+
+float UBabelSpellbookComponent::GetOpenWeaveTimeLeft() const
+{
+	const EBabelWeave Open = GetOpenWeave();
+	return Open == EBabelWeave::None ? 0.f : BabelSpellFeel::TimeLeft(WeaveClock, Open, GetWorld()->GetTimeSeconds());
+}
+
+bool UBabelSpellbookComponent::IsReadyFlashing(int32 Page) const
+{
+	const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+	if (Page < 0)
+	{
+		return Now < VoicedFlashUntil;
+	}
+	return PageFlashUntil.IsValidIndex(Page) && Now < PageFlashUntil[Page];
+}
+
+void UBabelSpellbookComponent::TickReadyPings()
+{
+	ABabelCharacter* Owner = GetBabelOwner();
+	if (!Owner || !Owner->IsPlayerControlled())
+	{
+		return;
+	}
+	const float Now = GetWorld()->GetTimeSeconds();
+	constexpr float Flash = 0.45f;
+	bool bPing = false;
+	if (Crafts())
+	{
+		// Only the word in the mouth pings: changing the word isn't a cooldown ending.
+		const FName Voiced = GetVoicedWord();
+		const bool bReady = !Voiced.IsNone() && IsReady(-1);
+		if (Voiced != LastVoicedWord)
+		{
+			LastVoicedWord = Voiced;
+			bVoicedWasReady = bReady;
+		}
+		else if (BabelSpellFeel::RisingEdge(bVoicedWasReady, bReady))
+		{
+			VoicedFlashUntil = Now + Flash;
+			bPing = true;
+		}
+	}
+	else
+	{
+		PageWasReady.SetNum(Pages.Num());
+		PageFlashUntil.SetNum(Pages.Num());
+		for (int32 i = 0; i < Pages.Num(); ++i)
+		{
+			bool bWas = PageWasReady[i];
+			if (BabelSpellFeel::RisingEdge(bWas, IsReady(i)))
+			{
+				PageFlashUntil[i] = Now + Flash;
+				bPing = true;
+			}
+			PageWasReady[i] = bWas;
+		}
+	}
+	if (bPing)
+	{
+		UBabelAudioSubsystem::Play(Owner, EBabelSoundCue::BuffCast, Owner->GetActorLocation(), 0.35f, 1.5f);
 	}
 }
 

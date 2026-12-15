@@ -462,7 +462,7 @@ void ABabelHUD::DrawDiscipline(ABabelCharacter* Champion, float SW, float SH)
 	}
 	const FBabelDisciplineLoadout& L = Way->GetLoadout();
 	const float X = 24.f;
-	float Y = SH - 440.f;
+	float Y = SH - 475.f;
 	DrawRect(Soot, X - 8.f, Y - 8.f, 360.f, 108.f);
 
 	// Breath: a bar with the half mark (where vows wake) and the technique's cost notched in.
@@ -546,8 +546,8 @@ void ABabelHUD::DrawSpellBar(ABabelCharacter* Champion, float SW, float SH)
 	}
 	const FBabelSchoolDef& School = BabelSpells::School(Book->GetSchool());
 	const float X = 24.f;
-	float Y = SH - 320.f;
-	DrawRect(Soot, X - 8.f, Y - 8.f, 360.f, 215.f);
+	float Y = SH - 355.f;
+	DrawRect(Soot, X - 8.f, Y - 8.f, 360.f, 250.f);
 	DrawText(School.Name.ToString().ToUpper(), School.Color, X, Y, GEngine->GetSmallFont());
 	Y += 18.f;
 
@@ -571,7 +571,8 @@ void ABabelHUD::DrawSpellBar(ABabelCharacter* Champion, float SW, float SH)
 		const float Cd = W ? Book->GetWordCooldownRemaining(Word) : 0.f;
 		const FString WordText = W ? (Cd > 0.f ? FString::Printf(TEXT("%s  %.1fs"), *W->Name.ToString(), Cd) : FString::Printf(TEXT("G  %s"), *W->Name.ToString()))
 			: FString(TEXT("voice three"));
-		DrawText(WordText, W ? (Cd > 0.f ? Dim : BabelSpells::ElementColor(W->Element)) : Dim, X + 130.f, Y + 9.f, GEngine->GetSmallFont());
+		const FLinearColor WordColor = !W ? Dim : (Cd > 0.f ? Dim : (Book->IsReadyFlashing(-1) ? Bone : BabelSpells::ElementColor(W->Element)));
+		DrawText(WordText, WordColor, X + 130.f, Y + 9.f, GEngine->GetSmallFont());
 		Y += 42.f;
 		DrawText(FString::Printf(TEXT("Z Ash %d   X Hush %d   V Gale %d"), Book->GetRank(EBabelSpellElement::Ash), Book->GetRank(EBabelSpellElement::Hush),
 			Book->GetRank(EBabelSpellElement::Gale)), Dim, X, Y, GEngine->GetSmallFont());
@@ -608,7 +609,7 @@ void ABabelHUD::DrawSpellBar(ABabelCharacter* Champion, float SW, float SH)
 			FString Line = FString::Printf(TEXT("%s  %-12s %s"), Keys[i], *W->Name.ToString(), *BabelSpells::Spelling(*W));
 			if (Bonus > 0.f) { Line += FString::Printf(TEXT("  +%d%%"), FMath::RoundToInt(Bonus * 100.f)); }
 			if (Cd > 0.f) { Line += FString::Printf(TEXT("  %.1fs"), Cd); }
-			DrawText(Line, Cd > 0.f ? Dim : BabelSpells::ElementColor(W->Element), X, Y, GEngine->GetSmallFont());
+			DrawText(Line, Cd > 0.f ? Dim : (Book->IsReadyFlashing(i) ? Bone : BabelSpells::ElementColor(W->Element)), X, Y, GEngine->GetSmallFont());
 			Y += 16.f;
 		}
 	}
@@ -626,6 +627,30 @@ void ABabelHUD::DrawSpellBar(ABabelCharacter* Champion, float SW, float SH)
 			}
 			DrawText(Line, D->Element != EBabelSpellElement::None ? BabelSpells::ElementColor(D->Element) : Dim, X, Y, GEngine->GetSmallFont());
 			Y += 14.f;
+		}
+	}
+
+	// An open weave: speak now and the word comes out better.
+	if (const FBabelWeaveDef* Weave = BabelSpellFeel::Find(Book->GetOpenWeave()))
+	{
+		DrawText(FString::Printf(TEXT("SPEAK NOW: %s  %.1fs"), *Weave->Name.ToString().ToUpper(), Book->GetOpenWeaveTimeLeft()), Weave->Color, X, Y, GEngine->GetSmallFont());
+		Y += 15.f;
+	}
+
+	// What the enemy you're aiming at is carrying, and what each syllable would set off.
+	if (const ABabelCharacter* Aim = Champion->FindAimTarget(1200.f))
+	{
+		const EBabelSpellElement Residue = Aim->GetSpellResidue();
+		const TArray<FBabelFollowUp> Follow = BabelSpellFeel::FollowUps(Residue);
+		if (Follow.Num() > 0)
+		{
+			FString Line = FString::Printf(TEXT("%s:"), *BabelSpells::ResidueName(Residue));
+			for (const FBabelFollowUp& F : Follow)
+			{
+				Line += FString::Printf(TEXT("  %s > %s"), *BabelSpells::ElementName(F.Element), *BabelSpells::Reaction(F.Reaction).Name.ToString().ToUpper());
+			}
+			DrawText(Line, BabelSpells::ElementColor(Residue), X, Y, GEngine->GetSmallFont());
+			Y += 15.f;
 		}
 	}
 

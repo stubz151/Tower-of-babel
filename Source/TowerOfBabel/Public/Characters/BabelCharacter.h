@@ -179,8 +179,8 @@ public:
 	/** Light while holding block: spend breath on the learned technique. */
 	UFUNCTION(BlueprintCallable, Category = "Babel|Actions")
 	bool TryTechnique();
-	/** A technique or form landed hard: players shake the camera. */
-	virtual void OnDisciplineImpact(float Trauma) {}
+	/** Something landed hard (a technique, a reaction, a woven word): players shake the camera. */
+	virtual void OnImpactKick(float Trauma) {}
 
 	// ---- Charged heavy (Combat/BabelAttackControls) ----
 	/** The next heavy comes out shaped by this release (the player sets it on letting go). */
@@ -514,6 +514,9 @@ protected:
 	/** Set when heavy is released after a hold; read and cleared by the next heavy. */
 	FBabelChargeRelease PendingCharge;
 	bool bChargingHeavy = false;
+	/** The swing in progress ends the light chain / is a Full charged heavy (weaves key off both). */
+	bool bSwingIsChainEnd = false;
+	bool bSwingIsFullCharge = false;
 	float HeavyChargeMeter = 0.f;
 	bool bHeavyChargeGleam = false;
 

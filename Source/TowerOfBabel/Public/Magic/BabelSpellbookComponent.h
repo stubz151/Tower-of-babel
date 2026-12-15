@@ -4,6 +4,7 @@
 #include "Components/ActorComponent.h"
 #include "Magic/BabelSpells.h"
 #include "Magic/BabelImbues.h"
+#include "Magic/BabelSpellFeel.h"
 #include "BabelSpellbookComponent.generated.h"
 
 class ABabelCharacter;
@@ -79,6 +80,18 @@ public:
 	int32 GetCadenceMax() const;
 	bool WasLastCastSurged() const { return bLastSurged; }
 
+	// ---- Weaving (Magic/BabelSpellFeel): words spoken at the right moment ----
+	/** A weave's event just happened (a parry, a perfect dodge, a charged heavy or a chain finisher landed). */
+	void NoteWeave(EBabelWeave Weave);
+	/** The weave the next word would get, or None. */
+	EBabelWeave GetOpenWeave() const;
+	float GetOpenWeaveTimeLeft() const;
+	/** The weave the last cast got (for the popup and HUD), and when. */
+	EBabelWeave GetLastWeave() const { return LastWeave; }
+	float GetLastWeaveTime() const { return LastWeaveTime; }
+	/** A page (or the voiced word, Page -1) just came off cooldown: the HUD flashes it. */
+	bool IsReadyFlashing(int32 Page) const;
+
 	// ---- Imbues (magic in the weapon) ----
 	const FBabelImbueLoadout& GetLoadout() const { return Loadout; }
 	const FBabelImbueState& GetImbueState() const { return ImbueState; }
@@ -110,6 +123,8 @@ private:
 	void LearnPage(FName Word, FRandomStream& Rng);
 	void WriteGlyph(const FBabelShapeParams& Shape, const FBabelAttack& Hit, const FVector& At, float Yaw, float Arm);
 	void TickGlyphs();
+	/** Pings when pages or the voiced word come off cooldown. */
+	void TickReadyPings();
 
 	struct FGlyph
 	{
@@ -144,4 +159,13 @@ private:
 	float SeenDodgeTime = -100.f;
 	bool bLastSurged = false;
 	FRandomStream CastRng;
+
+	FBabelWeaveClock WeaveClock;
+	EBabelWeave LastWeave = EBabelWeave::None;
+	float LastWeaveTime = -100.f;
+	TArray<bool> PageWasReady;
+	TArray<float> PageFlashUntil;
+	bool bVoicedWasReady = false;
+	FName LastVoicedWord;
+	float VoicedFlashUntil = -100.f;
 };

@@ -613,7 +613,9 @@ void ABabelPlayerCharacter::Tick(float DeltaSeconds)
 
 	if (BufferedAction != EBabelBufferedAction::None)
 	{
-		if (GetWorld()->GetTimeSeconds() - BufferedAt > InputBufferSeconds)
+		// Words wait a little longer than swings: a word pressed mid-swing still comes out.
+		const float Window = BufferedAction == EBabelBufferedAction::Spell ? FMath::Max(InputBufferSeconds, BabelSpellFeel::SpellBufferSeconds) : InputBufferSeconds;
+		if (GetWorld()->GetTimeSeconds() - BufferedAt > Window)
 		{
 			BufferedAction = EBabelBufferedAction::None;
 		}

@@ -200,12 +200,12 @@ void UBabelDisciplineComponent::OnFinisherLanded(ABabelCharacter* Primary, const
 			Other->ReceiveHit(Me, Wave, &At);
 		}
 		UBabelAudioSubsystem::Play(Me, EBabelSoundCue::HitCrushing, At, 1.3f);
-		Me->OnDisciplineImpact(0.3f);
+		Me->OnImpactKick(0.3f);
 		break;
 	}
 	case EBabelForm::KestrelKnee:
 		Me->RefundDashCharges(BabelDiscipline::KestrelDashRefund(Rank));
-		Me->OnDisciplineImpact(0.2f);
+		Me->OnImpactKick(0.2f);
 		break;
 	case EBabelForm::Emberstep:
 	{
@@ -433,7 +433,7 @@ void UBabelDisciplineComponent::TickStrides(float DeltaTime)
 	if (StrideQueue.Num() == 0)
 	{
 		EndTechnique();
-		Me->OnDisciplineImpact(0.15f);
+		Me->OnImpactKick(0.15f);
 		return;
 	}
 	ABabelCharacter* Target = StrideQueue[0].Get();
@@ -482,7 +482,7 @@ void UBabelDisciplineComponent::TickLantern(float DeltaTime)
 		T->Setup(Shape, 0.06f, BabelDiscipline::MakeLantern(BaseSwing(), Loadout.TechniqueRank), Me, Me->GetTeam(), EBabelTelegraphStyle::Ally);
 	}
 	UBabelAudioSubsystem::Play(Me, EBabelSoundCue::Explosion, Feet, 0.9f);
-	Me->OnDisciplineImpact(0.45f);
+	Me->OnImpactKick(0.45f);
 }
 
 void UBabelDisciplineComponent::TickStill()
@@ -556,7 +556,7 @@ void UBabelDisciplineComponent::TickToll()
 	Victim->ShowPopup(FString::Printf(TEXT("THE TOLL  %d"), Stored), FString(), FLinearColor(0.95f, 0.75f, 0.35f));
 	Victim->ReceiveHit(Me, BabelDiscipline::MakeToll(Stored), &At);
 	UBabelAudioSubsystem::Play(Me, EBabelSoundCue::HitCrushing, At, 0.7f);
-	Me->OnDisciplineImpact(0.25f);
+	Me->OnImpactKick(0.25f);
 	if (Victim->IsDead())
 	{
 		GainBreath(BabelDiscipline::TollKillBreath);

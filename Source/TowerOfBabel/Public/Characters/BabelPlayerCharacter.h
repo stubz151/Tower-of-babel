@@ -108,7 +108,7 @@ protected:
 
 	/** Camera kick sized to the move: leaps and slams shake, blinks punch the FOV, cries thump. */
 	virtual void OnSpecialMoveReleased(const FBabelWeaponArt& Move) override;
-	virtual void OnDisciplineImpact(float Amount) override { AddTrauma(Amount); }
+	virtual void OnImpactKick(float Amount) override { AddTrauma(Amount); }
 
 	FVector CameraRelative(const FVector2D& Input) const;
 

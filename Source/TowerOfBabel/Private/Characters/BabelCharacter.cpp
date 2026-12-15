@@ -2057,6 +2057,8 @@ FBabelAttack ABabelCharacter::ConsumeNextAttack(bool bHeavy)
 		bNextAttackIsDashStrike = false;
 		SwingPoseStep = -1;
 		FBabelAttack Heavy = HeavyAttack;
+		bSwingIsChainEnd = false;
+		bSwingIsFullCharge = bHeavy && PendingCharge.Tier == EBabelChargeTier::Full;
 		if (bHeavy && PendingCharge.Tier != EBabelChargeTier::Tap)
 		{
 			// Held and released: the coil is spent into the swing.
@@ -2082,6 +2084,8 @@ FBabelAttack ABabelCharacter::ConsumeNextAttack(bool bHeavy)
 	{
 		// Out of a dash: a fast lunging strike, and the chain carries on from its second hit.
 		bNextAttackIsDashStrike = false;
+		bSwingIsChainEnd = false;
+		bSwingIsFullCharge = false;
 		ComboIndex = LightCombo.Num() > 1 ? 1 : 0;
 		++LightAttackCounter;
 		SwingPoseStep = 2; // out of a dash: the thrusting finisher shape
@@ -2095,7 +2099,9 @@ FBabelAttack ABabelCharacter::ConsumeNextAttack(bool bHeavy)
 	FBabelAttack Attack = LightCombo[ComboIndex % LightCombo.Num()];
 	SwingPoseStep = ComboIndex % LightCombo.Num();
 	// The chain's last blow: a Discipline Form rewrites it into a signature finisher.
-	if (LightCombo.Num() >= 2 && SwingPoseStep == LightCombo.Num() - 1 && Discipline)
+	bSwingIsChainEnd = LightCombo.Num() >= 2 && SwingPoseStep == LightCombo.Num() - 1;
+	bSwingIsFullCharge = false;
+	if (bSwingIsChainEnd && Discipline)
 	{
 		Discipline->ShapeFinisher(Attack);
 	}
@@ -2321,6 +2327,19 @@ void ABabelCharacter::PerformAttackHit(const FBabelAttack& Attack)
 	}
 	ApplyCleave(Attack, Primary);
 
+	// Weaving: a chain's last blow or a full charged heavy that connects opens a window for a better word.
+	if (Spellbook && BodiesHit > 0)
+	{
+		if (bSwingIsFullCharge)
+		{
+			Spellbook->NoteWeave(EBabelWeave::Followthrough);
+		}
+		else if (bSwingIsChainEnd)
+		{
+			Spellbook->NoteWeave(EBabelWeave::Bladecast);
+		}
+	}
+
 	// Discipline: every landed swing feeds the breath; a form's finisher does its signature thing.
 	if (Discipline && BodiesHit > 0)
 	{
@@ -2519,6 +2538,10 @@ void ABabelCharacter::HandleDodgedHit(const FBabelAttack& Attack)
 	{
 		Discipline->OnPerfectDodge();
 	}
+	if (Spellbook)
+	{
+		Spellbook->NoteWeave(EBabelWeave::Slipcast);
+	}
 	OnPerfectDodge.Broadcast();
 }
 
@@ -2572,9 +2595,13 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 		OnHitTaken.Broadcast(Attacker, None.Damage, EBabelHitOutcome::Parried);
 		Attacker->OnHitLanded.Broadcast(this, None.Damage, EBabelHitOutcome::Parried);
 		Discipline->OnParry();
+		if (Spellbook)
+		{
+			Spellbook->NoteWeave(EBabelWeave::Answer);
+		}
 		const FVector Here = GetActorLocation();
 		Attacker->ReceiveHit(this, BabelDiscipline::MakeCounter(LightCombo.Num() > 0 ? LightCombo[0] : HeavyAttack), &Here);
-		OnDisciplineImpact(0.35f);
+		OnImpactKick(0.35f);
 		return true;
 	}
 
@@ -2584,6 +2611,10 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 		if (Discipline)
 		{
 			Discipline->OnParry();
+		}
+		if (Spellbook)
+		{
+			Spellbook->NoteWeave(EBabelWeave::Answer);
 		}
 		FBabelRollResult None;
 		None.Damage.Type = Attack.DamageType;
@@ -2966,6 +2997,12 @@ void ABabelCharacter::ApplySpellAftermath(ABabelCharacter* Attacker, const FBabe
 	{
 		const FBabelReactionDef& Def = BabelSpells::Reaction(Reaction);
 		Popup(Def.Name.ToString().ToUpper(), FString(), Def.Color);
+		// A reaction is the payoff for setting it up: make it land like one.
+		StartHitStop(HitStopDuration * 1.5f);
+		if (Attacker)
+		{
+			Attacker->OnImpactKick(Def.Radius > 0.f ? 0.3f : 0.2f);
+		}
 		EBabelSoundCue Cue = EBabelSoundCue::HitCrushing;
 		switch (Reaction)
 		{

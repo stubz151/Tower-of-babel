@@ -658,6 +658,21 @@ The new word's residue stays after a reaction, so words chain (frost, fire, fros
 
 There are 23 perks: syllable ranks for the crafting schools, four or five per school (for example Perfect Pitch, Fluxcraft, Chain Script, Red Tithe), and four shared "tongues", including **Spellblade** (weapon hits leave your last word's residue, so your blade sets up the reaction). Words cast through the same ability as skills, so they get cast poses (four new spell bodies: conjure, utter, inscribe, offering), hyper armor, echoes and telegraphs. Each word is one shape on the floor; the depth is in the order you speak them, never in more projectiles.
 
+## Weaving: speak at the right moment
+
+A word spoken right after a good piece of fighting comes out better, so the real choice is when to spend it:
+
+| Weave | Opened by | Window | What the word gets |
+| --- | --- | --- | --- |
+| Answer | A parry (or Still Mountain) | 1.2 s | Half the cooldown, 25% harder |
+| Slipcast | A perfect dodge | 1.0 s | Wind-up x0.35, 20% harder, hyper armor |
+| Follow-through | A Full or Perfect charged heavy that lands | 0.9 s | 30% bigger area, 15% harder |
+| Bladecast | Your light chain's last blow landing | 0.7 s | Wind-up x0.6, 15% off the cooldown |
+
+One weave per word (the best open window, in that order), and using it closes it. The spell panel shows SPEAK NOW with the time left while a window is open.
+
+The panel also reads the enemy you're aiming at: "Kindled: Hush > SHATTER  Gale > WILDFIRE" tells you which syllable sets off what, so you don't need to remember the table. Words and pages that come off cooldown chime and flash. Reactions now hit-stop and kick the camera. Words wait 0.45 s in the input buffer (swings wait 0.3 s), so a word pressed mid-swing still comes out. Rules: `Magic/BabelSpellFeel` (unit tested).
+
 ## Imbues: magic in the weapon
 
 Your weapon has four imbue slots: light, heavy, dash strike, and the Rite (which ties steel to speech). Each holds one imbue with three ranks. Taking a new imbue for a slot replaces the old one; taking the same one again ranks it up. Shrines offer one imbue every time, next to your school's perks.
@@ -731,6 +746,7 @@ and they wait for you at the Summit one level stronger, until you win a climb an
 | `Movement/BabelMoveFeel` | Dash curve, momentum carry, banking, skids, stick grace, camera look-ahead (pure, unit tested) |
 | `Magic/BabelSpells` | Syllables, the 10 words, reactions, schools, perks, stat tuning (pure, unit tested) |
 | `Magic/BabelImbues` | Weapon imbues: light, heavy, dash and Rite procs (pure, unit tested) |
+| `Magic/BabelSpellFeel` | Weaves (Answer, Slipcast, Follow-through, Bladecast), reaction follow-up hints, ready pings (pure, unit tested) |
 | `Combat/BabelAttackControls` | Charged heavy tiers and Perfect release, hold-to-repeat, aim-to-stick (pure, unit tested) |
 | `Combat/BabelDiscipline` | Disciplines: breath, Forms, Techniques, Vows, shrine options (pure, unit tested) |
 | `Combat/BabelDisciplineComponent` | A champion's Discipline for the run: breath, technique execution, the toll mark |
