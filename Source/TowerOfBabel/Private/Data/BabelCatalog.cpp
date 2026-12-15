@@ -542,6 +542,49 @@ namespace BabelCatalog
 
 			L.Add(Aug("Opportunist", LOCTEXT("Opportunist", "Opportunist"), LOCTEXT("OpportunistD", "+1d4 for each different status on the target."), E::Opportunist, FBabelStatRequirement::Make(0, 12, 0, 14), Fo::Spirit, R::Rare));
 
+			// ---- Omens: what a hit does, not how big it is. Each leaves something you can see. ----
+			L.Add(Aug("Arcwire", LOCTEXT("Arcwire", "Arcwire"),
+				LOCTEXT("ArcwireD", "Light blows jump to the 2 nearest other enemies for 1d4+2 mystical. Crowds become conductors."),
+				E::Arcwire, FBabelStatRequirement::Make(0, 0, 13), Fo::Angelic, R::Rare, 2.f));
+			L.Add(Aug("Reckoning", LOCTEXT("Reckoning", "Reckoning"),
+				LOCTEXT("ReckoningD", "Heavies plant a seal. Each of your hits feeds it, and 1.1s later it bursts for 1d6 + 3 per stack. Heavy, then flurry."),
+				E::Reckoning, FBabelStatRequirement::Make(13, 0, 12), Fo::Demonic, R::Epic, 3.f));
+			L.Add(Aug("Afterquake", LOCTEXT("Afterquake", "Afterquake"),
+				LOCTEXT("AfterquakeD", "Heavies leave a ring in the ground that bursts again half a second later. Hit, step out, let it land."),
+				E::Afterquake, FBabelStatRequirement::Make(14), Fo::Neutral, R::Rare));
+			L.Add(Aug("Undertow", LOCTEXT("Undertow", "Undertow"),
+				LOCTEXT("UndertowD", "Dash strikes drag every enemy near the one you hit into it. Gather them, then cleave."),
+				E::Undertow, FBabelStatRequirement::Make(0, 12, 12), Fo::Spirit, R::Epic));
+			L.Add(Aug("Unnerve", LOCTEXT("Unnerve", "Unnerve"),
+				LOCTEXT("UnnerveD", "Dash strikes and chain finishers unnerve: the enemy deals 30% less damage for 4s."),
+				E::Unnerve, FBabelStatRequirement::Make(0, 13), Fo::Spirit, R::Common, 30.f));
+			L.Add(Aug("Retort", LOCTEXT("Retort", "Retort"),
+				LOCTEXT("RetortD", "A parry answers with a crushing shockwave in front of you (2d8, staggers small foes). One parry, a whole line."),
+				E::Retort, FBabelStatRequirement::Make(0, 14), Fo::Angelic, R::Rare));
+			L.Add(Aug("LaidBare", LOCTEXT("LaidBare", "Laid Bare"),
+				LOCTEXT("LaidBareD", "Heavies and chain finishers expose the enemy for 3s: it takes 20% more damage from everything."),
+				E::LaidBare, FBabelStatRequirement::Make(14), Fo::Neutral, R::Rare, 20.f));
+			L.Add(Aug("Overwhelm", LOCTEXT("Overwhelm", "Overwhelm"),
+				LOCTEXT("OverwhelmD", "Every 10th landed swing overwhelms: 6% of your max HP + 6 crushing, and it staggers. Bigger body, bigger blow."),
+				E::Overwhelm, FBabelStatRequirement::Make(15, 0, 0, 12), Fo::Demonic, R::Epic, 6.f));
+			L.Add(Aug("Overkill", LOCTEXT("Overkill", "Overkill"),
+				LOCTEXT("OverkillD", "A killing blow's spare damage carries to the nearest enemy. Big hits never go to waste."),
+				E::Overkill, FBabelStatRequirement::Make(0, 0, 0, 13), Fo::Neutral, R::Rare));
+			L.Add(Aug("Grudge", LOCTEXT("Grudge", "Grudge"),
+				LOCTEXT("GrudgeD", "Half of the damage you take comes back on your next landed hit, if you land it within 3s."),
+				E::Grudge, FBabelStatRequirement::Make(13), Fo::Demonic, R::Common, 50.f));
+			{
+				using AR = FBabelAugmentRider;
+				// Angelic + Demonic: the storm and the sentence.
+				L.Add(Concord("StormVerdict", LOCTEXT("StormVerdict", "Storm Verdict"),
+					LOCTEXT("StormVerdictD", "Light blows arc to 2 more enemies (1d4+3), heavies plant seals that burst for 1d6 + 3 per stack, and arcs feed the seals. Mark the crowd, then light it up."),
+					Fo::Angelic, Fo::Demonic, E::Arcwire, 3.f, { AR::Make(E::Reckoning, 3.f) }));
+				// Spirit + Demonic: the tide and the furnace.
+				L.Add(Concord("RiptideFurnace", LOCTEXT("RiptideFurnace", "Riptide Furnace"),
+					LOCTEXT("RiptideFurnaceD", "Dash strikes drag the crowd in, heavies leave aftershocks, and every 10th swing overwhelms for 6% max HP + 8. Pull, slam, slam again."),
+					Fo::Spirit, Fo::Demonic, E::Undertow, 0.f, { AR::Make(E::Afterquake), AR::Make(E::Overwhelm, 8.f) }));
+			}
+
 			// ---- Concords: two forces agree on one gift (unlocked by holding 2 augments of each) ----
 			{
 				using AR = FBabelAugmentRider;

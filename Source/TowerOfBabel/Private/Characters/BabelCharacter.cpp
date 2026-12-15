@@ -487,6 +487,11 @@ void ABabelCharacter::Tick(float DeltaSeconds)
 		return; // a burn tick can kill
 	}
 	TickBuffs();
+	TickOmens();
+	if (bIsDead)
+	{
+		return; // a seal can kill
+	}
 
 	// Champions coil into their wind-ups a little; enemies drive their own anticipation.
 	if (UsesChampionBuild())
@@ -874,6 +879,10 @@ bool ABabelCharacter::TryDodge(FVector WorldDirection)
 		if (Intrinsics)
 		{
 			Intrinsics->OnDashStarted();
+		}
+		if (IsPlayerControlled())
+		{
+			Habits.Note(EBabelAnswer::Dodge, 1.f);
 		}
 		LastDodgeStartTime = GetWorld()->GetTimeSeconds();
 		DodgeStartLocation = GetActorLocation();
@@ -1317,6 +1326,10 @@ FBabelWeaponArt ABabelCharacter::BeginSpecialMove(int32& OutSlot)
 	FName SpellWord;
 	const bool bSpell = OutSlot == SpellSlot && Spellbook && Spellbook->PrepareCast(PendingSpellPage, SpellMove, SpellWord);
 	bActiveMoveIsSpell = bSpell;
+	if (IsPlayerControlled() && (bSpell || bSkill))
+	{
+		Habits.Note(EBabelAnswer::Caster, bSpell ? 1.f : 0.5f);
+	}
 	bMoveRecovering = false;
 	bDrawingMove = false;
 	if (!bSkill && !bUltimate && !bBorrowed && !bSpell)
@@ -2435,6 +2448,7 @@ void ABabelCharacter::PerformAttackHit(const FBabelAttack& Attack)
 		}
 	}
 	ApplyCleave(Attack, Primary);
+	ApplyOmensOnSwing(Attack, Primary);
 
 	// The combo chain: what kind of blow this was.
 	if (BodiesHit > 0)
@@ -2743,6 +2757,11 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 			StealMoveFrom(Attacker); // Tongue-Thief: the parry itself takes the words out of their mouth
 		}
 		UBabelAudioSubsystem::Play(this, EBabelSoundCue::Parry, GetActorLocation() + ToSource * 50.f);
+		if (Build && UsesChampionBuild() && Build->HasAugment(EBabelAugmentEffect::Retort))
+		{
+			SetActorRotation(ToSource.Rotation());
+			FireRetort(Attack);
+		}
 		ReportToGameMode(Attacker, Attack, None, EBabelHitOutcome::Parried);
 		OnHitTaken.Broadcast(Attacker, None.Damage, EBabelHitOutcome::Parried);
 		Attacker->OnHitLanded.Broadcast(this, None.Damage, EBabelHitOutcome::Parried);
@@ -2918,6 +2937,15 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 	{
 		Result.Final = FMath::RoundToInt(Result.Final * Discipline->GetIncomingScale());
 	}
+	// Omens: an exposed body takes more, an unnerved attacker hits softer.
+	{
+		const float OmenScale = BabelOmens::IncomingScale(IsExposed(), ExposedPct, Attacker->IsUnnerved(), Attacker->UnnervePct);
+		if (!FMath::IsNearlyEqual(OmenScale, 1.f))
+		{
+			Result.Final = FMath::Max(0, FMath::RoundToInt(Result.Final * OmenScale));
+			Roll.Notes.Add(FString::Printf(TEXT("%s x%.2f"), OmenScale > 1.f ? TEXT("exposed") : TEXT("unnerved"), OmenScale));
+		}
+	}
 
 	// Imbues: magic in the weapon. Only real weapon hits (not words, skills or the procs themselves).
 	FBabelImbueProc ImbueProc;
@@ -2979,6 +3007,7 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 		}
 		ApplyOnHitStatuses(Attacker, Attack);
 	}
+	ApplyOmensOnReceive(Attacker, Attack, HealthBefore, Result.Final, Outcome);
 
 	if (bSpellLanded && Attack.SpellElement != 0)
 	{
@@ -3537,4 +3566,292 @@ FBabelCastPose ABabelCharacter::GetSwingPose() const
 	const float Settle = FMath::Max(0.05f, SwingRecovery - Hold) + 0.15f; // a touch past the recovery, so a chain blends
 	const float Alpha = (Since - Hold) / Settle;
 	return Alpha >= 1.f ? FBabelCastPose() : BabelSwingPose::Evaluate(SwingArc, EBabelSwingPhase::Recover, Alpha, bSwingHeavy);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Omens (Combat/BabelOmens)
+
+bool ABabelCharacter::IsExposed() const
+{
+	return GetWorld() && GetWorld()->GetTimeSeconds() < ExposedUntil;
+}
+
+bool ABabelCharacter::IsUnnerved() const
+{
+	return GetWorld() && GetWorld()->GetTimeSeconds() < UnnervedUntil;
+}
+
+FString ABabelCharacter::GetOmenText() const
+{
+	return GetWorld() ? BabelOmens::Describe(IsExposed(), IsUnnerved(), Seal, GetWorld()->GetTimeSeconds()) : FString();
+}
+
+int32 ABabelCharacter::GetOverwhelmLeft() const
+{
+	return Build && UsesChampionBuild() && Build->HasAugment(EBabelAugmentEffect::Overwhelm) ? Overwhelm.Left() : 0;
+}
+
+int32 ABabelCharacter::GetGrudgeBanked() const
+{
+	return GetWorld() && Grudge.IsReady(GetWorld()->GetTimeSeconds()) ? FMath::FloorToInt(Grudge.Bank) : 0;
+}
+
+ABabelCharacter* ABabelCharacter::NearestFoeTo(const FVector& Point, float Range, const ABabelCharacter* Exclude) const
+{
+	ABabelCharacter* Best = nullptr;
+	float BestDist = Range;
+	for (TActorIterator<ABabelCharacter> It(GetWorld()); It; ++It)
+	{
+		ABabelCharacter* Other = *It;
+		if (Other == this || Other == Exclude || Other->IsDead() || Other->GetTeam() == Team)
+		{
+			continue;
+		}
+		const float D = FVector::Dist2D(Other->GetActorLocation(), Point);
+		if (D <= BestDist)
+		{
+			BestDist = D;
+			Best = Other;
+		}
+	}
+	return Best;
+}
+
+void ABabelCharacter::ApplyOmensOnSwing(const FBabelAttack& Attack, ABabelCharacter* Primary)
+{
+	if (!Primary || !Build || !UsesChampionBuild() || Attack.bOmen)
+	{
+		return;
+	}
+	const FVector Center = Primary->GetActorLocation();
+	const bool bLight = !Attack.bIsHeavy && !Attack.bDashStrike && !Attack.bIsSkill;
+
+	// Grudge: what they did to you comes back on this blow.
+	if (Build->HasAugment(EBabelAugmentEffect::Grudge) && !Primary->IsDead())
+	{
+		const int32 Back = Grudge.Spend(GetWorld()->GetTimeSeconds());
+		if (Back > 0)
+		{
+			FBabelAttack Carry = BabelOmens::MakeCarry(Back, NSLOCTEXT("BabelOmens", "GrudgeHit", "Grudge"), EBabelDamageType::Physical);
+			Primary->ReceiveHit(this, Carry);
+			Popup(FString::Printf(TEXT("GRUDGE +%d"), Back), FString(), FLinearColor(0.85f, 0.25f, 0.2f));
+		}
+	}
+
+	// Arcwire: light blows jump to the nearest other bodies.
+	const float ArcFlat = Build->SumAugment(EBabelAugmentEffect::Arcwire);
+	if (bLight && Build->HasAugment(EBabelAugmentEffect::Arcwire))
+	{
+		TArray<ABabelCharacter*> Candidates;
+		TArray<float> Distances;
+		for (TActorIterator<ABabelCharacter> It(GetWorld()); It; ++It)
+		{
+			ABabelCharacter* Other = *It;
+			if (Other != this && Other != Primary && !Other->IsDead() && Other->GetTeam() != Team)
+			{
+				Candidates.Add(Other);
+				Distances.Add(FVector::Dist2D(Other->GetActorLocation(), Center));
+			}
+		}
+		const TArray<int32> Jumps = BabelOmens::PickArcTargets(Distances, BabelOmens::ArcRange, BabelOmens::ArcJumps);
+		const bool bFeedsSeals = Build->HasAugment(EBabelAugmentEffect::Reckoning);
+		for (const int32 Index : Jumps)
+		{
+			ABabelCharacter* Struck = Candidates[Index];
+			const FVector From = Center;
+			Struck->ReceiveHit(this, BabelOmens::MakeArc(FMath::RoundToInt(ArcFlat)), &From);
+			if (bFeedsSeals && Struck->SealOwner.Get() == this)
+			{
+				Struck->Seal.Feed(); // Storm Verdict: the arcs feed the seals
+			}
+#if ENABLE_DRAW_DEBUG
+			DrawDebugLine(GetWorld(), From + FVector(0.f, 0.f, 60.f), Struck->GetActorLocation() + FVector(0.f, 0.f, 60.f), FColor(140, 200, 255), false, 0.15f, 0, 3.f);
+#endif
+		}
+		if (Jumps.Num() > 0)
+		{
+			UBabelAudioSubsystem::Play(this, EBabelSoundCue::HitMystical, Center, 0.6f, 1.4f);
+		}
+	}
+
+	// Afterquake: a heavy leaves a ring that lands again half a second later. Step out and let it.
+	if (Attack.bIsHeavy && Build->HasAugment(EBabelAugmentEffect::Afterquake))
+	{
+		FBabelShapeParams Shape;
+		Shape.Shape = EBabelTelegraphShape::Circle;
+		Shape.Radius = BabelOmens::AfterquakeRadius;
+		const FVector Feet = Center - FVector(0.f, 0.f, Primary->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - 2.f);
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (ABabelTelegraphActor* T = GetWorld()->SpawnActor<ABabelTelegraphActor>(ABabelTelegraphActor::StaticClass(), Feet, FRotator::ZeroRotator, Params))
+		{
+			T->Setup(Shape, BabelOmens::AfterquakeDelay, BabelOmens::MakeAfterquake(Attack), this, Team, EBabelTelegraphStyle::Ally);
+		}
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::GroundSlam, Feet, 0.6f, 0.8f);
+	}
+
+	// Undertow: a dash strike drags the crowd into the one it hit.
+	if (Attack.bDashStrike && Build->HasAugment(EBabelAugmentEffect::Undertow))
+	{
+		bool bPulled = false;
+		for (TActorIterator<ABabelCharacter> It(GetWorld()); It; ++It)
+		{
+			ABabelCharacter* Other = *It;
+			if (Other == this || Other == Primary || Other->IsDead() || Other->GetTeam() == Team)
+			{
+				continue;
+			}
+			const FVector ToCenter = Center - Other->GetActorLocation();
+			const float D = ToCenter.Size2D();
+			if (D > BabelOmens::UndertowRadius || D < 90.f || Other->GetBodyWeight() == EBabelBodyWeight::Colossal
+				|| Other->HasStateTag(BabelTags::State_HyperArmor))
+			{
+				continue;
+			}
+			// Enough speed to arrive at arm's length, not on top of it.
+			const float Speed = FMath::Min(BabelOmens::UndertowSpeed, (D - 80.f) * 4.f);
+			Other->LaunchCharacter(ToCenter.GetSafeNormal2D() * Speed + FVector(0.f, 0.f, 120.f), true, true);
+			bPulled = true;
+		}
+		if (bPulled)
+		{
+			UBabelAudioSubsystem::Play(this, EBabelSoundCue::VortexPull, Center, 0.7f, 1.3f);
+		}
+	}
+
+	// Overwhelm: every tenth landed swing is a body blow.
+	if (Build->HasAugment(EBabelAugmentEffect::Overwhelm) && Overwhelm.Note() && !Primary->IsDead())
+	{
+		const int32 Damage = BabelOmens::OverwhelmDamage(GetMaxHealth(), Build->SumAugment(EBabelAugmentEffect::Overwhelm));
+		const FVector From = GetActorLocation();
+		Primary->ReceiveHit(this, BabelOmens::MakeOverwhelm(Damage), &From);
+		StartHitStop(HitStopDuration * 2.5f);
+		OnImpactKick(0.5f);
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::CritSting, Center, 1.2f, 0.8f);
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::HitCrushing, Center, 1.3f, 0.7f);
+	}
+}
+
+void ABabelCharacter::ApplyOmensOnReceive(ABabelCharacter* Attacker, const FBabelAttack& Attack, float HealthBefore, int32 Dealt, EBabelHitOutcome Outcome)
+{
+	if (!Attacker)
+	{
+		return;
+	}
+	const float Now = GetWorld()->GetTimeSeconds();
+	const bool bConnected = Outcome != EBabelHitOutcome::Blocked && Outcome != EBabelHitOutcome::GuardBroken && Outcome != EBabelHitOutcome::Parried;
+
+	// My grudge: what gets through is banked for my next blow.
+	if (Build && UsesChampionBuild() && Dealt > 0 && bConnected && Build->HasAugment(EBabelAugmentEffect::Grudge))
+	{
+		Grudge.Take(static_cast<float>(Dealt), Build->SumAugment(EBabelAugmentEffect::Grudge), Now);
+	}
+
+	const UBabelBuildComponent* AB = Attacker->UsesChampionBuild() ? Attacker->Build.Get() : nullptr;
+	if (!AB || Attack.bOmen || !bConnected)
+	{
+		return;
+	}
+	const bool bFinisher = Attack.bFormFinisher || Attacker->bSwingIsChainEnd;
+
+	// Overkill: the spare damage of a killing blow goes looking for someone else.
+	if (Outcome == EBabelHitOutcome::Killed && AB->HasAugment(EBabelAugmentEffect::Overkill))
+	{
+		const int32 Excess = BabelOmens::OverkillExcess(HealthBefore, Dealt);
+		if (Excess > 0)
+		{
+			if (ABabelCharacter* Next = Attacker->NearestFoeTo(GetActorLocation(), BabelOmens::OverkillRange, this))
+			{
+				const FVector From = GetActorLocation();
+				Next->ReceiveHit(Attacker, BabelOmens::MakeCarry(Excess, NSLOCTEXT("BabelOmens", "OverkillHit", "Overkill"), Attack.DamageType), &From);
+			}
+		}
+		return;
+	}
+	if (Outcome == EBabelHitOutcome::Killed)
+	{
+		return;
+	}
+
+	// Laid Bare: heavies and finishers expose.
+	if ((Attack.bIsHeavy || bFinisher) && AB->HasAugment(EBabelAugmentEffect::LaidBare))
+	{
+		if (!IsExposed())
+		{
+			Popup(TEXT("EXPOSED"), FString(), FLinearColor(1.f, 0.6f, 0.3f));
+		}
+		ExposedUntil = Now + BabelOmens::ExposedSeconds;
+		ExposedPct = FMath::Max(ExposedPct, AB->SumAugment(EBabelAugmentEffect::LaidBare));
+	}
+
+	// Unnerve: dash strikes and finishers rattle it.
+	if ((Attack.bDashStrike || bFinisher) && AB->HasAugment(EBabelAugmentEffect::Unnerve))
+	{
+		UnnervedUntil = Now + BabelOmens::UnnerveSeconds;
+		UnnervePct = FMath::Max(UnnervePct, AB->SumAugment(EBabelAugmentEffect::Unnerve));
+	}
+
+	// Reckoning: heavies plant the seal, every other blow of the same hand feeds it.
+	if (AB->HasAugment(EBabelAugmentEffect::Reckoning))
+	{
+		if (Attack.bIsHeavy || (Seal.IsSet() && SealOwner.Get() == Attacker))
+		{
+			if (!Seal.IsSet())
+			{
+				SealOwner = Attacker;
+				SealPerStack = FMath::Max(1, FMath::RoundToInt(AB->SumAugment(EBabelAugmentEffect::Reckoning)));
+			}
+			Seal.Plant(Now);
+		}
+	}
+}
+
+void ABabelCharacter::TickOmens()
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (!Seal.IsDue(Now))
+	{
+		return;
+	}
+	const int32 Damage = Seal.BurstDamage(SealPerStack, DamageRng.RandRange(1, BabelOmens::SealDieSides));
+	const int32 Stacks = Seal.Stacks;
+	Seal.Clear();
+	ABabelCharacter* SealHand = SealOwner.Get();
+	SealOwner.Reset();
+	UBabelAudioSubsystem::Play(this, EBabelSoundCue::Explosion, GetActorLocation(), FMath::Clamp(0.5f + Stacks * 0.12f, 0.5f, 1.2f), 1.2f);
+	if (SealHand && !SealHand->IsDead())
+	{
+		const FVector Here = GetActorLocation();
+		ReceiveHit(SealHand, BabelOmens::MakeSealBurst(Damage), &Here);
+		SealHand->OnImpactKick(0.15f + Stacks * 0.04f);
+	}
+	else
+	{
+		ApplyDirectDamage(Damage, nullptr, FString::Printf(TEXT("%d reckoning"), Damage), FLinearColor(0.9f, 0.3f, 0.6f));
+	}
+}
+
+void ABabelCharacter::FireRetort(const FBabelAttack& Parried)
+{
+	const FVector Forward = GetActorForwardVector().GetSafeNormal2D();
+	const float CosArc = FMath::Cos(FMath::DegreesToRadians(BabelOmens::RetortHalfAngle));
+	const FBabelAttack Wave = BabelOmens::MakeRetort(LightCombo.Num() > 0 ? LightCombo[0] : HeavyAttack);
+	const FVector Here = GetActorLocation();
+	for (TActorIterator<ABabelCharacter> It(GetWorld()); It; ++It)
+	{
+		ABabelCharacter* Other = *It;
+		if (Other == this || Other->IsDead() || Other->GetTeam() == Team)
+		{
+			continue;
+		}
+		const FVector To = Other->GetActorLocation() - Here;
+		if (To.Size2D() > BabelOmens::RetortRange + Other->GetCapsuleComponent()->GetScaledCapsuleRadius()
+			|| FVector::DotProduct(To.GetSafeNormal2D(), Forward) < CosArc)
+		{
+			continue;
+		}
+		Other->ReceiveHit(this, Wave, &Here);
+	}
+	UBabelAudioSubsystem::Play(this, EBabelSoundCue::GroundSlam, Here + Forward * 150.f, 0.9f, 1.2f);
+	OnImpactKick(0.3f);
 }

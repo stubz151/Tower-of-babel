@@ -9,9 +9,12 @@ EBabelAugmentSlot BabelAugments::SlotFor(EBabelAugmentEffect Effect)
 	{
 	case E::QuickHands:
 	case E::Momentum:
+	case E::Arcwire:
 		return EBabelAugmentSlot::Attack;
 	case E::HeavyHand:
 	case E::Shatter:
+	case E::Reckoning:
+	case E::Afterquake:
 		return EBabelAugmentSlot::Heavy;
 	case E::EchoChamber:
 	case E::RuneResonance:
@@ -24,7 +27,10 @@ EBabelAugmentSlot BabelAugments::SlotFor(EBabelAugmentEffect Effect)
 	case E::Slipstream:
 	case E::Afterimage:
 	case E::PerfectRead:
+	case E::Undertow:
+	case E::Unnerve:
 		return EBabelAugmentSlot::Dash;
+	case E::Retort:
 	case E::MirrorWard:
 	case E::Riposteur:
 	case E::Stonewall:

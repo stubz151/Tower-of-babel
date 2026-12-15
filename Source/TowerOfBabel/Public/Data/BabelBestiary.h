@@ -18,6 +18,8 @@ struct FBabelBestiaryAttack
 	bool bUnblockable = false;
 	FString Answer;    // how to answer it
 	FString Status;    // "burns", "chills" (empty if none)
+	FString FlowsInto; // "flows into Shockwave (always)" for a string's first part (empty if none)
+	FString Punishes;  // "punishes turtling" when the move answers a habit (empty if none)
 };
 
 struct FBabelBestiaryEntry

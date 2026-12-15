@@ -1,5 +1,7 @@
 #include "Data/BabelEnemyCatalog.h"
 
+#include "AI/BabelEnemyIntent.h"
+
 #define LOCTEXT_NAMESPACE "BabelEnemies"
 
 namespace
@@ -89,6 +91,25 @@ namespace
 		E.Threat = Threat;
 		return E;
 	}
+
+	/**
+	 * Strings: attack From flows into attack To (indices in the enemy's catalog kit), with a short breath and a
+	 * shorter second telegraph. Each string is a little sentence the enemy speaks: learn it and you know where
+	 * the punish window really is.
+	 */
+	void LinkString(TArray<FBabelEnemyDef>& L, FName Id, int32 From, int32 To, EBabelFollowUpWhen When)
+	{
+		for (FBabelEnemyDef& E : L)
+		{
+			if (E.Id == Id && E.Attacks.IsValidIndex(From) && E.Attacks.IsValidIndex(To) && From != To)
+			{
+				E.Attacks[From].FollowUp = To;
+				E.Attacks[From].FollowUpWhen = static_cast<uint8>(When);
+			}
+		}
+	}
+
+	using FollowWhen = EBabelFollowUpWhen;
 
 	const FLinearColor Mudbrick(0.42f, 0.24f, 0.14f);
 	const FLinearColor Gold(0.95f, 0.75f, 0.3f);
@@ -515,6 +536,18 @@ namespace BabelEnemyCatalog
 				L.Add(E);
 			}
 
+			// ---- Strings ----
+			LinkString(L, "KilnThrall", 0, 1, FollowWhen::IfClose);    // swipe, then the mould comes down if you stayed
+			LinkString(L, "KilnBrute", 0, 1, FollowWhen::Always);      // leap, then the ground cracks in a ring
+			LinkString(L, "ChoirLancer", 0, 1, FollowWhen::IfClose);   // the charge, then it turns and thrusts
+			LinkString(L, "BrimstoneHulk", 2, 1, FollowWhen::IfClose); // molten charge into the hellfist
+			LinkString(L, "ChainFiend", 0, 1, FollowWhen::IfLanded);   // the lash catches, the whirl follows
+			LinkString(L, "AncestorShade", 0, 1, FollowWhen::IfMissed);// it blinked in and missed: it wails
+			LinkString(L, "SlagGolem", 0, 1, FollowWhen::Always);      // a plus, then an X: step between both
+			LinkString(L, "Hellhound", 0, 1, FollowWhen::IfMissed);    // lunge missed: it snaps at you
+			LinkString(L, "CenserBearer", 0, 1, FollowWhen::IfClose);  // drag you in, swing the censer
+			LinkString(L, "MireHag", 0, 1, FollowWhen::Always);        // pull you into the bog, drop the bog on you
+			LinkString(L, "StoneGuardian", 0, 1, FollowWhen::Always);  // glyph plus, glyph X
 			return L;
 		}();
 		return List;
@@ -646,6 +679,10 @@ namespace BabelEnemyCatalog
 				}
 				L.Add(E);
 			}
+			// ---- Strings: the Architect speaks in sentences ----
+			LinkString(L, "Architect", 0, 4, FollowWhen::Always);   // plumb lines, then the blueprint over them
+			LinkString(L, "Architect", 2, 1, FollowWhen::IfClose);  // the cornerstone lands, the set square follows
+			LinkString(L, "Architect", 6, 7, FollowWhen::Always);   // collapse pulls you in, the foundations give way
 			return L;
 		}();
 		return List;
@@ -837,6 +874,11 @@ namespace BabelEnemyCatalog
 				}
 				L.Add(E);
 			}
+			// ---- Strings ----
+			LinkString(L, "Kilnmother", 1, 2, FollowWhen::Always);  // slag leap into the bellows
+			LinkString(L, "Castellan", 1, 0, FollowWhen::IfClose);  // sally forth, shield bash
+			LinkString(L, "Choirmaster", 0, 1, FollowWhen::IfClose);// the crescendo pulls, the baton hooks
+			LinkString(L, "Rootmother", 2, 0, FollowWhen::Always);  // uproot, then the thorns ring out
 			return L;
 		}();
 		return List;

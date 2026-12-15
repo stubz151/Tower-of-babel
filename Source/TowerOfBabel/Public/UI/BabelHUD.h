@@ -57,6 +57,8 @@ private:
 	void DrawChargeMeter(ABabelCharacter* Champion);
 	/** The combo chain: hits, the variety tier, which kinds of link it holds, and the time before it drops. */
 	void DrawCombo(ABabelCharacter* Champion, float SW, float SH);
+	/** Omens you carry (Overwhelm count, a warm Grudge) and the habit the Tower has read. */
+	void DrawOmens(ABabelCharacter* Champion, float SW, float SH);
 	/** Wrap Text to lines no wider than Width (small font). */
 	TArray<FString> Wrap(const FString& Text, float Width);
 

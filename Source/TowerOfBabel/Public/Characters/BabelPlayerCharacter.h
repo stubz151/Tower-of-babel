@@ -66,6 +66,9 @@ protected:
 	void CancelHeavyCharge();
 	/** Charge meter, gleam cue, over-hold; and hold-to-repeat light. */
 	void TickAttackControls();
+	/** Habits the Tower reads: held guard and keeping away build up here (dodges and words note themselves). */
+	void TickHabits(float DeltaSeconds);
+	EBabelAnswer AnnouncedHabit = EBabelAnswer::None;
 	void OnDodge(const FInputActionValue& Value);
 	/** Dodge held past SprintHoldDelay turns into a sprint once the roll ends; release to stop. */
 	void OnDodgeHeld(const FInputActionValue& Value);

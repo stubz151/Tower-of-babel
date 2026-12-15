@@ -644,6 +644,7 @@ void ABabelPlayerCharacter::Tick(float DeltaSeconds)
 	}
 
 	TickAttackControls();
+	TickHabits(DeltaSeconds);
 
 	// Holding block through an attack or dodge raises the guard again as soon as it can.
 	if (bBlockHeld && !HasStateTag(BabelTags::State_Blocking) && CanMove())
@@ -782,5 +783,48 @@ void ABabelPlayerCharacter::HandleHitLanded(ABabelCharacter* Other, const FBabel
 	if (bBig)
 	{
 		FovPunch = FMath::Max(FovPunch, 2.f);
+	}
+}
+
+void ABabelPlayerCharacter::TickHabits(float DeltaSeconds)
+{
+	Habits.Decay(DeltaSeconds);
+	if (IsDead())
+	{
+		return;
+	}
+	// Only a fight teaches the Tower anything: find the nearest foe.
+	float Nearest = TNumericLimits<float>::Max();
+	for (TActorIterator<ABabelCharacter> It(GetWorld()); It; ++It)
+	{
+		const ABabelCharacter* Other = *It;
+		if (Other != this && !Other->IsDead() && Other->GetTeam() != GetTeam())
+		{
+			Nearest = FMath::Min(Nearest, FVector::Dist2D(Other->GetActorLocation(), GetActorLocation()));
+		}
+	}
+	if (Nearest == TNumericLimits<float>::Max())
+	{
+		return;
+	}
+	if (HasStateTag(BabelTags::State_Blocking))
+	{
+		Habits.Note(EBabelAnswer::Guard, DeltaSeconds);
+	}
+	if (Nearest > 650.f)
+	{
+		Habits.Note(EBabelAnswer::Distance, DeltaSeconds);
+	}
+
+	// Say it once when a habit is read, so the change in the enemies' choices never feels random.
+	const EBabelAnswer Read = GetReadHabit();
+	if (Read != AnnouncedHabit)
+	{
+		if (Read != EBabelAnswer::None)
+		{
+			ShowPopup(TEXT("READ"), BabelEnemyIntent::HabitName(Read), FLinearColor(0.75f, 0.55f, 0.95f));
+			UBabelAudioSubsystem::Play(this, EBabelSoundCue::DecreeToll, GetActorLocation(), 0.5f, 1.3f);
+		}
+		AnnouncedHabit = Read;
 	}
 }

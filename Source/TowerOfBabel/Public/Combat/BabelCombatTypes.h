@@ -158,6 +158,10 @@ struct FBabelAttack
 	UPROPERTY(BlueprintReadOnly, Category = "Hit")
 	bool bFormFinisher = false;
 
+	/** Dealt by an Omen (Combat/BabelOmens): arcs, seal bursts, aftershocks. Never sets off another omen. */
+	UPROPERTY(BlueprintReadOnly, Category = "Hit")
+	bool bOmen = false;
+
 	/** Execute-style bonus: adds this % of the target's missing health to the hit. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Damage", meta = (ClampMin = "0"))
 	float MissingHealthPct = 0.f;

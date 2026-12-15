@@ -103,6 +103,17 @@ struct FBabelEnemyAttackDef
 
 	/** Bosses: the attack joins the kit from this phase on (0 = from the start). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Boss", meta = (ClampMin = "0")) int32 MinPhase = 0;
+
+	// ---- Strings and answers (AI/BabelEnemyIntent). Plain fields: set in code by the catalog. ----
+
+	/** Index in the enemy's kit of the attack this one flows into, or INDEX_NONE. */
+	int32 FollowUp = INDEX_NONE;
+
+	/** When the follow-up comes (EBabelFollowUpWhen as a byte; 0 = always). */
+	uint8 FollowUpWhen = 0;
+
+	/** Which player habit this attack answers (EBabelAnswer as a byte; 0 = read it from the move). */
+	uint8 Answer = 0;
 };
 
 /** Silhouette parts for the greybox body, so every enemy reads at a glance before art exists. */

@@ -1,5 +1,7 @@
 #include "Data/BabelBestiary.h"
 
+#include "AI/BabelEnemyIntent.h"
+
 #include "Data/BabelEnemyCatalog.h"
 #include "Data/BabelEnemyTraits.h"
 #include "Data/BabelItemTypes.h"
@@ -212,6 +214,17 @@ namespace BabelBestiary
 			L.bUnblockable = A.Hit.bUnblockable;
 			L.Answer = AnswerFor(A.Move, A.Hit.bUnblockable);
 			L.Status = A.Hit.OnHitStatus.IsSet() ? StatusWord(A.Hit.OnHitStatus.Status) : FString();
+			if (D->Attacks.IsValidIndex(A.FollowUp))
+			{
+				static const TCHAR* Whens[] = { TEXT("always"), TEXT("if it hits you"), TEXT("if you got away"), TEXT("if you stay close") };
+				const int32 When = FMath::Clamp<int32>(A.FollowUpWhen, 0, 3);
+				L.FlowsInto = FString::Printf(TEXT("flows into %s (%s)"), *D->Attacks[A.FollowUp].Name.ToString(), Whens[When]);
+			}
+			const EBabelAnswer Answers = BabelEnemyIntent::AnswerOf(A);
+			if (Answers != EBabelAnswer::None)
+			{
+				L.Punishes = FString::Printf(TEXT("punishes %s"), *BabelEnemyIntent::HabitName(Answers));
+			}
 		}
 		Out.SpellTip = SpellTipFor(*D, Trait);
 		return true;

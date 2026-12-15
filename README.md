@@ -747,6 +747,31 @@ Recipes are three different links in order, once per chain:
 
 The HUD shows hits, the tier, a pip per kind of link (the dark ones are the hint) and the fuse. Rules: `Combat/BabelCombo` (unit tested).
 
+## Omens: what a hit does
+
+Ten augments change what a hit *does*, not how big its number is. Each one leaves something you can see: an arc jumping between bodies, a seal counting down over an enemy's bar, an aftershock ring on the floor, an EXPOSED tag.
+
+| Omen | Slot | What it does |
+| --- | --- | --- |
+| Arcwire | Attack | Light blows jump to the 2 nearest other enemies for 1d4+2 mystical |
+| Reckoning | Heavy | Heavies plant a seal; your hits feed it; 1.1 s later it bursts for 1d6 + 3 per stack |
+| Afterquake | Heavy | Heavies leave a ring that bursts again 0.55 s later (half the heavy + 2d6 crushing) |
+| Undertow | Dash | Dash strikes drag every enemy near the one you hit into it |
+| Unnerve | Dash | Dash strikes and finishers: the enemy deals 30% less for 4 s |
+| Retort | Parry | A parry answers with a crushing shockwave in front of you |
+| Laid Bare | passive | Heavies and finishers expose: +20% damage from everything for 3 s |
+| Overwhelm | passive | Every 10th landed swing: 6% of your max HP + 6 crushing, staggers |
+| Overkill | passive | A killing blow's spare damage carries to the nearest enemy |
+| Grudge | passive | Half of what you take comes back on your next landed hit (within 3 s) |
+
+Two new Concords fuse them: **Storm Verdict** (Angelic + Demonic: arcs, seals, and the arcs feed the seals) and **Riptide Furnace** (Spirit + Demonic: undertow, afterquake and overwhelm). Omen hits are marked and never set off other omens. Rules: `Combat/BabelOmens` (unit tested).
+
+## Enemies that read you
+
+**Strings.** 18 attacks across the roster flow into a second part, Diablo-boss style: the Kiln Brute's leap into its shockwave, the Censer Bearer's pull into its swing, the Slag Golem's plus into its X. The second part has its own, shorter telegraph (80%, never under 0.45 s), and the enemy bar names both parts ("Kiln Leap > Shockwave"). Some strings depend on the first part: only if it landed, only if you got away, only if you stayed close. The breath between the parts is *not* an opening; the end of the string is.
+
+**Reading.** The Tower watches what you lean on: holding block, staying far away, rolling through everything, casting from range. Habits fade with an 8 s half-life. Once one is strong, the HUD says so ("THE TOWER READS YOUR GUARD: guard breakers are coming. Move.") and every enemy favours the attacks that answer it (up to 2.5x as likely): guard breakers against a turtle, gap closers against a kiter, barrages and lingering shapes against a roller, quick jabs and blinks against a caster. Change how you fight and they change with you. The monster manual lists each attack's string and the habit it punishes. Rules: `AI/BabelEnemyIntent` (unit tested).
+
 ## Monster manual
 
 Press M (the fight pauses). There is one page per denizen, guardian and the Architect: health, poise, speed, resistances by damage type, the trait, what it is weak to and what it shrugs off, every attack with its telegraph time, damage and how to answer it, and a spell tip naming the reaction that works best. Everything is derived from the enemy catalog and trait table (Data/BabelBestiary), so the manual cannot drift from the game.
@@ -767,6 +792,8 @@ and they wait for you at the Summit one level stronger, until you win a climb an
 | `Magic/BabelImbues` | Weapon imbues: light, heavy, dash and Rite procs (pure, unit tested) |
 | `Magic/BabelSpellFeel` | Weaves (Answer, Slipcast, Follow-through, Bladecast), reaction follow-up hints, ready pings (pure, unit tested) |
 | `Combat/BabelCombo` | The combo chain: variety tiers and recipes (pure, unit tested) |
+| `Combat/BabelOmens` | Omens: seals, overwhelm, grudge, arc targets, exposure and the omen hits (pure, unit tested) |
+| `AI/BabelEnemyIntent` | Enemy strings and habit reading: what each attack answers, follow-up rules (pure, unit tested) |
 | `Combat/BabelAttackControls` | Charged heavy tiers and Perfect release, hold-to-repeat, aim-to-stick (pure, unit tested) |
 | `Combat/BabelDiscipline` | Disciplines: breath, Forms, Techniques, Vows, shrine options (pure, unit tested) |
 | `Combat/BabelDisciplineComponent` | A champion's Discipline for the run: breath, technique execution, the toll mark |

@@ -60,6 +60,8 @@ public:
 	bool IsSummoned() const { return bSummoned; }
 	/** This enemy's signature rule (see BabelEnemyTraits). */
 	EBabelEnemyTrait GetTrait() const { return Trait; }
+	/** Mid-string: the second part of an attack string is coming. */
+	bool IsLinking() const { return PendingFollowUp != INDEX_NONE; }
 	/** "FRONT PLATE: get behind it", or the trait's live state ("PHASED", "SHIELDED", "HARDENED"). Empty without one. */
 	FString GetTraitLabel() const;
 
@@ -75,6 +77,8 @@ public:
 
 	/** The attack being wound up or performed, or empty. */
 	FText GetCurrentAttackName() const;
+	/** If the current attack is the first part of a string, the second part's name. */
+	FText GetFollowUpName() const;
 
 	virtual void Tick(float DeltaSeconds) override;
 	virtual bool IsPunishable() const override;
@@ -102,7 +106,8 @@ protected:
 	void TickTelegraph(float DeltaSeconds, ABabelCharacter* Target);
 	void Execute(ABabelCharacter* Target);
 	void TickActive(float DeltaSeconds);
-	void EnterRecover(float Duration);
+	/** Into the punish window, or (bAllowFollowUp, and the attack has a string) a short breath before its second part. */
+	void EnterRecover(float Duration, bool bAllowFollowUp = false);
 	void CancelAttack();
 	void FireProjectiles(ABabelCharacter* Target);
 	/** Death effects of affixes: fire pools, frost rings, explosions, splitting. */
@@ -223,6 +228,15 @@ private:
 	float HealthScale = 1.f;
 	int32 DamageBonus = 0;
 	int32 CurrentAttackIndex = INDEX_NONE;
+	// Strings (AI/BabelEnemyIntent)
+	/** Parts of the current string so far (1 for a lone attack). */
+	int32 StringDepth = 1;
+	/** The current attack hit something. */
+	bool bCurrentAttackLanded = false;
+	/** Kit index of the part coming after this breath, or INDEX_NONE. */
+	int32 PendingFollowUp = INDEX_NONE;
+	/** Scale on the next attack's telegraph (follow-ups are quicker). */
+	float NextTelegraphScale = 1.f;
 	bool bHoldsToken = false;
 	bool bFlashing = false;
 	TArray<float> CooldownUntil;

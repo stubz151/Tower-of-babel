@@ -77,7 +77,19 @@ enum class EBabelAugmentEffect : uint8
 	Swiftness,          // +Magnitude% move speed
 	GoldFind,           // +Magnitude% gold from every source
 	Bounty,             // +Magnitude gold per kill for each kill in your current streak (a hit taken resets it)
-	WrathGain           // Wrath (ultimate meter) fills Magnitude% faster
+	WrathGain,          // Wrath (ultimate meter) fills Magnitude% faster
+
+	// ---- Omens: what a hit does, not how big it is (Combat/BabelOmens) ----
+	Arcwire,            // light blows jump to 2 more enemies for 1d4 + Magnitude mystical
+	Reckoning,          // heavies plant a seal; your hits feed it; it bursts 1.1 s later for 1d6 + Magnitude per stack
+	Afterquake,         // heavies leave a ring that bursts again 0.55 s later for half the heavy's base + 2d6 crushing
+	Undertow,           // dash strikes drag enemies near the one you hit into it
+	Unnerve,            // dash strikes and finishers make the enemy deal Magnitude% less for 4 s
+	Retort,             // a parry answers with a crushing shockwave in front of you
+	LaidBare,           // heavies and finishers expose: +Magnitude% damage from everything for 3 s
+	Overwhelm,          // every 10th landed swing overwhelms: 6% of your max HP + Magnitude crushing, staggers
+	Overkill,           // a killing blow's spare damage carries to the nearest enemy
+	Grudge              // Magnitude% of what you take comes back on your next landed hit (within 3 s)
 };
 
 /** A second (or third) effect an augment carries. Concords use these to fuse two forces' effects into one pick. */

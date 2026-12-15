@@ -415,6 +415,7 @@ void ABabelHUD::DrawHUD()
 		DrawDiscipline(PlayerChar, SW, SH);
 		DrawChargeMeter(PlayerChar);
 		DrawCombo(PlayerChar, SW, SH);
+		DrawOmens(PlayerChar, SW, SH);
 	}
 	if (bShowManual)
 	{
@@ -548,6 +549,33 @@ void ABabelHUD::DrawCombo(ABabelCharacter* Champion, float SW, float SH)
 	const float Fuse = Chain.TimeLeft(Now) / BabelCombo::ChainWindow;
 	DrawRect(Iron, X, Y, 236.f, 3.f);
 	DrawRect(TierColor, X, Y, 236.f * Fuse, 3.f);
+}
+
+void ABabelHUD::DrawOmens(ABabelCharacter* Champion, float SW, float SH)
+{
+	// Read: the Tower has noticed what you lean on. Tell the player, and tell them how to change it.
+	const EBabelAnswer Read = Champion->GetReadHabit();
+	if (Read != EBabelAnswer::None)
+	{
+		const float Pulse = 0.75f + 0.25f * FMath::Sin(GetWorld()->GetTimeSeconds() * 3.f);
+		DrawCentered(BabelEnemyIntent::ReadLine(Read), FLinearColor(0.78f, 0.6f, 1.f, Pulse), SW * 0.5f, 74.f, GEngine->GetSmallFont(), 0.9f);
+	}
+
+	// Omens that count: Overwhelm's next big blow, a Grudge waiting to be paid back.
+	const float X = SW - 260.f;
+	float Y = SH * 0.34f - 40.f;
+	const int32 Left = Champion->GetOverwhelmLeft();
+	if (Left > 0)
+	{
+		const bool bNext = Left == 1;
+		DrawText(bNext ? TEXT("OVERWHELM NEXT") : FString::Printf(TEXT("overwhelm in %d"), Left), bNext ? FLinearColor(1.f, 0.55f, 0.25f) : Dim, X, Y, GEngine->GetSmallFont(), 0.9f);
+		Y -= 16.f;
+	}
+	const int32 Grudge = Champion->GetGrudgeBanked();
+	if (Grudge > 0)
+	{
+		DrawText(FString::Printf(TEXT("GRUDGE +%d: hit back"), Grudge), FLinearColor(0.9f, 0.3f, 0.25f), X, Y, GEngine->GetSmallFont(), 0.9f);
+	}
 }
 
 void ABabelHUD::DrawChargeMeter(ABabelCharacter* Champion)
@@ -796,6 +824,11 @@ void ABabelHUD::DrawManual(float SW, float SH)
 			A.Status.IsEmpty() ? TEXT("") : TEXT(", "), *A.Status);
 		Y = DrawLine(Head, A.bUnblockable ? Ember : Bone, X, Y);
 		for (const FString& L : Wrap(TEXT("  ") + A.Answer, W)) { Y = DrawLine(L, Dim, X, Y); }
+		if (!A.FlowsInto.IsEmpty() || !A.Punishes.IsEmpty())
+		{
+			const FString Extra = A.FlowsInto.IsEmpty() ? A.Punishes : (A.Punishes.IsEmpty() ? A.FlowsInto : A.FlowsInto + TEXT("; ") + A.Punishes);
+			for (const FString& L : Wrap(TEXT("  ") + Extra, W)) { Y = DrawLine(L, FLinearColor(0.78f, 0.6f, 1.f), X, Y); }
+		}
 		if (Y > SH - 60.f)
 		{
 			break;
@@ -887,7 +920,20 @@ void ABabelHUD::DrawEnemyBars()
 		const FText AttackName = Enemy->GetCurrentAttackName();
 		if (!AttackName.IsEmpty())
 		{
-			DrawCentered(AttackName.ToString(), Enemy->HasStateTag(BabelTags::State_HyperArmor) ? Gold : Ember, Screen.X, Y - (bElite ? 30.f : 16.f), GEngine->GetSmallFont());
+			// A string names its second part too: "Kiln Leap > Shockwave". Know the sentence, find the real opening.
+			const FText Next = Enemy->GetFollowUpName();
+			const FString Callout = Next.IsEmpty() ? AttackName.ToString() : FString::Printf(TEXT("%s  >  %s"), *AttackName.ToString(), *Next.ToString());
+			DrawCentered(Callout, Enemy->HasStateTag(BabelTags::State_HyperArmor) ? Gold : Ember, Screen.X, Y - (bElite ? 30.f : 16.f), GEngine->GetSmallFont());
+		}
+		else if (Enemy->IsLinking())
+		{
+			DrawCentered(TEXT("..."), Ember, Screen.X, Y - (bElite ? 30.f : 16.f), GEngine->GetSmallFont());
+		}
+		// Omens on the body: exposed, sealed, unnerved.
+		const FString Omens = Enemy->GetOmenText();
+		if (!Omens.IsEmpty())
+		{
+			DrawCentered(Omens, FLinearColor(1.f, 0.6f, 0.75f), Screen.X, Y + 40.f, GEngine->GetSmallFont(), 0.75f);
 		}
 		// The signature trait and its counter, or its live state: every enemy tells you how to beat it.
 		const FString TraitLabel = Enemy->GetTraitLabel();

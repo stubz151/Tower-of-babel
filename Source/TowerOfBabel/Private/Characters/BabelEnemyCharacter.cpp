@@ -97,9 +97,21 @@ FText ABabelEnemyCharacter::GetCurrentAttackName() const
 	return A && (State == EBabelEnemyState::Telegraph || State == EBabelEnemyState::Active) ? A->Name : FText::GetEmpty();
 }
 
+FText ABabelEnemyCharacter::GetFollowUpName() const
+{
+	const FBabelEnemyAttackDef* A = GetCurrentAttack();
+	if (!A || StringDepth >= BabelEnemyIntent::MaxStringLength || !Kit.IsValidIndex(A->FollowUp) || Kit[A->FollowUp].MinPhase > BossPhase
+		|| (State != EBabelEnemyState::Telegraph && State != EBabelEnemyState::Active))
+	{
+		return FText::GetEmpty();
+	}
+	return Kit[A->FollowUp].Name;
+}
+
 bool ABabelEnemyCharacter::IsPunishable() const
 {
-	return State == EBabelEnemyState::Recover || HasStateTag(BabelTags::State_Staggered);
+	// A breath between the parts of a string isn't an opening: the string's end is.
+	return (State == EBabelEnemyState::Recover && !IsLinking()) || HasStateTag(BabelTags::State_Staggered);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -431,6 +443,20 @@ void ABabelEnemyCharacter::Tick(float DeltaSeconds)
 		{
 			FaceTowards(Target->GetActorLocation(), DeltaSeconds, 120.f);
 		}
+		if (StateTime >= RecoverDuration && PendingFollowUp != INDEX_NONE)
+		{
+			const int32 Next = PendingFollowUp;
+			PendingFollowUp = INDEX_NONE;
+			if (Target && !Target->IsDead() && Kit.IsValidIndex(Next))
+			{
+				++StringDepth;
+				NextTelegraphScale = BabelEnemyIntent::FollowUpTelegraphScale;
+				StartAttack(Next, Target);
+				break;
+			}
+			EnterRecover(0.3f); // the target's gone: end the turn properly (token and all)
+			break;
+		}
 		if (StateTime >= RecoverDuration)
 		{
 			State = EBabelEnemyState::Reposition;
@@ -613,6 +639,14 @@ bool ABabelEnemyCharacter::TryStartAttack(ABabelCharacter* Target)
 	const float Now = GetWorld()->GetTimeSeconds();
 	const float Dist = FVector::Dist2D(GetActorLocation(), Target->GetActorLocation());
 
+	// The Tower reads the player: attacks that answer what they lean on come up more often.
+	const FBabelHabits& TargetHabits = Target->GetHabits();
+	const auto WeightOf = [this, &TargetHabits, Dist](int32 i)
+	{
+		const FBabelEnemyAttackDef& A = Kit[i];
+		return BabelTactics::AttackWeight(A.Weight, i == LastAttackIndex, Dist, A.MinRange, A.MaxRange)
+			* BabelEnemyIntent::HabitWeight(BabelEnemyIntent::AnswerOf(A), TargetHabits);
+	};
 	float TotalWeight = 0.f;
 	TArray<int32, TInlineAllocator<4>> Options;
 	for (int32 i = 0; i < Kit.Num(); ++i)
@@ -621,7 +655,7 @@ bool ABabelEnemyCharacter::TryStartAttack(ABabelCharacter* Target)
 		if (A.MinPhase <= BossPhase && Now >= CooldownUntil[i] && Dist >= A.MinRange && Dist <= A.MaxRange)
 		{
 			Options.Add(i);
-			TotalWeight += BabelTactics::AttackWeight(A.Weight, i == LastAttackIndex, Dist, A.MinRange, A.MaxRange);
+			TotalWeight += WeightOf(i);
 		}
 	}
 	if (Options.Num() == 0)
@@ -643,13 +677,15 @@ bool ABabelEnemyCharacter::TryStartAttack(ABabelCharacter* Target)
 	int32 Chosen = Options[0];
 	for (int32 Index : Options)
 	{
-		Pick -= BabelTactics::AttackWeight(Kit[Index].Weight, Index == LastAttackIndex, Dist, Kit[Index].MinRange, Kit[Index].MaxRange);
+		Pick -= WeightOf(Index);
 		if (Pick <= 0.f)
 		{
 			Chosen = Index;
 			break;
 		}
 	}
+	StringDepth = 1;
+	NextTelegraphScale = 1.f;
 	StartAttack(Chosen, Target);
 	return true;
 }
@@ -736,8 +772,11 @@ void ABabelEnemyCharacter::StartAttack(int32 Index, ABabelCharacter* Target)
 	const float Now = GetWorld()->GetTimeSeconds();
 	CooldownUntil[Index] = Now + A.Cooldown;
 
-	// Foresight on the target stretches every telegraph aimed at them.
-	TelegraphDuration = FMath::Max(0.45f, A.Telegraph * Target->GetTelegraphTimeScale());
+	// Foresight on the target stretches every telegraph aimed at them. A string's second part comes quicker.
+	TelegraphDuration = FMath::Max(0.45f, A.Telegraph * NextTelegraphScale * Target->GetTelegraphTimeScale());
+	NextTelegraphScale = 1.f;
+	bCurrentAttackLanded = false;
+	PendingFollowUp = INDEX_NONE;
 	StateTime = 0.f;
 	State = EBabelEnemyState::Telegraph;
 	OwnedTelegraphs.Reset();
@@ -987,7 +1026,7 @@ void ABabelEnemyCharacter::Execute(ABabelCharacter* Target)
 		}
 		SummonSpots.Reset();
 		ProceduralAnim->Strike(FVector::UpVector, 0.8f);
-		EnterRecover(A->Recovery);
+		EnterRecover(A->Recovery, true);
 		break;
 
 	case EBabelEnemyMove::Strike:
@@ -1013,7 +1052,7 @@ void ABabelEnemyCharacter::Execute(ABabelCharacter* Target)
 		{
 			PlayBodyCue(A->Hit.PoiseDamage >= 35.f ? EBabelSoundCue::SwingHeavy : EBabelSoundCue::SwingLight);
 		}
-		EnterRecover(A->Recovery);
+		EnterRecover(A->Recovery, true);
 		break;
 
 	case EBabelEnemyMove::Charge:
@@ -1061,12 +1100,12 @@ void ABabelEnemyCharacter::Execute(ABabelCharacter* Target)
 		OwnedTelegraphs.Reset();
 		FireProjectiles(Target);
 		ProceduralAnim->Strike(-Forward, 0.5f); // recoil
-		EnterRecover(A->Recovery);
+		EnterRecover(A->Recovery, true);
 		break;
 
 	case EBabelEnemyMove::Barrage:
 		ProceduralAnim->Strike(Forward, 0.6f);
-		EnterRecover(A->Recovery);
+		EnterRecover(A->Recovery, true);
 		break;
 	}
 }
@@ -1142,7 +1181,7 @@ void ABabelEnemyCharacter::TickActive(float DeltaSeconds)
 		{
 			GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
 			ProceduralAnim->Land(1.f);
-			EnterRecover(A->Recovery);
+			EnterRecover(A->Recovery, true);
 		}
 		return;
 	}
@@ -1167,13 +1206,30 @@ void ABabelEnemyCharacter::TickActive(float DeltaSeconds)
 			OwnedTelegraphs.Reset();
 			ProceduralAnim->Land(2.f);
 			PlayBodyCue(EBabelSoundCue::GroundSlam, 1.2f);
-			EnterRecover(A->Recovery);
+			EnterRecover(A->Recovery, true);
 		}
 	}
 }
 
-void ABabelEnemyCharacter::EnterRecover(float Duration)
+void ABabelEnemyCharacter::EnterRecover(float Duration, bool bAllowFollowUp)
 {
+	// A string: the first part flows into a second, with a breath between. Its end is the punish window.
+	PendingFollowUp = INDEX_NONE;
+	if (bAllowFollowUp && StringDepth < BabelEnemyIntent::MaxStringLength && !HasStateTag(BabelTags::State_Staggered))
+	{
+		const FBabelEnemyAttackDef* A = GetCurrentAttack();
+		ABabelCharacter* Target = FindTarget();
+		if (A && Target && !Target->IsDead() && Kit.IsValidIndex(A->FollowUp) && Kit[A->FollowUp].MinPhase <= BossPhase)
+		{
+			const float Dist = FVector::Dist2D(Target->GetActorLocation(), GetActorLocation());
+			if (BabelEnemyIntent::ShouldFollowUp(static_cast<EBabelFollowUpWhen>(A->FollowUpWhen), bCurrentAttackLanded, Dist, Kit[A->FollowUp].MaxRange))
+			{
+				PendingFollowUp = A->FollowUp;
+				Duration = BabelEnemyIntent::LinkPause;
+			}
+		}
+	}
+
 	State = EBabelEnemyState::Recover;
 	StateTime = 0.f;
 	RecoverDuration = Duration * (HasAffix(EBabelEliteAffix::Hasted) ? 0.75f : 1.f);
@@ -1186,7 +1242,8 @@ void ABabelEnemyCharacter::EnterRecover(float Duration)
 	}
 
 	// Release the token now: the next enemy can start winding up during this one's punish window.
-	if (bHoldsToken)
+	// Mid-string the turn isn't over: keep it.
+	if (bHoldsToken && PendingFollowUp == INDEX_NONE)
 	{
 		if (ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>())
 		{
@@ -1207,6 +1264,7 @@ void ABabelEnemyCharacter::CancelAttack()
 	}
 	OwnedTelegraphs.Reset();
 	AimOffsets.Reset();
+	PendingFollowUp = INDEX_NONE; // an interrupted string ends here
 	SummonSpots.Reset(); // an interrupted call brings no one
 	bPoseActive = false; // an interrupted attack drops its pose: the stagger owns the body now
 	ProceduralAnim->SetCastPose(0.f, 0.f, 0.f, 0.f);
@@ -1395,6 +1453,10 @@ float ABabelEnemyCharacter::ScaleIncomingDamage(ABabelCharacter* Attacker, const
 
 void ABabelEnemyCharacter::OnLandedHit(ABabelCharacter* Victim, int32 Damage, EBabelHitOutcome Outcome)
 {
+	if (Outcome != EBabelHitOutcome::Parried)
+	{
+		bCurrentAttackLanded = true; // strings that press an advantage key off this
+	}
 	if (Trait == EBabelEnemyTrait::Bloodlust && Damage > 0 && !IsDead())
 	{
 		Heal(GetMaxHealth() * BabelEnemyTraits::BloodlustHeal);

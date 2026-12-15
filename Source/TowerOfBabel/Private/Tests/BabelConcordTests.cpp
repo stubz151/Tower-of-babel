@@ -44,7 +44,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBabelConcordCatalogTest, "Babel.Augments.Conco
 bool FBabelConcordCatalogTest::RunTest(const FString& Parameters)
 {
 	const TArray<const FBabelAugmentDef*> List = Concords();
-	TestEqual(TEXT("six Concords"), List.Num(), 6);
+	TestEqual(TEXT("eight Concords"), List.Num(), 8);
 	TMap<int32, int32> Pairs;
 	for (const FBabelAugmentDef* D : List)
 	{
@@ -62,7 +62,7 @@ bool FBabelConcordCatalogTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("all three force pairs"), Pairs.Num(), 3);
 	for (const TPair<int32, int32>& P : Pairs)
 	{
-		TestEqual(*FString::Printf(TEXT("pair %d has two"), P.Key), P.Value, 2);
+		TestTrue(*FString::Printf(TEXT("pair %d has two or three"), P.Key), P.Value >= 2 && P.Value <= 3);
 	}
 	return true;
 }

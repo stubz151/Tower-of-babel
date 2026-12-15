@@ -22,6 +22,8 @@
 #include "Combat/BabelAttackControls.h"
 #include "Magic/BabelSpellFeel.h"
 #include "Combat/BabelCombo.h"
+#include "Combat/BabelOmens.h"
+#include "AI/BabelEnemyIntent.h"
 #include "BabelCharacter.generated.h"
 
 class UAbilitySystemComponent;
@@ -190,6 +192,24 @@ public:
 	const FBabelComboChain& GetCombo() const { return Combo; }
 	/** Outgoing damage multiplier from the live chain's tier. */
 	float GetComboDamageScale() const;
+
+	// ---- Omens (Combat/BabelOmens): what a hit does, beyond its number ----
+	/** Laid Bare: takes more damage from everything for a moment. */
+	bool IsExposed() const;
+	/** Unnerve: deals less damage for a moment. */
+	bool IsUnnerved() const;
+	/** "EXPOSED  SEAL x3 0.6s" for the enemy bar. */
+	FString GetOmenText() const;
+	/** Overwhelm: swings until the next one overwhelms (0 without the augment). */
+	int32 GetOverwhelmLeft() const;
+	/** Grudge: damage waiting to come back (0 if none or gone cold). */
+	int32 GetGrudgeBanked() const;
+
+	// ---- Habits (AI/BabelEnemyIntent): what the player leans on, read by the Tower's enemies ----
+	const FBabelHabits& GetHabits() const { return Habits; }
+	void NoteHabit(EBabelAnswer Habit, float Amount) { Habits.Note(Habit, Amount); }
+	/** The habit the Tower has read, or None. */
+	EBabelAnswer GetReadHabit() const { return Habits.Dominant(BabelEnemyIntent::ReadThreshold); }
 
 	// ---- Charged heavy (Combat/BabelAttackControls) ----
 	/** The next heavy comes out shaped by this release (the player sets it on letting go). */
@@ -474,6 +494,16 @@ protected:
 	void ApplyTalismanHitEffects(ABabelCharacter* Attacker, const FBabelAttack& Attack, const FBabelDamageResult& Result, EBabelHitOutcome& Outcome);
 	/** Cleave: splash part of a swing onto enemies around the one it hit. */
 	void ApplyCleave(const FBabelAttack& Attack, const ABabelCharacter* Primary);
+	/** Attacker-side omens after a swing lands: arcs, aftershocks, undertow, overwhelm, grudge. */
+	void ApplyOmensOnSwing(const FBabelAttack& Attack, ABabelCharacter* Primary);
+	/** Victim-side omens after a hit resolves: exposure, unnerve, seals, overkill, the grudge bank. */
+	void ApplyOmensOnReceive(ABabelCharacter* Attacker, const FBabelAttack& Attack, float HealthBefore, int32 Dealt, EBabelHitOutcome Outcome);
+	/** A seal that's due bursts. */
+	void TickOmens();
+	/** Retort: the parry's shockwave. */
+	void FireRetort(const FBabelAttack& Parried);
+	/** The nearest living foe of this character within Range of Point, skipping Exclude. */
+	ABabelCharacter* NearestFoeTo(const FVector& Point, float Range, const ABabelCharacter* Exclude) const;
 	void PlayHitSounds(const FBabelAttack& Attack, const FBabelDamageResult& Result, EBabelHitOutcome Outcome, bool bCrit, const FVector& HitDirection);
 
 public:
@@ -543,6 +573,17 @@ protected:
 	/** The swing in progress ends the light chain / is a Full charged heavy (weaves key off both). */
 	bool bSwingIsChainEnd = false;
 	FBabelComboChain Combo;
+	// Omens
+	float ExposedUntil = -1.f;
+	float ExposedPct = 0.f;
+	float UnnervedUntil = -1.f;
+	float UnnervePct = 0.f;
+	FBabelSeal Seal;
+	TWeakObjectPtr<ABabelCharacter> SealOwner;
+	int32 SealPerStack = 0;
+	FBabelOverwhelm Overwhelm;
+	FBabelGrudge Grudge;
+	FBabelHabits Habits;
 	/** The special move in progress is a word, it's in recovery, its key is held, it's being drawn. */
 	bool bActiveMoveIsSpell = false;
 	bool bMoveRecovering = false;

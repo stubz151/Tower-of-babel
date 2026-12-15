@@ -22,18 +22,22 @@ namespace BabelBuildProfile
 		case E::BrutalRolls: case E::GamblersEdge: case E::JuggernautsFortune: case E::TowersFavor: case E::KeenEdge:
 			return S::Dice;
 		case E::Kindling: case E::Frostbite: case E::Hemorrhage: case E::Shatter: case E::Opportunist:
+		case E::LaidBare: case E::Unnerve: case E::Reckoning:
 			return S::Status;
 		case E::ArtMastery: case E::Bloodrush: case E::RuneResonance: case E::EchoChamber: case E::FollowThrough:
 		case E::QuickStudy: case E::Wellspring: case E::KeenMind:
 			return S::Skill;
 		case E::Slipstream: case E::Afterimage: case E::PerfectRead: case E::Foresight: case E::HazardWalker:
 		case E::Swiftness: case E::SecondWind:
+		case E::Undertow:
 			return S::Evasion;
 		case E::Riposteur: case E::Stonewall: case E::MirrorWard: case E::IronSkin: case E::StoneStance:
 		case E::RuneWard: case E::Unshakable: case E::Vigor: case E::Bloodthirst: case E::Thorns: case E::Lifesteal:
+		case E::Retort: case E::Grudge:
 			return S::Guard;
 		case E::QuickHands: case E::Momentum: case E::HeavyHand: case E::Executioner: case E::Punisher:
 		case E::Spellblade: case E::Cleave: case E::Bash:
+		case E::Arcwire: case E::Afterquake: case E::Overwhelm: case E::Overkill:
 			return S::Blade;
 		default:
 			return S::None;
