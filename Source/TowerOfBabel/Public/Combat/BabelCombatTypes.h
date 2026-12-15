@@ -150,6 +150,10 @@ struct FBabelAttack
 	UPROPERTY(BlueprintReadOnly, Category = "Hit")
 	bool bDashStrike = false;
 
+	/** The combo link this hit counts as (EBabelComboLink as a byte; 0 = decide from the hit: word, skill or swing). */
+	UPROPERTY(BlueprintReadOnly, Category = "Hit")
+	uint8 ComboLink = 0;
+
 	/** The last blow of a light chain, rewritten by a Discipline Form (Combat/BabelDiscipline). */
 	UPROPERTY(BlueprintReadOnly, Category = "Hit")
 	bool bFormFinisher = false;

@@ -21,6 +21,7 @@
 #include "Magic/BabelImbues.h"
 #include "Combat/BabelAttackControls.h"
 #include "Magic/BabelSpellFeel.h"
+#include "Combat/BabelCombo.h"
 #include "BabelCharacter.generated.h"
 
 class UAbilitySystemComponent;
@@ -182,6 +183,13 @@ public:
 	bool TryTechnique();
 	/** Something landed hard (a technique, a reaction, a woven word): players shake the camera. */
 	virtual void OnImpactKick(float Trauma) {}
+
+	// ---- Combo chain (Combat/BabelCombo): variety pays ----
+	/** A landed action of this kind (players only): extends the chain, may climb a tier or fire a recipe. */
+	void NoteCombo(EBabelComboLink Link);
+	const FBabelComboChain& GetCombo() const { return Combo; }
+	/** Outgoing damage multiplier from the live chain's tier. */
+	float GetComboDamageScale() const;
 
 	// ---- Charged heavy (Combat/BabelAttackControls) ----
 	/** The next heavy comes out shaped by this release (the player sets it on letting go). */
@@ -534,6 +542,7 @@ protected:
 	bool bChargingHeavy = false;
 	/** The swing in progress ends the light chain / is a Full charged heavy (weaves key off both). */
 	bool bSwingIsChainEnd = false;
+	FBabelComboChain Combo;
 	/** The special move in progress is a word, it's in recovery, its key is held, it's being drawn. */
 	bool bActiveMoveIsSpell = false;
 	bool bMoveRecovering = false;

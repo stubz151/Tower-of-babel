@@ -1,4 +1,5 @@
 #include "Combat/BabelDiscipline.h"
+#include "Combat/BabelCombo.h"
 
 #define LOCTEXT_NAMESPACE "BabelDiscipline"
 
@@ -313,6 +314,7 @@ namespace BabelDiscipline
 	FBabelAttack MakeStrideStrike(const FBabelAttack& Base, int32 Rank)
 	{
 		FBabelAttack A = Base;
+		A.ComboLink = static_cast<uint8>(EBabelComboLink::Technique);
 		A.DisplayName = LOCTEXT("StrideHit", "Hundred Strides");
 		A.BaseDamage = FMath::Max(1, FMath::RoundToInt(Base.BaseDamage * StridesShare(Rank)));
 		A.bIsSkill = true;
@@ -326,6 +328,7 @@ namespace BabelDiscipline
 	FBabelAttack MakePalm(const FBabelAttack& Base)
 	{
 		FBabelAttack A = Base;
+		A.ComboLink = static_cast<uint8>(EBabelComboLink::Technique);
 		A.DisplayName = LOCTEXT("PalmHit", "Tolling Palm");
 		A.DamageType = EBabelDamageType::Crushing;
 		A.bIsSkill = true;
@@ -338,6 +341,7 @@ namespace BabelDiscipline
 	FBabelAttack MakeToll(int32 Stored)
 	{
 		FBabelAttack A;
+		A.ComboLink = static_cast<uint8>(EBabelComboLink::Technique);
 		A.DisplayName = LOCTEXT("TollRing", "The Toll");
 		A.BaseDamage = FMath::Max(0, Stored);
 		A.DiceCount = 1;
@@ -356,6 +360,7 @@ namespace BabelDiscipline
 	FBabelAttack MakeCounter(const FBabelAttack& Base)
 	{
 		FBabelAttack A = Base;
+		A.ComboLink = static_cast<uint8>(EBabelComboLink::Technique);
 		A.DisplayName = LOCTEXT("Counter", "Still Mountain");
 		A.BaseDamage = FMath::RoundToInt(Base.BaseDamage * 2.f);
 		A.DamageType = EBabelDamageType::Crushing;
@@ -371,6 +376,7 @@ namespace BabelDiscipline
 	FBabelAttack MakeLantern(const FBabelAttack& Base, int32 Rank)
 	{
 		FBabelAttack A;
+		A.ComboLink = static_cast<uint8>(EBabelComboLink::Technique);
 		A.DisplayName = LOCTEXT("Lantern", "Falling Lantern");
 		A.BaseDamage = FMath::RoundToInt(Base.BaseDamage * 1.6f);
 		A.DiceCount = 2;
@@ -388,6 +394,7 @@ namespace BabelDiscipline
 	FBabelAttack MakeBellWave(const FBabelAttack& Finisher, int32 Rank)
 	{
 		FBabelAttack A = Finisher;
+		A.ComboLink = static_cast<uint8>(EBabelComboLink::Finisher);
 		A.DisplayName = LOCTEXT("BellWave", "Bellpalm wave");
 		A.BaseDamage = FMath::Max(1, FMath::RoundToInt(Finisher.BaseDamage * BellpalmShare(Rank)));
 		A.DamageType = EBabelDamageType::Crushing;
@@ -403,6 +410,7 @@ namespace BabelDiscipline
 	FBabelAttack MakeRiverStrike(const FBabelAttack& Base)
 	{
 		FBabelAttack A = Base;
+		A.ComboLink = static_cast<uint8>(EBabelComboLink::Finisher);
 		A.DisplayName = LOCTEXT("RiverStrike", "Riverhand");
 		A.bFormFinisher = false;
 		A.bIsSkill = true;

@@ -732,6 +732,21 @@ A martial path learned at the shrines, whatever weapon you hold. Every shrine of
 
 The HUD panel above the spell bar shows breath with the half mark and your technique's cost notched in, and a TOLL counter floats over a marked enemy. Rules: `Combat/BabelDiscipline` (unit tested). State and execution: `Combat/BabelDisciplineComponent`.
 
+## Combo chain: variety pays
+
+Every action that lands adds a link (light, finisher, heavy, dash strike, word, reaction, technique, skill). Links within 2.5 s keep the chain alive; a real hit taken (not a block) drops it. Hits are counted, but the bonus comes from **variety**, the number of different kinds in the chain: 3 kinds Flowing (+6% damage), 4 Fluent (+12%), 5 Masterful (+18%), 6+ Unbroken (+25%). Mashing one button builds hits and nothing else.
+
+Recipes are three different links in order, once per chain:
+
+| Recipe | Links | Payoff |
+| --- | --- | --- |
+| Thread the Needle | finisher > word > dash strike | a dash charge back |
+| Anvil Psalm | heavy > word > reaction | every cooldown 2 s shorter |
+| River Through Stone | dash strike > technique > light | 25 breath |
+| Spellbreaker's Coda | word > reaction > finisher | 25 stamina |
+
+The HUD shows hits, the tier, a pip per kind of link (the dark ones are the hint) and the fuse. Rules: `Combat/BabelCombo` (unit tested).
+
 ## Monster manual
 
 Press M (the fight pauses). There is one page per denizen, guardian and the Architect: health, poise, speed, resistances by damage type, the trait, what it is weak to and what it shrugs off, every attack with its telegraph time, damage and how to answer it, and a spell tip naming the reaction that works best. Everything is derived from the enemy catalog and trait table (Data/BabelBestiary), so the manual cannot drift from the game.
@@ -751,6 +766,7 @@ and they wait for you at the Summit one level stronger, until you win a climb an
 | `Magic/BabelSpells` | Syllables, the 10 words, reactions, schools, perks, stat tuning (pure, unit tested) |
 | `Magic/BabelImbues` | Weapon imbues: light, heavy, dash and Rite procs (pure, unit tested) |
 | `Magic/BabelSpellFeel` | Weaves (Answer, Slipcast, Follow-through, Bladecast), reaction follow-up hints, ready pings (pure, unit tested) |
+| `Combat/BabelCombo` | The combo chain: variety tiers and recipes (pure, unit tested) |
 | `Combat/BabelAttackControls` | Charged heavy tiers and Perfect release, hold-to-repeat, aim-to-stick (pure, unit tested) |
 | `Combat/BabelDiscipline` | Disciplines: breath, Forms, Techniques, Vows, shrine options (pure, unit tested) |
 | `Combat/BabelDisciplineComponent` | A champion's Discipline for the run: breath, technique execution, the toll mark |

@@ -55,6 +55,8 @@ private:
 	void DrawDiscipline(ABabelCharacter* Champion, float SW, float SH);
 	/** The heavy's coil: a meter under the champion with the two marks and the Perfect gleam. */
 	void DrawChargeMeter(ABabelCharacter* Champion);
+	/** The combo chain: hits, the variety tier, which kinds of link it holds, and the time before it drops. */
+	void DrawCombo(ABabelCharacter* Champion, float SW, float SH);
 	/** Wrap Text to lines no wider than Width (small font). */
 	TArray<FString> Wrap(const FString& Text, float Width);
 

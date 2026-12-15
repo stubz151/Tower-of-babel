@@ -2236,6 +2236,42 @@ float ABabelCharacter::GetAttackLungeDistance(const FBabelAttack& Attack) const
 	return BabelMovement::MagnetLunge(Dist, Attack.Range, Attack.LungeDistance, Target != nullptr);
 }
 
+void ABabelCharacter::NoteCombo(EBabelComboLink Link)
+{
+	if (bIsDead || !IsPlayerControlled() || !GetWorld())
+	{
+		return;
+	}
+	const float Now = GetWorld()->GetTimeSeconds();
+	const FBabelComboStep Step = Combo.Add(Link, Now);
+	if (Step.bTierUp)
+	{
+		const int32 Pct = FMath::RoundToInt((BabelCombo::DamageScaleFor(Step.Tier) - 1.f) * 100.f);
+		Popup(BabelCombo::TierName(Step.Tier).ToUpper(), FString::Printf(TEXT("%d kinds in the chain  +%d%% damage"), Combo.Variety(), Pct),
+			FLinearColor(1.f, 0.85f, 0.45f));
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::CritSting, GetActorLocation(), 0.5f + 0.15f * Step.Tier, 0.9f + 0.1f * Step.Tier);
+		OnImpactKick(0.06f * Step.Tier);
+	}
+	if (const FBabelComboRecipeDef* Recipe = BabelCombo::Find(Step.Recipe))
+	{
+		switch (Step.Recipe)
+		{
+		case EBabelComboRecipe::ThreadTheNeedle:   RefundDashCharges(1); break;
+		case EBabelComboRecipe::AnvilPsalm:        ReduceCooldowns(BabelCombo::AnvilCooldownCut); break;
+		case EBabelComboRecipe::RiverThroughStone: if (Discipline) { Discipline->GainBreath(BabelCombo::RecipeRefund); } break;
+		case EBabelComboRecipe::SpellbreakersCoda: RefundStamina(BabelCombo::RecipeRefund); break;
+		default: break;
+		}
+		Popup(Recipe->Name.ToString().ToUpper(), Recipe->Payoff.ToString(), FLinearColor(0.75f, 0.9f, 1.f));
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::RewardPick, GetActorLocation(), 0.8f, 1.2f);
+	}
+}
+
+float ABabelCharacter::GetComboDamageScale() const
+{
+	return GetWorld() && Combo.IsAlive(GetWorld()->GetTimeSeconds()) ? BabelCombo::DamageScaleFor(Combo.Tier()) : 1.f;
+}
+
 void ABabelCharacter::SetHeavyCharge(bool bCharging, float Meter, bool bGleam)
 {
 	const bool bWas = bChargingHeavy;
@@ -2399,6 +2435,15 @@ void ABabelCharacter::PerformAttackHit(const FBabelAttack& Attack)
 		}
 	}
 	ApplyCleave(Attack, Primary);
+
+	// The combo chain: what kind of blow this was.
+	if (BodiesHit > 0)
+	{
+		NoteCombo(Attack.bFormFinisher || bSwingIsChainEnd ? EBabelComboLink::Finisher
+			: Attack.bDashStrike ? EBabelComboLink::DashStrike
+			: Attack.bIsHeavy ? EBabelComboLink::Heavy
+			: EBabelComboLink::Light);
+	}
 
 	// Weaving: a chain's last blow or a full charged heavy that connects opens a window for a better word.
 	if (Spellbook && BodiesHit > 0)
@@ -2859,6 +2904,15 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 	{
 		Result.Final = FMath::RoundToInt(Result.Final * Spellbook->HeldGuardScale());
 	}
+	// The attacker's combo chain.
+	if (Attacker->IsPlayerControlled())
+	{
+		const float ComboScale = Attacker->GetComboDamageScale();
+		if (ComboScale > 1.f)
+		{
+			Result.Final = FMath::RoundToInt(Result.Final * ComboScale);
+		}
+	}
 	// Vow of the Unmoved.
 	if (Discipline && Discipline->GetIncomingScale() < 1.f)
 	{
@@ -2985,6 +3039,28 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 		Attacker->OnLandedHit(this, Result.Final, Outcome);
 	}
 
+	// Combo chain: words, skills and techniques link here (swings link in PerformAttackHit). A real hit taken
+	// (not a block) drops the defender's chain.
+	if (Outcome != EBabelHitOutcome::Blocked && Outcome != EBabelHitOutcome::GuardBroken)
+	{
+		const EBabelComboLink Link = Attack.ComboLink != 0 ? static_cast<EBabelComboLink>(Attack.ComboLink)
+			: Attack.SpellElement != 0 ? EBabelComboLink::Word
+			: Attack.bIsSkill ? EBabelComboLink::Skill
+			: EBabelComboLink::None;
+		if (Link != EBabelComboLink::None)
+		{
+			Attacker->NoteCombo(Link);
+		}
+	}
+	if (Outcome != EBabelHitOutcome::Blocked && Result.Final > 0 && Combo.Hits > 0)
+	{
+		if (IsPlayerControlled() && Combo.Hits >= 5)
+		{
+			Popup(TEXT("CHAIN BROKEN"), FString::Printf(TEXT("%d hits"), Combo.Hits), FLinearColor(0.6f, 0.55f, 0.5f));
+		}
+		Combo.Break();
+	}
+
 	if (Outcome == EBabelHitOutcome::Killed)
 	{
 		Die(Attacker);
@@ -3074,6 +3150,7 @@ void ABabelCharacter::ApplySpellAftermath(ABabelCharacter* Attacker, const FBabe
 		StartHitStop(HitStopDuration * 1.5f);
 		if (Attacker)
 		{
+			Attacker->NoteCombo(EBabelComboLink::Reaction);
 			Attacker->OnImpactKick(Def.Radius > 0.f ? 0.3f : 0.2f);
 		}
 		EBabelSoundCue Cue = EBabelSoundCue::HitCrushing;

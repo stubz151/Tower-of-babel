@@ -4,6 +4,7 @@
 #include "Characters/BabelCharacter.h"
 #include "Combat/BabelTelegraphActor.h"
 #include "Combat/BabelTelegraphShapes.h"
+#include "Combat/BabelCombo.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -220,6 +221,7 @@ void UBabelDisciplineComponent::OnFinisherLanded(ABabelCharacter* Primary, const
 		Ember.PoiseDamage = 0.f;
 		Ember.Knockback = 0.f;
 		Ember.bIsSkill = true;
+		Ember.ComboLink = static_cast<uint8>(EBabelComboLink::Finisher);
 		Ember.bNoHitStop = true;
 		Ember.bUnparryable = true;
 		Ember.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Burn, 1.f, FMath::Max(1, BabelDiscipline::EmberstepStacks(Rank) - 1));

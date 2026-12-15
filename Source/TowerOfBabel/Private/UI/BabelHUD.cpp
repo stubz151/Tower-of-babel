@@ -414,6 +414,7 @@ void ABabelHUD::DrawHUD()
 		DrawSpellBar(PlayerChar, SW, SH);
 		DrawDiscipline(PlayerChar, SW, SH);
 		DrawChargeMeter(PlayerChar);
+		DrawCombo(PlayerChar, SW, SH);
 	}
 	if (bShowManual)
 	{
@@ -507,6 +508,46 @@ void ABabelHUD::DrawDiscipline(ABabelCharacter* Champion, float SW, float SH)
 			DrawCentered(FString::Printf(TEXT("TOLL %d"), Way->GetTollStored()), Gold, S.X, S.Y, GEngine->GetSmallFont());
 		}
 	}
+}
+
+void ABabelHUD::DrawCombo(ABabelCharacter* Champion, float SW, float SH)
+{
+	const FBabelComboChain& Chain = Champion->GetCombo();
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (!Chain.IsAlive(Now) || Chain.Hits < 2)
+	{
+		return;
+	}
+	const int32 Tier = Chain.Tier();
+	const float X = SW - 260.f;
+	float Y = SH * 0.34f;
+	const FLinearColor TierColor = Tier >= 4 ? FLinearColor(1.f, 0.95f, 0.7f) : (Tier >= 2 ? Gold : (Tier == 1 ? Bone : Dim));
+	DrawText(FString::Printf(TEXT("%d HITS"), Chain.Hits), TierColor, X, Y, GEngine->GetLargeFont());
+	Y += 34.f;
+	if (Tier > 0)
+	{
+		DrawText(FString::Printf(TEXT("%s  +%d%%"), *BabelCombo::TierName(Tier).ToUpper(),
+			FMath::RoundToInt((BabelCombo::DamageScaleFor(Tier) - 1.f) * 100.f)), TierColor, X, Y, GEngine->GetSmallFont());
+	}
+	else
+	{
+		DrawText(TEXT("mix it up: 3 kinds to flow"), Dim, X, Y, GEngine->GetSmallFont());
+	}
+	Y += 18.f;
+	// One pip per kind of link: lit if this chain holds it. The empty ones are the hint.
+	for (int32 i = 1; i < static_cast<int32>(EBabelComboLink::Count); ++i)
+	{
+		const EBabelComboLink Link = static_cast<EBabelComboLink>(i);
+		const bool bLit = Chain.Uses(Link);
+		const float PX = X + (i - 1) * 30.f;
+		DrawRect(bLit ? TierColor : Iron, PX, Y, 26.f, 6.f);
+		DrawText(BabelCombo::LinkName(Link).Left(3), bLit ? Bone : Dim, PX, Y + 8.f, GEngine->GetSmallFont(), 0.8f);
+	}
+	Y += 28.f;
+	// The fuse: how long before the chain drops.
+	const float Fuse = Chain.TimeLeft(Now) / BabelCombo::ChainWindow;
+	DrawRect(Iron, X, Y, 236.f, 3.f);
+	DrawRect(TierColor, X, Y, 236.f * Fuse, 3.f);
 }
 
 void ABabelHUD::DrawChargeMeter(ABabelCharacter* Champion)
