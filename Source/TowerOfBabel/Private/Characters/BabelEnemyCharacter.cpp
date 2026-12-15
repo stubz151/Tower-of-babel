@@ -6,6 +6,7 @@
 #include "Animation/BabelProceduralAnimComponent.h"
 #include "AbilitySystemComponent.h"
 #include "Combat/BabelEnemyPose.h"
+#include "Combat/BabelHitReact.h"
 #include "Combat/BabelProjectile.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -115,6 +116,8 @@ void ABabelEnemyCharacter::InitNonChampion()
 
 	Stats = Def->Stats;
 	ChampionName = Def->Name;
+	Trait = BabelEnemyTraits::TraitOf(EnemyId);
+	PhaseOffset = Rng.FRandRange(0.f, BabelEnemyTraits::PhaseCycle);
 	Team = 1;
 	BaseColor = Def->Color;
 	SetActorScale3D(FVector(Def->Scale));
@@ -345,9 +348,12 @@ void ABabelEnemyCharacter::Tick(float DeltaSeconds)
 
 	if (IsDead())
 	{
+		TickDeath(DeltaSeconds);
 		return;
 	}
 	StateTime += DeltaSeconds;
+	TickHitReaction(DeltaSeconds);
+	TickTrait(DeltaSeconds);
 
 	if (State == EBabelEnemyState::Spawning)
 	{
@@ -1225,6 +1231,13 @@ void ABabelEnemyCharacter::OnStaggerBegin(float Duration)
 		// Interrupting is a build path: poise damage stops attacks before they land.
 		Popup(TEXT("INTERRUPTED"), FString(), FLinearColor(1.f, 0.9f, 0.4f));
 	}
+	if (Trait == EBabelEnemyTrait::Armored && !bArmorCracked)
+	{
+		// Break it once and it stays broken: the reward for a poise build.
+		bArmorCracked = true;
+		Popup(TEXT("ARMOR CRACKED"), FString(), FLinearColor(1.f, 0.6f, 0.2f));
+		PlayBodyCue(EBabelSoundCue::GuardBreak, 1.1f);
+	}
 }
 
 void ABabelEnemyCharacter::OnDeathBegin(ABabelCharacter* Killer)
@@ -1232,9 +1245,481 @@ void ABabelEnemyCharacter::OnDeathBegin(ABabelCharacter* Killer)
 	CancelAttack();
 	EnterRecover(0.f);
 	State = EBabelEnemyState::Dead;
-	ProceduralAnim->Topple(Killer ? GetActorLocation() - Killer->GetActorLocation() : -GetActorForwardVector());
+	Reaction = EBabelHitReaction::None;
+
+	// Every kill looks like the blow that caused it (see BabelHitReact). A kill without a blow (a burn tick,
+	// a hazard) uses the killer's direction and the statuses that were on the body.
+	FBabelKillContext Kill = GetLastKill();
+	Kill.Weight = GetBodyWeight();
+	if (Kill.Direction.IsNearlyZero())
+	{
+		Kill.Direction = Killer ? (GetActorLocation() - Killer->GetActorLocation()).GetSafeNormal2D() : -GetActorForwardVector();
+	}
+	DeathStyle = BabelHitReact::ChooseDeath(Kill);
+	DeathDirection = Kill.Direction.GetSafeNormal2D();
+	if (DeathDirection.IsNearlyZero())
+	{
+		DeathDirection = -GetActorForwardVector();
+	}
+	DeathTime = 0.f;
+	DeathTravelDone = 0.f;
+	DeathSpinDone = 0.f;
+	DeathStartScale = GetActorScale3D();
+	bDeathToppled = false;
+	bDeathCuePlayed = false;
 	SetBodyColor(BaseColor * 0.35f, 0.f);
 	TriggerDeathAffixes();
+	TriggerDeathTrait();
+	if (bTraitArmor)
+	{
+		bTraitArmor = false;
+		AbilitySystem->RemoveLooseGameplayTag(BabelTags::State_HyperArmor);
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Signature traits
+
+FString ABabelEnemyCharacter::GetTraitLabel() const
+{
+	if (Trait == EBabelEnemyTrait::None)
+	{
+		return FString();
+	}
+	const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+	switch (Trait)
+	{
+	case EBabelEnemyTrait::Incorporeal: if (bWasPhased) { return TEXT("PHASED"); } break;
+	case EBabelEnemyTrait::WispShield: if (bShieldUp) { return TEXT("SHIELDED"); } break;
+	case EBabelEnemyTrait::StoneShell: if (Now < HardenUntil) { return TEXT("HARDENED"); } break;
+	case EBabelEnemyTrait::Armored: if (bArmorCracked) { return TEXT("CRACKED"); } break;
+	case EBabelEnemyTrait::Enrage: if (bEnraged) { return TEXT("ENRAGED"); } break;
+	case EBabelEnemyTrait::Retaliate: if (bTraitArmor) { return TEXT("RETALIATING"); } break;
+	default: break;
+	}
+	const FBabelEnemyTraitDef& D = BabelEnemyTraits::Def(Trait);
+	return FString::Printf(TEXT("%s: %s"), *D.Name.ToString().ToUpper(), *D.Hint.ToString());
+}
+
+int32 ABabelEnemyCharacter::CountEnemiesNear(float Radius, FName OnlyId) const
+{
+	int32 N = 0;
+	const FVector Here = GetActorLocation();
+	for (TActorIterator<ABabelEnemyCharacter> It(GetWorld()); It; ++It)
+	{
+		const ABabelEnemyCharacter* Other = *It;
+		if (Other == this || Other->IsDead() || (!OnlyId.IsNone() && Other->EnemyId != OnlyId))
+		{
+			continue;
+		}
+		N += FVector::DistSquared2D(Other->GetActorLocation(), Here) <= FMath::Square(Radius) ? 1 : 0;
+	}
+	return N;
+}
+
+void ABabelEnemyCharacter::GrantTraitArmor(float Seconds)
+{
+	if (!bTraitArmor)
+	{
+		bTraitArmor = true;
+		AbilitySystem->AddLooseGameplayTag(BabelTags::State_HyperArmor);
+	}
+	TraitArmorUntil = FMath::Max(TraitArmorUntil, GetWorld()->GetTimeSeconds() + Seconds);
+}
+
+float ABabelEnemyCharacter::ScaleIncomingDamage(ABabelCharacter* Attacker, const FBabelAttack& Attack, EBabelDamageType Type, bool bFrontal)
+{
+	using namespace BabelEnemyTraits;
+	const float Now = GetWorld()->GetTimeSeconds();
+	FBabelTraitContext C;
+	C.DamageType = Type;
+	C.bFrontal = bFrontal;
+	C.AttackerDistance = Attacker ? FVector::Dist2D(Attacker->GetActorLocation(), GetActorLocation()) : 1000.f;
+	C.PackmatesNear = Trait == EBabelEnemyTrait::Packbound ? CountEnemiesNear(PackRadius, EnemyId) : 0;
+	C.WardensNear = CountEnemiesNear(HaloRadius, TEXT("HaloWarden"));
+	C.bArmorCracked = bArmorCracked;
+	C.bPhased = Trait == EBabelEnemyTrait::Incorporeal && IsPhased(TraitClock, PhaseOffset);
+	C.bShieldUp = Trait == EBabelEnemyTrait::WispShield && bShieldUp;
+	C.bRolling = State == EBabelEnemyState::Active;
+	C.bRecovering = State == EBabelEnemyState::Recover;
+	C.bHardened = Now < HardenUntil;
+	const float Scale = DamageTakenScale(Trait, C);
+	LastHurtTime = Now;
+
+	switch (Trait)
+	{
+	case EBabelEnemyTrait::WispShield:
+		if (C.bShieldUp)
+		{
+			bShieldUp = false;
+			ShieldTimer = 0.f;
+			Popup(TEXT("ABSORBED"), FString(), FLinearColor(0.6f, 0.95f, 1.f));
+			PlayBodyCue(EBabelSoundCue::Block, 0.9f);
+		}
+		break;
+
+	case EBabelEnemyTrait::Retaliate:
+	{
+		RecentHitTimes.RemoveAll([Now](float T) { return Now - T > RetaliateWindow; });
+		RecentHitTimes.Add(Now);
+		if (RecentHitTimes.Num() >= RetaliateHits && !bTraitArmor)
+		{
+			// It answers: armored, and every attack ready. Three hits, then step out.
+			RecentHitTimes.Reset();
+			GrantTraitArmor(RetaliateArmor);
+			for (float& Ready : CooldownUntil)
+			{
+				Ready = 0.f;
+			}
+			Popup(TEXT("RETALIATES"), FString(), FLinearColor(1.f, 0.85f, 0.3f));
+			PlayBodyCue(EBabelSoundCue::EnemyGrowl, 1.1f);
+		}
+		break;
+	}
+
+	case EBabelEnemyTrait::Skittish:
+		if (Attacker && Now >= SkittishReadyAt && (State == EBabelEnemyState::Reposition || State == EBabelEnemyState::Recover))
+		{
+			HopDirection = (GetActorLocation() - Attacker->GetActorLocation()).GetSafeNormal2D();
+			HopRemaining = SkittishHop;
+			SkittishReadyAt = Now + SkittishCooldown;
+			PlayBodyCue(EBabelSoundCue::DodgeStep, 0.8f);
+		}
+		break;
+
+	default:
+		break;
+	}
+	return Scale;
+}
+
+void ABabelEnemyCharacter::OnLandedHit(ABabelCharacter* Victim, int32 Damage, EBabelHitOutcome Outcome)
+{
+	if (Trait == EBabelEnemyTrait::Bloodlust && Damage > 0 && !IsDead())
+	{
+		Heal(GetMaxHealth() * BabelEnemyTraits::BloodlustHeal);
+		FlashHit(FLinearColor(1.f, 0.1f, 0.1f) * 3.f, 0.15f);
+	}
+}
+
+void ABabelEnemyCharacter::TickTrait(float DeltaSeconds)
+{
+	using namespace BabelEnemyTraits;
+	if (Trait == EBabelEnemyTrait::None || State == EBabelEnemyState::Spawning)
+	{
+		return;
+	}
+	const float Now = GetWorld()->GetTimeSeconds();
+	TraitClock += DeltaSeconds;
+	const float HealthFraction = GetHealth() / FMath::Max(1.f, GetMaxHealth());
+
+	if (bTraitArmor && Now >= TraitArmorUntil)
+	{
+		bTraitArmor = false;
+		AbilitySystem->RemoveLooseGameplayTag(BabelTags::State_HyperArmor);
+	}
+
+	switch (Trait)
+	{
+	case EBabelEnemyTrait::Incorporeal:
+	{
+		// The body tells you its beat: pale and see-through when phased, solid colour when it can be hurt.
+		const bool bPhased = IsPhased(TraitClock, PhaseOffset);
+		if (bPhased != bWasPhased)
+		{
+			bWasPhased = bPhased;
+			SetBodyColor(bPhased ? BaseColor * 0.3f + FLinearColor(0.25f, 0.4f, 0.6f) : BaseColor, bPhased ? 2.f : 6.f);
+			PlayBodyCue(bPhased ? EBabelSoundCue::BlinkOut : EBabelSoundCue::BlinkIn, 0.5f);
+		}
+		break;
+	}
+
+	case EBabelEnemyTrait::WispShield:
+		if (!bShieldUp)
+		{
+			ShieldTimer += DeltaSeconds;
+			if (ShieldTimer >= ShieldRecharge)
+			{
+				bShieldUp = true;
+				PlayBodyCue(EBabelSoundCue::BuffCast, 0.6f);
+			}
+		}
+		break;
+
+	case EBabelEnemyTrait::DeepRoots:
+		if (Now - LastHurtTime >= RootsDelay && HealthFraction < 1.f)
+		{
+			Heal(GetMaxHealth() * RootsRegenPerSecond * DeltaSeconds);
+		}
+		break;
+
+	case EBabelEnemyTrait::Censer:
+		CenserPulse += DeltaSeconds;
+		if (CenserPulse >= 0.5f)
+		{
+			CenserPulse = 0.f;
+			const FVector Here = GetActorLocation();
+			for (TActorIterator<ABabelEnemyCharacter> It(GetWorld()); It; ++It)
+			{
+				ABabelEnemyCharacter* Other = *It;
+				if (Other != this && !Other->IsDead() && Other->GetHealth() < Other->GetMaxHealth()
+					&& FVector::DistSquared2D(Other->GetActorLocation(), Here) <= FMath::Square(CenserRadius))
+				{
+					Other->Heal(CenserHealPerSecond * 0.5f);
+				}
+			}
+		}
+		break;
+
+	case EBabelEnemyTrait::Enrage:
+		if (!bEnraged && HealthFraction < EnrageAt)
+		{
+			bEnraged = true;
+			GetCharacterMovement()->MaxWalkSpeed *= EnrageSpeed;
+			BaseColor = BaseColor * 0.6f + FLinearColor(0.9f, 0.15f, 0.05f);
+			SetBodyColor(BaseColor, 10.f);
+			Popup(TEXT("ENRAGED"), FString(), FLinearColor(1.f, 0.3f, 0.15f));
+			PlayBodyCue(EBabelSoundCue::EnemyGrowl, 1.2f);
+		}
+		break;
+
+	case EBabelEnemyTrait::BlinkAway:
+	{
+		ABabelCharacter* Target = GetLockTarget();
+		const bool bClose = Target && !Target->IsDead() && FVector::Dist2D(Target->GetActorLocation(), GetActorLocation()) <= BlinkRange;
+		CloseTime = bClose ? CloseTime + DeltaSeconds : 0.f;
+		if (bClose && CloseTime >= BlinkAfter && Now >= BlinkReadyAt && State == EBabelEnemyState::Reposition)
+		{
+			// Away from you, kept in the arena: you see it go and you see where it lands.
+			const FVector Away = (GetActorLocation() - Target->GetActorLocation()).GetSafeNormal2D();
+			const FVector Dest = ClampToArena(GetActorLocation() + Away * BlinkDistance);
+			PlayBodyCue(EBabelSoundCue::BlinkOut, 0.9f);
+			SetActorLocation(FVector(Dest.X, Dest.Y, GetActorLocation().Z), true);
+			PlayBodyCue(EBabelSoundCue::BlinkIn, 0.9f);
+			BlinkReadyAt = Now + BlinkCooldown;
+			CloseTime = 0.f;
+		}
+		break;
+	}
+
+	case EBabelEnemyTrait::StoneShell:
+	{
+		const int32 Steps = ShellSteps(HealthFraction);
+		if (Steps > ShellStepsTaken)
+		{
+			ShellStepsTaken = Steps;
+			HardenUntil = Now + HardenDuration;
+			GrantTraitArmor(HardenDuration);
+			SetBodyColor(FLinearColor(0.35f, 0.35f, 0.38f), 1.f);
+			Popup(TEXT("HARDENED"), FString(), FLinearColor(0.7f, 0.7f, 0.75f));
+			PlayBodyCue(EBabelSoundCue::RootsCreak, 1.f);
+		}
+		else if (HardenUntil > 0.f && Now >= HardenUntil)
+		{
+			HardenUntil = -1.f;
+			SetBodyColor(BaseColor);
+		}
+		break;
+	}
+
+	default:
+		break;
+	}
+
+	// Skittish hop: a quick swept slide back, a few frames long.
+	if (HopRemaining > 0.f)
+	{
+		const float Step = FMath::Min(HopRemaining, 1100.f * DeltaSeconds);
+		HopRemaining -= Step;
+		AddActorWorldOffset(HopDirection * Step, true);
+		if (HopRemaining <= 0.f)
+		{
+			ProceduralAnim->Land(0.6f);
+		}
+	}
+}
+
+void ABabelEnemyCharacter::TriggerDeathTrait()
+{
+	const FVector Feet = GetFeet();
+	auto Circle = [](float Radius)
+	{
+		FBabelShapeParams P;
+		P.Shape = EBabelTelegraphShape::Circle;
+		P.Radius = Radius;
+		return P;
+	};
+	auto MakeHit = [this](const TCHAR* Name, int32 Base, int32 Sides, EBabelDamageType Type)
+	{
+		FBabelAttack Hit;
+		Hit.DisplayName = FText::FromString(Name);
+		Hit.BaseDamage = Base + DamageBonus;
+		Hit.DiceCount = 1;
+		Hit.DiceSides = Sides;
+		Hit.DamageType = Type;
+		Hit.PoiseDamage = 15.f;
+		Hit.Knockback = 250.f;
+		Hit.bUnparryable = true;
+		return Hit;
+	};
+
+	switch (Trait)
+	{
+	case EBabelEnemyTrait::Volatile:
+	{
+		// One telegraphed burst, a beat after death: you can always step out.
+		FBabelAttack Hit = MakeHit(TEXT("Imp Burst"), 4, 6, EBabelDamageType::Mystical);
+		Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Burn, 0.5f);
+		SpawnHazard(Feet, 0.f, Circle(170.f), 0.7f, Hit, EBabelTelegraphStyle::Danger, true, 0.f);
+		break;
+	}
+	case EBabelEnemyTrait::HexOnDeath:
+	{
+		FBabelAttack Hit = MakeHit(TEXT("Dying Hex"), 2, 4, EBabelDamageType::Mystical);
+		Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Chill, 1.f);
+		Hit.Knockback = 0.f;
+		SpawnHazard(Feet, 0.f, Circle(240.f), 0.9f, Hit, EBabelTelegraphStyle::Danger, true, 2.5f);
+		break;
+	}
+	case EBabelEnemyTrait::Taskmaster:
+	{
+		// The crew's will breaks with it: a free opening on everyone close by.
+		const FVector Here = GetActorLocation();
+		int32 Broken = 0;
+		for (TActorIterator<ABabelEnemyCharacter> It(GetWorld()); It; ++It)
+		{
+			ABabelEnemyCharacter* Other = *It;
+			if (Other != this && !Other->IsDead() && FVector::DistSquared2D(Other->GetActorLocation(), Here) <= FMath::Square(BabelEnemyTraits::TaskmasterRadius))
+			{
+				Other->BeginStagger(BabelEnemyTraits::TaskmasterStagger);
+				++Broken;
+			}
+		}
+		if (Broken > 0)
+		{
+			Popup(TEXT("THE CREW BREAKS"), FString(), FLinearColor(1.f, 0.85f, 0.4f));
+		}
+		break;
+	}
+	default:
+		break;
+	}
+}
+
+EBabelBodyWeight ABabelEnemyCharacter::GetBodyWeight() const
+{
+	if (Trait == EBabelEnemyTrait::DeepRoots)
+	{
+		return EBabelBodyWeight::Colossal; // rooted: it barely answers a hit
+	}
+	const FBabelEnemyDef* Def = GetDef();
+	return Def ? BabelHitReact::WeightOf(Def->MaxHealth, Def->Scale, Def->bBoss) : EBabelBodyWeight::Medium;
+}
+
+void ABabelEnemyCharacter::OnHitReaction(const FBabelHitReactInput& In, const FVector& BlowDirection)
+{
+	FBabelHitReactInput Input = In;
+	// Committed: wind-ups and blows don't get knocked out of their pose by a light hit (that's what poise is for).
+	Input.bCommitted |= State == EBabelEnemyState::Telegraph || State == EBabelEnemyState::Active || State == EBabelEnemyState::PhaseShift;
+	const EBabelHitReaction Next = BabelHitReact::Choose(Input);
+	// A smaller reaction never interrupts a bigger one still playing.
+	if (Next == EBabelHitReaction::None || (Reaction != EBabelHitReaction::None && uint8(Next) < uint8(Reaction) && ReactionTime < ReactionDuration))
+	{
+		return;
+	}
+	Reaction = Next;
+	ReactionTime = 0.f;
+	ReactionSlideDone = 0.f;
+	ReactionDuration = BabelHitReact::Duration(Next, Input.Weight);
+	ReactionDirection = BlowDirection.GetSafeNormal2D();
+	if (Next == EBabelHitReaction::Knockdown)
+	{
+		PlayBodyCue(EBabelSoundCue::Land, 0.9f);
+	}
+}
+
+void ABabelEnemyCharacter::TickHitReaction(float DeltaSeconds)
+{
+	if (Reaction == EBabelHitReaction::None)
+	{
+		return;
+	}
+	ReactionTime += DeltaSeconds;
+	const float Alpha = ReactionDuration > 0.f ? ReactionTime / ReactionDuration : 1.f;
+	ReactionFrame = BabelHitReact::Evaluate(Reaction, Alpha, GetBodyWeight());
+	// Slide by the difference since last frame, swept so a body never goes through a wall.
+	const float Step = ReactionFrame.Slide - ReactionSlideDone;
+	ReactionSlideDone = ReactionFrame.Slide;
+	if (!FMath::IsNearlyZero(Step))
+	{
+		AddActorWorldOffset(ReactionDirection * Step, true);
+	}
+	if (Alpha >= 1.f)
+	{
+		Reaction = EBabelHitReaction::None;
+		ReactionFrame = FBabelReactFrame();
+		if (!bPoseActive && State != EBabelEnemyState::Spawning)
+		{
+			ProceduralAnim->SetLift(0.f); // leaps and spawns own the lift while they run
+		}
+	}
+}
+
+void ABabelEnemyCharacter::TickDeath(float DeltaSeconds)
+{
+	DeathTime += DeltaSeconds;
+	const FBabelDeathFrame F = BabelHitReact::EvaluateDeath(DeathStyle, DeathTime, GetBodyWeight());
+
+	// Travel and spin by the difference since last frame (collision is off: a corpse slides along the floor).
+	const float Travel = F.Travel - DeathTravelDone;
+	DeathTravelDone = F.Travel;
+	if (!FMath::IsNearlyZero(Travel))
+	{
+		AddActorWorldOffset(ClampToArena(GetActorLocation() + DeathDirection * Travel) - GetActorLocation());
+	}
+	const float Spin = F.Spin - DeathSpinDone;
+	DeathSpinDone = F.Spin;
+	if (!FMath::IsNearlyZero(Spin))
+	{
+		AddActorWorldRotation(FRotator(0.f, Spin, 0.f));
+	}
+
+	ProceduralAnim->SetLift(F.Lift);
+	ProceduralAnim->SetCastPose(F.Pose.Lean, F.Pose.Twist, F.Pose.Crouch, F.Pose.Stretch);
+	if (F.bTopple && !bDeathToppled)
+	{
+		bDeathToppled = true;
+		ProceduralAnim->Topple(DeathDirection);
+	}
+	if (!FMath::IsNearlyEqual(F.Scale, 1.f))
+	{
+		SetActorScale3D(DeathStartScale * FMath::Max(0.02f, F.Scale));
+	}
+
+	// Tint: the dead colour, charred toward black, with a glow that matches the death (frost, embers, light).
+	FLinearColor Glow = FLinearColor::Black;
+	switch (DeathStyle)
+	{
+	case EBabelDeathStyle::Shatter: Glow = FLinearColor(0.55f, 0.8f, 1.f); break;
+	case EBabelDeathStyle::EmberOut: Glow = FLinearColor(1.f, 0.35f, 0.05f); break;
+	case EBabelDeathStyle::Unravel: Glow = FLinearColor(1.f, 0.9f, 0.6f); break;
+	default: break;
+	}
+	const FLinearColor Dead = FMath::Lerp(BaseColor * 0.35f, FLinearColor(0.02f, 0.02f, 0.02f), F.Darken);
+	SetBodyColor(Dead + Glow * (F.Glow * 2.5f), 0.f);
+
+	if (!bDeathCuePlayed)
+	{
+		bDeathCuePlayed = true;
+		switch (DeathStyle)
+		{
+		case EBabelDeathStyle::Shatter: PlayBodyCue(EBabelSoundCue::HitCrushing, 1.2f); break;
+		case EBabelDeathStyle::EmberOut: PlayBodyCue(EBabelSoundCue::EmberIgnite, 0.9f); break;
+		case EBabelDeathStyle::Unravel: PlayBodyCue(EBabelSoundCue::BlinkOut, 0.9f); break;
+		case EBabelDeathStyle::Launch: PlayBodyCue(EBabelSoundCue::LeapWhoosh, 1.f); break;
+		default: break;
+		}
+	}
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1464,7 +1949,13 @@ void ABabelEnemyCharacter::UpdateAttackPose()
 	if (!bPoseActive || State == EBabelEnemyState::Reposition || State == EBabelEnemyState::Spawning || State == EBabelEnemyState::Dead)
 	{
 		bPoseActive = false;
-		ProceduralAnim->SetCastPose(0.f, 0.f, 0.f, 0.f);
+		// No attack in progress: the body shows its hit reaction (or stands neutral).
+		const FBabelCastPose& R = ReactionFrame.Pose;
+		ProceduralAnim->SetCastPose(R.Lean, R.Twist, R.Crouch, R.Stretch);
+		if (Reaction != EBabelHitReaction::None)
+		{
+			ProceduralAnim->SetLift(ReactionFrame.Lift);
+		}
 		return;
 	}
 

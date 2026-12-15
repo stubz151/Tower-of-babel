@@ -5,6 +5,7 @@
 #include "Data/BabelAugmentSlots.h"
 #include "Data/BabelMasteries.h"
 #include "Progression/BabelBuildProfile.h"
+#include "Progression/BabelStatBreakpoints.h"
 
 #include "Characters/BabelCharacter.h"
 #include "Characters/BabelEnemyCharacter.h"
@@ -491,6 +492,12 @@ void ABabelHUD::DrawEnemyBars()
 		{
 			DrawCentered(AttackName.ToString(), Enemy->HasStateTag(BabelTags::State_HyperArmor) ? Gold : Ember, Screen.X, Y - (bElite ? 30.f : 16.f), GEngine->GetSmallFont());
 		}
+		// The signature trait and its counter, or its live state: every enemy tells you how to beat it.
+		const FString TraitLabel = Enemy->GetTraitLabel();
+		if (!TraitLabel.IsEmpty() && !Enemy->IsBoss())
+		{
+			DrawCentered(TraitLabel, FLinearColor(0.9f, 0.8f, 0.55f, 0.85f), Screen.X, Y + 10.f, GEngine->GetSmallFont(), 0.65f);
+		}
 		const FString EnemyStatus = Enemy->GetStatusEffects().Describe();
 		if (!EnemyStatus.IsEmpty())
 		{
@@ -721,6 +728,25 @@ void ABabelHUD::DrawSheet(ABabelCharacter* Champion, float SW, float SH)
 			Y = DrawLine(TDef.Synergy.ToString(), Dim, X, Y);
 		}
 	}
+	// ---- Stat breakpoints ----
+	{
+		Y += 6.f;
+		Y = DrawLine(TEXT("STAT BREAKPOINTS"), Gold, X, Y);
+		const FBabelStats Have = Build->GetFinalStats();
+		for (const int32 Index : Build->GetActiveBreakpoints())
+		{
+			const FBabelStatBreakpoint& B = BabelStatBreakpoints::All()[Index];
+			Y = DrawLine(FString::Printf(TEXT("%s%s: %s"), B.IsHybrid() ? TEXT("HYBRID ") : TEXT(""), *B.Name.ToString(), *B.Description.ToString()), Good, X, Y);
+		}
+		for (int32 s = 0; s < 4; ++s)
+		{
+			const EBabelStat Stat = static_cast<EBabelStat>(s);
+			if (const FBabelStatBreakpoint* Next = BabelStatBreakpoints::NextTier(Have, Stat))
+			{
+				Y = DrawLine(FString::Printf(TEXT("%s %d: %s"), *BabelText::StatShort(Stat), BabelStatBreakpoints::Needs(*Next, Stat), *Next->Name.ToString()), Dim, X, Y);
+			}
+		}
+	}
 	Y = DrawLine(FString::Printf(TEXT("Dashes %d (refill %.1fs each)"), Champion->GetDashCharges().Max, Champion->GetDashCharges().RechargeSeconds), Dim, X, Y);
 	if (Champion->HasBorrowed())
 	{
@@ -822,8 +848,25 @@ void ABabelHUD::DrawReward(ABabelCharacter* Champion, float SW, float SH)
 			const int32 Value = Stats.Get(Stat);
 			Names.Add(BabelText::StatShort(Stat));
 			Lines1.Add(FString::Printf(TEXT("%d -> %d"), Value, Value + 1));
-			Lines2.Add(FBabelStats::Modifier(Value + 1) > FBabelStats::Modifier(Value) ? TEXT("modifier goes up!") : TEXT(""));
-			Colors.Add(Bone);
+			// Stat builds: say what this point unlocks, or how far the next breakpoint is.
+			const TArray<const FBabelStatBreakpoint*> Unlocks = BabelStatBreakpoints::UnlockedByPoint(Stats, Stat);
+			FString Note = FBabelStats::Modifier(Value + 1) > FBabelStats::Modifier(Value) ? TEXT("modifier goes up!  ") : TEXT("");
+			if (Unlocks.Num() > 0)
+			{
+				TArray<FString> Names2;
+				for (const FBabelStatBreakpoint* B : Unlocks)
+				{
+					Names2.Add(B->Name.ToString().ToUpper());
+				}
+				Note += FString::Printf(TEXT("UNLOCKS %s: %s"), *FString::Join(Names2, TEXT(" + ")), *Unlocks[0]->Description.ToString());
+			}
+			else if (const FBabelStatBreakpoint* Next = BabelStatBreakpoints::NextTier(Stats, Stat))
+			{
+				Note += FString::Printf(TEXT("next: %s at %d (%d to go)"), *Next->Name.ToString(), BabelStatBreakpoints::Needs(*Next, Stat),
+					BabelStatBreakpoints::Needs(*Next, Stat) - Value);
+			}
+			Lines2.Add(Note);
+			Colors.Add(Unlocks.Num() > 0 ? Gold : Bone);
 		}
 		break;
 

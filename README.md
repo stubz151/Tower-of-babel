@@ -540,6 +540,65 @@ hybrid like "Plaguehand / Dicebound"), your augment count per force, the five ac
 them, Concords held, how many are ready to be offered or the nearest one ("Clear Sight (1 more Angelic/Spirit)"),
 your Masteries, and the roles your skill bar is missing.
 
+## Stat builds (breakpoints)
+
+A stat point is a build decision (Progression/BabelStatBreakpoints). Each core stat unlocks a real effect at
+15, 18 and 21, and every pair of stats at 15 unlocks a hybrid. Breakpoints carry augment effects, so they run
+through the same combat code, they never grant stats, and an augment that only repeats one isn't offered.
+
+| Stat | 15 | 18 | 21 |
+| --- | --- | --- | --- |
+| STR | Iron Frame: +20 max poise | Heavy Handed: heavy dice can't roll below 3 | Earthshaker: 10% of hits stagger |
+| DEX | Light Step: perfect dodge +0.05s | Flowing Chain: light chains build +1 per hit | Quicksilver: +10% speed, +15% stamina regen |
+| INT | Warded Mind: +20 Ward | Runic Echo: runed skills +2 | Spoken Edge: weapon hits add 1d6 mystical |
+| LUCK | Loaded: 6s add +1 | Second Glance: reroll 5s | Fate's Favourite: crit range +1, +15% gold |
+
+Hybrids: Duelist (STR+DEX, punish recoveries), Battlemage (STR+INT, shatter chills), Iron Luck (STR+LUCK,
+cheat death on a 15+), Shadow Scholar (DEX+INT, perfect-dodge afterimages), Cutpurse (DEX+LUCK, crits refund
+the dodge, streak gold), Augur (INT+LUCK, longer telegraphs, skill crits). The stat point card says what the
+point unlocks ("UNLOCKS HEAVY HANDED") or how far the next one is, and the sheet lists them.
+
+## Hit reactions and deaths
+
+Bodies answer hits by size (Combat/BabelHitReact). The hit against the body's weight (light, medium, heavy,
+colossal) picks a twitch, flinch, stagger or knockdown, with a slide along the blow. A committed wind-up or
+hyper armor only twitches, brutes stumble instead of falling, and bosses never leave their feet.
+
+The killing blow picks the death: **crumple** (plain), **fling** (heavy or crit), **launch** (big overkill or a
+riposte: airborne, spinning, bounces), **shatter** (chilled and crushed), **ember-out** (burning: thrashes and
+chars), **bleed-out** (bled: to its knees), **unravel** (mystical overkill: rises and comes apart in light).
+All play out on the greybox rig (pose, travel, arc, spin, tint, shrink) inside the 3s before the body goes.
+
+## Every enemy is different
+
+Each of the 20 enemies has one signature rule (Data/BabelEnemyTraits), and its bar shows it with the counter
+("FRONT PLATE: get behind it") or its live state (PHASED, SHIELDED, HARDENED, CRACKED, ENRAGED):
+
+| Enemy | Trait | Counter |
+| --- | --- | --- |
+| Kiln Thrall | Packbound: -15% damage per nearby thrall (max 30%) | split the pack |
+| Brick Hurler | Skittish: hops back when hit | corner it |
+| Kiln Brute | Front Plate: half damage from the front, +25% behind | get behind it |
+| Choir Lancer | Retaliate: 3 hits in 2.5s gives it hyper armor and readies its attacks | hit and step out |
+| Halo Warden | Aegis Halo: nearby enemies take 25% less | kill it first |
+| Seraph Archer | Fragile Up Close: +50% damage in arm's reach | close the gap |
+| Ember Imp | Volatile: a telegraphed burst where it dies | kill it away from you |
+| Brimstone Hulk | Armored: -40% until its poise breaks once | break it |
+| Chain Fiend | Bloodlust: heals 10% when it lands a hit | don't trade |
+| Ancestor Shade | Incorporeal: phased half of every 6s, -65% while phased | wait for it to be solid |
+| Wisp Mother | Wisp Shield: absorbs the first hit every 5s | pop it, then commit |
+| Root Totem | Deep Roots: barely reacts, regrows when left alone | keep the pressure on |
+| Slag Golem | Slag Skin: half from physical, +50% from crushing | bring a hammer |
+| Kiln Overseer | Taskmaster: its death staggers every enemy near it | kill it among the crew |
+| Censer Bearer | Censer Smoke: heals nearby enemies | priority target |
+| Throne Wheel | Momentum: -30% while rolling, +40% while recovering | punish the stop |
+| Hellhound | Enrage: 30% faster below 40% HP | finish it fast |
+| Pit Summoner | Blink Away: blinks off if you stand on it | bait the blink |
+| Mire Hag | Dying Hex: a lingering chill circle where it falls | step off its corpse |
+| Stone Guardian | Stone Shell: hardens for 2s at each quarter of HP | time your burst |
+
+No trait adds projectiles; the two death effects are single telegraphed circles.
+
 ## Between runs: the conqueror
 
 The Tower remembers (Game/BabelSaveGame, slot `BabelTower`): climbs, summits and best floor per champion.
@@ -572,6 +631,9 @@ and they wait for you at the Summit one level stronger, until you win a climb an
 | `Combat/BabelWeaponArt`, `GAS/BabelGA_WeaponArt` | Special moves (weapon arts and skills): data, and the one ability that winds up, releases, dashes and leaps |
 | `Animation/BabelAnimSet` | One data asset per weapon family holding its whole moveset, skill montages by kind or by skill, and directional hit reacts |
 | `Data/BabelSkillTypes`, `BabelSkillCatalog` | Learnable skills, ranks and runes (rank and rune math is pure and unit tested) |
+| `Progression/BabelStatBreakpoints` | Stat tiers and hybrids that unlock effects (pure, unit tested) |
+| `Combat/BabelHitReact` | Hit reactions and death styles by body weight and killing blow, with their curves (pure, unit tested) |
+| `Data/BabelEnemyTraits` | One signature trait per enemy and its damage rules (pure, unit tested) |
 | `Data/BabelMasteries` | Rank-5 Masteries: definitions, which fit a move, stable offers (pure, unit tested) |
 | `Progression/BabelBuildProfile` | Build name, force counts, slots, Concords ready and nearest, Masteries, missing roles (pure, unit tested) |
 | `Movement/BabelFlow` | Dash charges, chain costs, dash strikes and cancel rules (pure, unit tested) |

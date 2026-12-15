@@ -2,6 +2,7 @@
 
 #include "Data/BabelAugmentSlots.h"
 #include "Data/BabelMasteries.h"
+#include "Progression/BabelStatBreakpoints.h"
 #include "Data/BabelCatalog.h"
 #include "Data/BabelSkillCatalog.h"
 #include "Data/BabelEconomyCatalog.h"
@@ -305,8 +306,25 @@ bool UBabelBuildComponent::AddAugment(FName AugmentId)
 	return true;
 }
 
+bool UBabelBuildComponent::BreakpointsCarry(EBabelAugmentEffect Effect) const
+{
+	const TArray<FBabelStatBreakpoint>& All = BabelStatBreakpoints::All();
+	for (const int32 Index : ActiveBreakpoints)
+	{
+		if (All.IsValidIndex(Index) && All[Index].Effects.ContainsByPredicate([Effect](const FBabelAugmentRider& R) { return R.Effect == Effect; }))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 bool UBabelBuildComponent::HasAugment(EBabelAugmentEffect Effect) const
 {
+	if (BreakpointsCarry(Effect))
+	{
+		return true; // a stat build earns effects too
+	}
 	for (const FName& Id : Augments)
 	{
 		const FBabelAugmentDef* Def = BabelCatalog::FindAugment(Id);
@@ -335,6 +353,17 @@ bool UBabelBuildComponent::HasAugment(EBabelAugmentEffect Effect) const
 float UBabelBuildComponent::SumAugment(EBabelAugmentEffect Effect) const
 {
 	float Sum = 0.f;
+	const TArray<FBabelStatBreakpoint>& All = BabelStatBreakpoints::All();
+	for (const int32 Index : ActiveBreakpoints)
+	{
+		if (All.IsValidIndex(Index))
+		{
+			for (const FBabelAugmentRider& R : All[Index].Effects)
+			{
+				Sum += R.Effect == Effect ? R.Magnitude : 0.f;
+			}
+		}
+	}
 	for (const FName& Id : Augments)
 	{
 		if (const FBabelAugmentDef* Def = BabelCatalog::FindAugment(Id))
@@ -358,8 +387,22 @@ float UBabelBuildComponent::SumAugment(EBabelAugmentEffect Effect) const
 	return Sum;
 }
 
-void UBabelBuildComponent::GatherPassives(TArray<TPair<FString, FBabelPassive>>& Out) const
+void UBabelBuildComponent::GatherPassives(TArray<TPair<FString, FBabelPassive>>& Out, bool bWithBreakpoints) const
 {
+	if (bWithBreakpoints)
+	{
+		const TArray<FBabelStatBreakpoint>& All = BabelStatBreakpoints::All();
+		for (const int32 Index : ActiveBreakpoints)
+		{
+			if (All.IsValidIndex(Index))
+			{
+				for (const FBabelAugmentRider& R : All[Index].Effects)
+				{
+					Out.Add(TPair<FString, FBabelPassive>(All[Index].Name.ToString(), FBabelPassive::Make(R.Effect, R.Magnitude)));
+				}
+			}
+		}
+	}
 	for (const FName& Id : Augments)
 	{
 		if (const FBabelAugmentDef* Aug = BabelCatalog::FindAugment(Id))
@@ -527,6 +570,10 @@ TArray<FName> UBabelBuildComponent::RollAugmentChoices(int32 Count, EBabelForce 
 		if (!Def.bStackable && Augments.Contains(Def.Id))
 		{
 			continue;
+		}
+		if (FMath::IsNearlyZero(Def.Magnitude) && Def.Riders.Num() == 0 && BreakpointsCarry(Def.Effect))
+		{
+			continue; // your stats already do this
 		}
 		if (BabelAugments::IsConcord(Def))
 		{
@@ -730,11 +777,9 @@ void UBabelBuildComponent::Recalculate()
 	int32 KeenEdge = 0;
 	RiposteMultiplier = 1.5f;
 	TArray<TPair<FString, FBabelPassive>> Passives;
-	GatherPassives(Passives);
-	for (const TPair<FString, FBabelPassive>& Entry : Passives)
+	GatherPassives(Passives, false); // breakpoints come after, once the stats are final
+	auto ApplyPassive = [&](const FString& Name, const FBabelPassive* Aug)
 	{
-		const FString& Name = Entry.Key;
-		const FBabelPassive* Aug = &Entry.Value;
 		switch (Aug->Effect)
 		{
 		case EBabelAugmentEffect::StatBoost:   AddStatModifier(Name, Aug->Stat, FMath::RoundToInt(Aug->Magnitude)); break;
@@ -754,6 +799,22 @@ void UBabelBuildComponent::Recalculate()
 		case EBabelAugmentEffect::GoldFind:    AddLine(Name, TEXT("Gold find %"), Aug->Magnitude); break;
 		case EBabelAugmentEffect::WrathGain:   AddLine(Name, TEXT("Wrath gain %"), Aug->Magnitude); break;
 		default: break;
+		}
+	};
+	for (const TPair<FString, FBabelPassive>& Entry : Passives)
+	{
+		ApplyPassive(Entry.Key, &Entry.Value);
+	}
+
+	// 3b. Stat breakpoints: what these stats have earned (Diablo-style stat builds). They never grant stats.
+	ActiveBreakpoints = BabelStatBreakpoints::ActiveFor(FinalStats);
+	for (const int32 Index : ActiveBreakpoints)
+	{
+		const FBabelStatBreakpoint& B = BabelStatBreakpoints::All()[Index];
+		for (const FBabelAugmentRider& R : B.Effects)
+		{
+			const FBabelPassive P = FBabelPassive::Make(R.Effect, R.Magnitude);
+			ApplyPassive(B.Name.ToString(), &P);
 		}
 	}
 

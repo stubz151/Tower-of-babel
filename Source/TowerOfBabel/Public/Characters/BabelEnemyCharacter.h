@@ -6,6 +6,7 @@
 #include "Data/BabelEnemyTypes.h"
 #include "Combat/BabelTelegraphActor.h"
 #include "Game/BabelEncounter.h"
+#include "Data/BabelEnemyTraits.h"
 #include "BabelEnemyCharacter.generated.h"
 
 class UStaticMesh;
@@ -57,6 +58,10 @@ public:
 	/** Called in by another enemy (or split from one): no affixes, doesn't split again. */
 	void SetSummoned(bool bOn) { bSummoned = bOn; }
 	bool IsSummoned() const { return bSummoned; }
+	/** This enemy's signature rule (see BabelEnemyTraits). */
+	EBabelEnemyTrait GetTrait() const { return Trait; }
+	/** "FRONT PLATE: get behind it", or the trait's live state ("PHASED", "SHIELDED", "HARDENED"). Empty without one. */
+	FString GetTraitLabel() const;
 
 	FName GetEnemyId() const { return EnemyId; }
 	EBabelEnemyRole GetRole() const { return Role; }
@@ -80,6 +85,10 @@ protected:
 	virtual void ApplyDefaultMeshIfMissing() override;
 	virtual void OnStaggerBegin(float Duration) override;
 	virtual void OnDeathBegin(ABabelCharacter* Killer) override;
+	virtual void OnHitReaction(const FBabelHitReactInput& In, const FVector& BlowDirection) override;
+	virtual EBabelBodyWeight GetBodyWeight() const override;
+	virtual float ScaleIncomingDamage(ABabelCharacter* Attacker, const FBabelAttack& Attack, EBabelDamageType Type, bool bFrontal) override;
+	virtual void OnLandedHit(ABabelCharacter* Victim, int32 Damage, EBabelHitOutcome Outcome) override;
 	virtual void FlashHit(const FLinearColor& Color, float Duration) override;
 	virtual FBabelRollContext MakeAttackRollContext(const FBabelAttack& Attack) override;
 	virtual bool IsHeavyFooted() const override;
@@ -106,6 +115,18 @@ protected:
 	void TickPhaseShift(float DeltaSeconds);
 	/** The body language of the current attack (wind-up, release, recovery), every frame. */
 	void UpdateAttackPose();
+	/** The signature trait's timers: phasing, shields, regrowth, auras, enrage, blinks, hops, hardening. */
+	void TickTrait(float DeltaSeconds);
+	/** Volatile, Dying Hex and Taskmaster fire when the body falls. */
+	void TriggerDeathTrait();
+	/** Living enemies (not us) within Radius, optionally only of one kind. */
+	int32 CountEnemiesNear(float Radius, FName OnlyId = NAME_None) const;
+	/** Hyper armor from a trait, for Seconds (stacks with an attack's own). */
+	void GrantTraitArmor(float Seconds);
+	/** Hit reaction: pose and slide, under the attack pose (an attack in progress wins). */
+	void TickHitReaction(float DeltaSeconds);
+	/** The chosen death, played out on the greybox body: travel, arc, spin, tint, shrink. */
+	void TickDeath(float DeltaSeconds);
 	/** Plays an enemy cue pitched by body size: big things sound bigger. */
 	void PlayBodyCue(EBabelSoundCue Cue, float Intensity = 1.f);
 
@@ -226,4 +247,40 @@ private:
 	bool bNowCuePlayed = false;
 	bool bBreathPlayed = false;
 	bool bPhaseShockwaveDone = false;
+	// Hit reactions and deaths
+	EBabelHitReaction Reaction = EBabelHitReaction::None;
+	float ReactionTime = 0.f;
+	float ReactionDuration = 0.f;
+	float ReactionSlideDone = 0.f;
+	FVector ReactionDirection = FVector::ForwardVector;
+	FBabelReactFrame ReactionFrame;
+	EBabelDeathStyle DeathStyle = EBabelDeathStyle::Crumple;
+	float DeathTime = 0.f;
+	float DeathTravelDone = 0.f;
+	float DeathSpinDone = 0.f;
+	FVector DeathDirection = FVector::ForwardVector;
+	FVector DeathStartScale = FVector::OneVector;
+	bool bDeathToppled = false;
+	bool bDeathCuePlayed = false;
+	// Signature trait
+	EBabelEnemyTrait Trait = EBabelEnemyTrait::None;
+	float TraitClock = 0.f;
+	float PhaseOffset = 0.f;
+	bool bWasPhased = false;
+	bool bArmorCracked = false;
+	bool bShieldUp = true;
+	float ShieldTimer = 0.f;
+	TArray<float> RecentHitTimes;
+	float LastHurtTime = -100.f;
+	float SkittishReadyAt = 0.f;
+	float HopRemaining = 0.f;
+	FVector HopDirection = FVector::ZeroVector;
+	float CloseTime = 0.f;
+	float BlinkReadyAt = 0.f;
+	bool bEnraged = false;
+	int32 ShellStepsTaken = 0;
+	float HardenUntil = -1.f;
+	bool bTraitArmor = false;
+	float TraitArmorUntil = -1.f;
+	float CenserPulse = 0.f;
 };

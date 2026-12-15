@@ -2549,6 +2549,15 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 	}
 	ApplyTalismanHitEffects(Attacker, Attack, Result, Outcome);
 
+	// The victim's own rules: a front plate, a phased shade, a wisp shield, a cracked carapace.
+	const float TraitScale = ScaleIncomingDamage(Attacker, Attack, Result.Type, bFrontal);
+	if (!FMath::IsNearlyEqual(TraitScale, 1.f))
+	{
+		Result.Final = FMath::Max(0, FMath::RoundToInt(Result.Final * TraitScale));
+		Roll.Notes.Add(FString::Printf(TEXT("%s x%.2f"), TraitScale < 1.f ? TEXT("resisted") : TEXT("exposed"), TraitScale));
+	}
+
+	const float HealthBefore = GetHealth();
 	float NewHealth = FMath::Max(0.f, GetHealth() - Result.Final);
 	if (NewHealth <= 0.f)
 	{
@@ -2569,6 +2578,36 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 		ApplyOnHitStatuses(Attacker, Attack);
 	}
 
+	// Body language, Diablo style: the size of the hit against the size of the body picks the reaction, and the
+	// killing blow (overkill, damage type, the statuses on the body) picks the death.
+	const FVector BlowDirection = -ToSource;
+	if (Outcome == EBabelHitOutcome::Killed)
+	{
+		LastKill = FBabelKillContext();
+		LastKill.OverkillFraction = FMath::Max(0.f, Result.Final - HealthBefore) / FMath::Max(1.f, GetMaxHealth());
+		LastKill.DamageType = Result.Type;
+		LastKill.bCrit = Roll.bCrit;
+		LastKill.bHeavy = Attack.bIsHeavy || Attack.PoiseDamage >= 40.f;
+		LastKill.bRiposte = bRiposte;
+		LastKill.BurnStacks = StatusEffects.GetStacks(EBabelStatus::Burn);
+		LastKill.ChillStacks = StatusEffects.GetStacks(EBabelStatus::Chill) + (bShatter ? 1 : 0);
+		LastKill.BleedStacks = StatusEffects.GetStacks(EBabelStatus::Bleed);
+		LastKill.Weight = GetBodyWeight();
+		LastKill.Direction = BlowDirection;
+	}
+	else if (Outcome != EBabelHitOutcome::Blocked && Outcome != EBabelHitOutcome::GuardBroken && !Attack.bNoHitStop)
+	{
+		FBabelHitReactInput React;
+		React.DamageFraction = Result.Final / FMath::Max(1.f, GetMaxHealth());
+		React.bPoiseBroken = Outcome == EBabelHitOutcome::Staggered;
+		React.bHeavy = Attack.bIsHeavy || Attack.PoiseDamage >= 40.f;
+		React.bCrit = Roll.bCrit;
+		React.bArmored = HasStateTag(BabelTags::State_HyperArmor);
+		React.bCommitted = HasStateTag(BabelTags::State_Attacking);
+		React.Weight = GetBodyWeight();
+		OnHitReaction(React, BlowDirection);
+	}
+
 	if (!Attack.bNoHitStop)
 	{
 		StartHitStop(Attack.PoiseDamage >= 40.f || Roll.bCrit ? HitStopDuration * 1.6f : HitStopDuration);
@@ -2577,6 +2616,10 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 	ReportToGameMode(Attacker, Attack, Roll, Outcome);
 	OnHitTaken.Broadcast(Attacker, Result, Outcome);
 	Attacker->OnHitLanded.Broadcast(this, Result, Outcome);
+	if (Outcome != EBabelHitOutcome::Blocked)
+	{
+		Attacker->OnLandedHit(this, Result.Final, Outcome);
+	}
 
 	if (Outcome == EBabelHitOutcome::Killed)
 	{

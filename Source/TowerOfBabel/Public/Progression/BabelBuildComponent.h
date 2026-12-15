@@ -173,7 +173,12 @@ public:
 	TArray<FName> RollUltimateChoices(int32 Count, FRandomStream& Rng) const;
 
 	/** Every passive from augments and talismans, for the code that sums effects. */
-	void GatherPassives(TArray<TPair<FString, FBabelPassive>>& Out) const;
+	void GatherPassives(TArray<TPair<FString, FBabelPassive>>& Out, bool bWithBreakpoints = true) const;
+
+	/** Stat breakpoints your final stats meet (indices into BabelStatBreakpoints::All()). */
+	const TArray<int32>& GetActiveBreakpoints() const { return ActiveBreakpoints; }
+	/** An active stat breakpoint carries this effect. */
+	bool BreakpointsCarry(EBabelAugmentEffect Effect) const;
 
 	// ---- Skills ----
 	/** The skill bar, slot order. A run starts with the champion's one skill. */
@@ -309,4 +314,8 @@ private:
 	float StaminaRegenScale = 1.f;
 	float RiposteMultiplier = 1.5f;
 	int32 CritThreshold = 20;
+
+private:
+	/** Recomputed in Recalculate from FinalStats. */
+	TArray<int32> ActiveBreakpoints;
 };

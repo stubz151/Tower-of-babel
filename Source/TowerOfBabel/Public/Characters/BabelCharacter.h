@@ -16,6 +16,7 @@
 #include "Movement/BabelFlow.h"
 #include "Combat/BabelCastStyle.h"
 #include "Combat/BabelSwingPose.h"
+#include "Combat/BabelHitReact.h"
 #include "BabelCharacter.generated.h"
 
 class UAbilitySystemComponent;
@@ -364,6 +365,16 @@ protected:
 	virtual void InitNonChampion() {}
 	virtual void OnStaggerBegin(float Duration) {}
 	virtual void OnDeathBegin(ABabelCharacter* Killer) {}
+	/** A clean hit landed and we're still standing: play the body's reaction (enemies pick a pose). */
+	virtual void OnHitReaction(const FBabelHitReactInput& In, const FVector& BlowDirection) {}
+	/** The victim's own damage rules (enemy traits: front plates, phasing, wisp shields). 1 = unchanged. */
+	virtual float ScaleIncomingDamage(ABabelCharacter* Attacker, const FBabelAttack& Attack, EBabelDamageType Type, bool bFrontal) { return 1.f; }
+	/** We landed a clean hit on Victim (after damage). */
+	virtual void OnLandedHit(ABabelCharacter* Victim, int32 Damage, EBabelHitOutcome Outcome) {}
+	/** How heavy this body is for reactions and deaths. */
+	virtual EBabelBodyWeight GetBodyWeight() const { return EBabelBodyWeight::Medium; }
+	/** What the killing blow looked like (valid from OnDeathBegin on). */
+	const FBabelKillContext& GetLastKill() const { return LastKill; }
 	/** White flash on the body when hit. */
 	virtual void FlashHit(const FLinearColor& Color, float Duration);
 
@@ -616,6 +627,7 @@ private:
 	bool bCurrentDashStrike = false;
 	/** The last hit that landed on us was a crit (the Foundations' dead stay down only for crits). */
 	bool bLastHitCrit = false;
+	FBabelKillContext LastKill;
 	bool bReformed = false;
 	/** The last special move cast, for the Hall of Scribes' repeat tax. */
 	FName LastSpecialKey;
