@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "Magic/BabelSpells.h"
+#include "Magic/BabelImbues.h"
 #include "BabelSpellbookComponent.generated.h"
 
 class ABabelCharacter;
@@ -78,6 +79,16 @@ public:
 	int32 GetCadenceMax() const;
 	bool WasLastCastSurged() const { return bLastSurged; }
 
+	// ---- Imbues (magic in the weapon) ----
+	const FBabelImbueLoadout& GetLoadout() const { return Loadout; }
+	const FBabelImbueState& GetImbueState() const { return ImbueState; }
+	/** Judge a weapon hit (not a skill or spell): what the imbues add. Pays Steel Cadence refunds itself. */
+	FBabelImbueProc EvaluateImbues(const FBabelAttack& Attack, EBabelSpellElement VictimResidue, bool bVictimChilled);
+
+	// ---- Inflections ----
+	bool IsInflected(FName Word) const { return Inflected.Contains(Word); }
+	const TArray<FName>& GetInflected() const { return Inflected; }
+
 	// ---- Glyphs ----
 	void TrackGlyph(ABabelTelegraphActor* Glyph, const FBabelWeaponArt& Move, const FVector& At, float Yaw);
 	int32 GetLiveGlyphs() const;
@@ -111,6 +122,11 @@ private:
 	};
 
 	EBabelSpellSchool School = EBabelSpellSchool::None;
+	FBabelImbueLoadout Loadout;
+	FBabelImbueState ImbueState;
+	TArray<FName> Inflected;
+	/** Words this caster has spoken (crafters are offered Inflections for these). */
+	TSet<FName> SpokenWords;
 	FBabelVoice Voice;
 	FBabelCadence Cadence;
 	TArray<int32> Perks;

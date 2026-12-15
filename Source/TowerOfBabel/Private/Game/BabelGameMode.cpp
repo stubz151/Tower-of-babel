@@ -1428,7 +1428,18 @@ void ABabelGameMode::ChooseOption(int32 Index)
 				EBabelSpellPerk Perk;
 				FName Word;
 				BabelSpells::ParseOption(Step.Options[Index], School, Perk, Word);
-				if (School != EBabelSpellSchool::None)
+				const FName Inflect = BabelSpells::ParseInflectOption(Step.Options[Index]);
+				const FBabelImbueDef* Imbue = BabelImbues::FindById(BabelSpells::ParseImbueOption(Step.Options[Index]));
+				if (!Inflect.IsNone())
+				{
+					ReportCombat(FString::Printf(TEXT("INFLECTION  %s: %s"), *BabelSpells::InflectionName(Inflect).ToString(), *BabelSpells::InflectionDescription(Inflect).ToString()));
+				}
+				else if (Imbue)
+				{
+					const int32 Rank = Player->GetSpellbook()->GetLoadout().RankOf(Imbue->Imbue);
+					ReportCombat(FString::Printf(TEXT("IMBUE  %s %d (%s): %s"), *Imbue->Name.ToString(), Rank, *BabelImbues::SlotName(Imbue->Slot), *BabelImbues::Describe(Imbue->Imbue, Rank)));
+				}
+				else if (School != EBabelSpellSchool::None)
 				{
 					ReportCombat(FString::Printf(TEXT("SCHOOL  %s. %s"), *BabelSpells::School(School).Name.ToString(), *BabelSpells::School(School).Rule.ToString()));
 				}
@@ -1673,7 +1684,7 @@ void ABabelGameMode::RollStepOptions(FBabelRewardStep& Step, UBabelBuildComponen
 	case EBabelRewardKind::Spell:
 		if (const ABabelCharacter* Player = GetPlayerChampion(); Player && Player->GetSpellbook())
 		{
-			Step.Options = Player->GetSpellbook()->RollRewardOptions(3, RunRng);
+			Step.Options = Player->GetSpellbook()->RollRewardOptions(4, RunRng);
 		}
 		break;
 	case EBabelRewardKind::Skill:

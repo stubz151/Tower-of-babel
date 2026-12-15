@@ -174,6 +174,7 @@ FBabelSpellCaster UBabelSpellbookComponent::MakeCaster() const
 	}
 	const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
 	C.CadenceStacks = School == EBabelSpellSchool::Weaver ? Cadence.Current(Now) : 0;
+	C.Inflected = Inflected;
 	return C;
 }
 
@@ -254,10 +255,16 @@ bool UBabelSpellbookComponent::PrepareCast(int32 Page, FBabelWeaponArt& OutMove,
 		}
 	}
 
-	if (const FBabelSpellWord* W = BabelSpells::FindWord(OutWord); W && W->Element != EBabelSpellElement::Unity)
+	if (const FBabelSpellWord* W = BabelSpells::FindWord(OutWord))
 	{
-		LastElement = W->Element;
+		if (W->Element != EBabelSpellElement::Unity)
+		{
+			LastElement = W->Element;
+		}
+		// Wordsworn: the word charges the next weapon hits.
+		BabelImbues::OnWordCast(Loadout, ImbueState, W->Element);
 	}
+	SpokenWords.Add(OutWord);
 
 	// Wildmage: the page may turn into another word after it's spoken.
 	if (School == EBabelSpellSchool::Wildmage && Pages.IsValidIndex(Page) && CastRng.FRand() < BabelSpells::WildFluxChance)
@@ -357,6 +364,36 @@ void UBabelSpellbookComponent::OnSpellHit(int32 Damage, bool bKilled, EBabelReac
 			Owner->Heal(Damage * 0.2f);
 		}
 	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Imbues
+
+FBabelImbueProc UBabelSpellbookComponent::EvaluateImbues(const FBabelAttack& Attack, EBabelSpellElement VictimResidue, bool bVictimChilled)
+{
+	FBabelImbueHit Hit;
+	Hit.Kind = BabelImbues::KindOf(Attack);
+	Hit.VictimResidue = VictimResidue;
+	Hit.bVictimChilled = bVictimChilled;
+	Hit.Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+	if (const ABabelCharacter* Owner = GetBabelOwner())
+	{
+		const FBabelStats Stats = Owner->GetBuild() ? Owner->GetBuild()->GetFinalStats() : Owner->GetStats();
+		Hit.IntModifier = FBabelStats::Modifier(Stats.Intelligence);
+	}
+	FBabelImbueProc Proc = BabelImbues::Evaluate(Loadout, ImbueState, Hit);
+	if (Proc.WordCooldownRefund > 0.f)
+	{
+		for (TPair<FName, float>& Pair : WordReadyAt)
+		{
+			Pair.Value -= Proc.WordCooldownRefund;
+		}
+		for (float& ReadyAt : PageReadyAt)
+		{
+			ReadyAt -= Proc.WordCooldownRefund;
+		}
+	}
+	return Proc;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -569,11 +606,43 @@ TArray<FName> UBabelSpellbookComponent::RollRewardOptions(int32 Count, FRandomSt
 		{
 			if (!Pages.Contains(W.Id)) { Unknown.Add(W.Id); }
 		}
-		for (int32 i = 0; i < 2 && Unknown.Num() > 0; ++i)
+		for (int32 i = 0; i < 1 && Unknown.Num() > 0; ++i)
 		{
 			const int32 Pick = Rng.RandRange(0, Unknown.Num() - 1);
 			Out.Add(BabelSpells::WordOption(Unknown[Pick]));
 			Unknown.RemoveAt(Pick);
+		}
+	}
+	// One imbue for the weapon (new, or a rank on one you carry).
+	{
+		TArray<FName> Imbues;
+		for (const FBabelImbueDef& D : BabelImbues::Imbues())
+		{
+			const int32 Have = Loadout.RankOf(D.Imbue);
+			if (Have < BabelImbues::MaxRank)
+			{
+				Imbues.Add(D.Id);
+			}
+		}
+		if (Imbues.Num() > 0)
+		{
+			Out.Add(BabelSpells::ImbueOption(Imbues[Rng.RandRange(0, Imbues.Num() - 1)]));
+		}
+	}
+	// One Inflection, for a word you know (book) or have spoken (crafting), half the time.
+	{
+		TArray<FName> Words;
+		for (const FBabelSpellWord& W : BabelSpells::Words())
+		{
+			const bool bKnown = Crafts() ? SpokenWords.Contains(W.Id) : Pages.Contains(W.Id);
+			if (bKnown && !Inflected.Contains(W.Id))
+			{
+				Words.Add(W.Id);
+			}
+		}
+		if (Words.Num() > 0 && Out.Num() < Count && Rng.FRand() < 0.5f)
+		{
+			Out.Add(BabelSpells::InflectOption(Words[Rng.RandRange(0, Words.Num() - 1)]));
 		}
 	}
 	TArray<EBabelSpellPerk> Pool = BabelSpells::AvailablePerks(MakeCaster());
@@ -605,6 +674,21 @@ TArray<FName> UBabelSpellbookComponent::RollRewardOptions(int32 Count, FRandomSt
 
 bool UBabelSpellbookComponent::ApplyOption(FName Option, FRandomStream& Rng)
 {
+	const FName InflectWord = BabelSpells::ParseInflectOption(Option);
+	if (!InflectWord.IsNone())
+	{
+		if (Inflected.Contains(InflectWord))
+		{
+			return false;
+		}
+		Inflected.Add(InflectWord);
+		return true;
+	}
+	if (const FBabelImbueDef* Imbue = BabelImbues::FindById(BabelSpells::ParseImbueOption(Option)))
+	{
+		return BabelImbues::Equip(Loadout, Imbue->Imbue);
+	}
+
 	EBabelSpellSchool NewSchool;
 	EBabelSpellPerk Perk;
 	FName Word;

@@ -657,6 +657,23 @@ The new word's residue stays after a reaction, so words chain (frost, fire, fros
 
 There are 23 perks: syllable ranks for the crafting schools, four or five per school (for example Perfect Pitch, Fluxcraft, Chain Script, Red Tithe), and four shared "tongues", including **Spellblade** (weapon hits leave your last word's residue, so your blade sets up the reaction). Words cast through the same ability as skills, so they get cast poses (four new spell bodies: conjure, utter, inscribe, offering), hyper armor, echoes and telegraphs. Each word is one shape on the floor; the depth is in the order you speak them, never in more projectiles.
 
+## Imbues: magic in the weapon
+
+Your weapon has four imbue slots: light, heavy, dash strike, and the Rite (which ties steel to speech). Each holds one imbue with three ranks. Taking a new imbue for a slot replaces the old one; taking the same one again ranks it up. Shrines offer one imbue every time, next to your school's perks.
+
+| Slot | Imbues |
+| --- | --- |
+| Light | **Ember Edge** (every 3rd hit flares and Kindles), **Rime Edge** (chills; every 3rd Frosts), **Galecut** (every 3rd throws a wind slash down a lane, Stirred), **Stormthread** (every 4th arcs to 2-4 enemies nearby) |
+| Heavy | **Kiln Hammer** (a ring of fire around the body), **Glacier Fall** (+30-60% and a freeze on chilled bodies), **Thunderhead** (a lightning circle on the target a beat later), **Sunderweight** (2-4 stacks of sunder) |
+| Dash strike | **Cinder Trail** (burning ground under the target), **Mist Cut** (chills, Frosts, and gives a dash back every 3 s), **Tailcut** (+20-50%, throws the body, Stirred) |
+| Rite | **Wordsworn Steel** (each word charges your next 2-4 hits with its element and residue), **Steel Cadence** (every hit takes time off every word's cooldown), **Resonant Steel** (a weapon hit on a residue sets off its reaction) |
+
+Imbues use the same residue as words, so melee sets up spells and spells set up melee. A Galecut light leaves Stirred, and your next Ash word is an Updraft. Every imbue triggers on a hit you already landed, or makes at most one telegraphed shape.
+
+## Inflections (one big upgrade per word)
+
+Each word has an Inflection that changes how it works: Second Kiln (Kilnheart leaves burning ground), Deep Still, Slipstream (Tailwind comes back twice as fast), Twin Slag (Slagfall drops twice), Searing Line, Shatterglass, Whiteout (Rime Wind becomes a 140-degree arc), Cyclone, Twinned Veil, and The Name (Firstword +40%). Shrines offer one, half the time, for a word you know or have spoken.
+
 ## Monster manual
 
 Press M (the fight pauses). There is one page per denizen, guardian and the Architect: health, poise, speed, resistances by damage type, the trait, what it is weak to and what it shrugs off, every attack with its telegraph time, damage and how to answer it, and a spell tip naming the reaction that works best. Everything is derived from the enemy catalog and trait table (Data/BabelBestiary), so the manual cannot drift from the game.
@@ -674,6 +691,7 @@ and they wait for you at the Summit one level stronger, until you win a climb an
 | `Combat/BabelCombatTypes` | Stats, attack data, simple damage roll |
 | `Movement/BabelMoveFeel` | Dash curve, momentum carry, banking, skids, stick grace, camera look-ahead (pure, unit tested) |
 | `Magic/BabelSpells` | Syllables, the 10 words, reactions, schools, perks, stat tuning (pure, unit tested) |
+| `Magic/BabelImbues` | Weapon imbues: light, heavy, dash and Rite procs (pure, unit tested) |
 | `Magic/BabelSpellbookComponent` | A champion's magic for the run: voice, book, cooldowns, Cadence, glyphs, rewards |
 | `Data/BabelBestiary` | The monster manual's pages, derived from the catalog (unit tested) |
 | `Combat/BabelDice` | The full roll: dice augments, crits, proficiency, extra dice, defense curve (pure, unit tested) |

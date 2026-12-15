@@ -159,6 +159,8 @@ struct FBabelSpellCaster
 	int32 CadenceStacks = 0;
 	/** Bloodcaller: share of health missing, 0..1. */
 	float MissingHealth = 0.f;
+	/** Words with their Inflection (the big upgrade that changes how the word works). */
+	TArray<FName> Inflected;
 	/** Wildmage: power bonus carried by this page (Fluxcraft). */
 	float PageBonus = 0.f;
 	bool bSurge = false;
@@ -243,6 +245,15 @@ namespace BabelSpells
 	TOWEROFBABEL_API float ResidueDuration(const FBabelSpellCaster& Caster);
 	/** Multiplier on reaction damage for this caster. */
 	TOWEROFBABEL_API float ReactionBonus(const FBabelSpellCaster& Caster);
+
+	/** A word's Inflection: one big upgrade per word, in the spirit of a spell's late-game upgrade. */
+	TOWEROFBABEL_API FText InflectionName(FName WordId);
+	TOWEROFBABEL_API FText InflectionDescription(FName WordId);
+	TOWEROFBABEL_API FName InflectOption(FName WordId);
+	TOWEROFBABEL_API FName ImbueOption(FName ImbueId);
+	/** "Inflect.<Word>" or "Imbue.<Id>": the word or imbue id, or None. */
+	TOWEROFBABEL_API FName ParseInflectOption(FName Option);
+	TOWEROFBABEL_API FName ParseImbueOption(FName Option);
 
 	/** Reward option ids: "School.<Id>", "Perk.<Id>", "Word.<Id>". */
 	TOWEROFBABEL_API FName SchoolOption(EBabelSpellSchool School);

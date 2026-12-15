@@ -18,6 +18,7 @@
 #include "Combat/BabelSwingPose.h"
 #include "Combat/BabelHitReact.h"
 #include "Magic/BabelSpells.h"
+#include "Magic/BabelImbues.h"
 #include "BabelCharacter.generated.h"
 
 class UAbilitySystemComponent;
@@ -712,6 +713,8 @@ private:
 	float SpellResidueUntil = 0.f;
 	/** Residue, reactions and their splash after a word lands (or kills). */
 	void ApplySpellAftermath(ABabelCharacter* Attacker, const FBabelAttack& Attack, EBabelReaction Reaction, int32 Damage, bool bKilled);
+	/** What an attacker's weapon imbues do to this body after the hit: residue, statuses, areas, arcs, resonance. */
+	void ApplyImbueAftermath(ABabelCharacter* Attacker, const FBabelImbueProc& Proc, EBabelReaction Resonance, bool bKilled);
 	FBabelWeaponArt ActiveMove;
 	bool bMoveActive = false;
 	TArray<FBabelActiveBuff> ActiveBuffs;

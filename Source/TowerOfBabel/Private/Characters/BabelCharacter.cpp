@@ -2605,6 +2605,32 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 		Result.Final = FMath::RoundToInt(Result.Final * Spellbook->HeldGuardScale());
 	}
 
+	// Imbues: magic in the weapon. Only real weapon hits (not words, skills or the procs themselves).
+	FBabelImbueProc ImbueProc;
+	EBabelReaction ImbueResonance = EBabelReaction::None;
+	if (bSpellLanded && Attack.SpellElement == 0 && !Attack.bIsSkill && Attacker->Spellbook)
+	{
+		ImbueProc = Attacker->Spellbook->EvaluateImbues(Attack, GetSpellResidue(), StatusEffects.Has(EBabelStatus::Chill));
+		if (ImbueProc.BonusDamage > 0 || !FMath::IsNearlyEqual(ImbueProc.DamageScale, 1.f))
+		{
+			Result.Final = FMath::Max(0, FMath::RoundToInt((Result.Final + ImbueProc.BonusDamage) * ImbueProc.DamageScale));
+		}
+		if (ImbueProc.ResonanceScale > 0.f)
+		{
+			// Resonant Steel: the blade answers the residue like Firstword would, at a share of the bonus.
+			ImbueResonance = BabelSpells::React(GetSpellResidue(), EBabelSpellElement::Unity);
+			if (ImbueResonance != EBabelReaction::None)
+			{
+				const float Bonus = (BabelSpells::Reaction(ImbueResonance).DamageScale - 1.f + 0.3f) * ImbueProc.ResonanceScale;
+				Result.Final = FMath::RoundToInt(Result.Final * (1.f + Bonus));
+			}
+		}
+		if (ImbueProc.Fired())
+		{
+			Roll.Notes.Add(FString::Join(ImbueProc.Notes, TEXT(", ")));
+		}
+	}
+
 	// The victim's own rules: a front plate, a phased shade, a wisp shield, a cracked carapace.
 	const float TraitScale = ScaleIncomingDamage(Attacker, Attack, Result.Type, bFrontal);
 	if (!FMath::IsNearlyEqual(TraitScale, 1.f))
@@ -2637,6 +2663,10 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 	if (bSpellLanded && Attack.SpellElement != 0)
 	{
 		ApplySpellAftermath(Attacker, Attack, SpellReaction, Result.Final, Outcome == EBabelHitOutcome::Killed);
+	}
+	if (ImbueProc.Fired() || ImbueProc.WordCooldownRefund > 0.f)
+	{
+		ApplyImbueAftermath(Attacker, ImbueProc, ImbueResonance, Outcome == EBabelHitOutcome::Killed);
 	}
 	else if (bSpellLanded && !Attack.bIsSkill && Outcome != EBabelHitOutcome::Killed && Attacker->Spellbook
 		&& Attacker->Spellbook->GetSpellbladeElement() != EBabelSpellElement::None)
@@ -2841,6 +2871,112 @@ void ABabelCharacter::ApplySpellAftermath(ABabelCharacter* Attacker, const FBabe
 	if (Book)
 	{
 		Book->OnSpellHit(Damage, bKilled, Reaction);
+	}
+}
+
+void ABabelCharacter::ApplyImbueAftermath(ABabelCharacter* Attacker, const FBabelImbueProc& Proc, EBabelReaction Resonance, bool bKilled)
+{
+	if (!Attacker)
+	{
+		return;
+	}
+	const float HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	const FVector Here = GetActorLocation();
+	const FVector Feet = Here - FVector(0.f, 0.f, HalfHeight - 2.f);
+
+	// Resonant Steel sets off the reaction (and spends the residue) through the same code as a word.
+	if (Resonance != EBabelReaction::None)
+	{
+		FBabelAttack Unity;
+		Unity.SpellElement = static_cast<uint8>(EBabelSpellElement::Unity);
+		ApplySpellAftermath(Attacker, Unity, Resonance, 0, bKilled);
+	}
+	if (!bKilled)
+	{
+		if (Proc.Residue != EBabelSpellElement::None && Proc.Residue != EBabelSpellElement::Unity)
+		{
+			SpellResidue = Proc.Residue;
+			SpellResidueUntil = GetWorld()->GetTimeSeconds() + (Attacker->Spellbook ? Attacker->Spellbook->GetResidueDuration() : BabelSpells::ResidueSeconds);
+		}
+		if (Proc.Status != EBabelStatus::None && Proc.StatusStacks > 0)
+		{
+			StatusEffects.Apply(Proc.Status, Proc.StatusStacks);
+		}
+		if (Proc.FreezeSeconds > 0.f)
+		{
+			GetCharacterMovement()->StopMovementImmediately();
+			BeginStagger(Proc.FreezeSeconds);
+			Popup(TEXT("FROZEN"), FString(), FLinearColor(0.6f, 0.85f, 1.f));
+		}
+		if (Proc.Knockback > 0.f)
+		{
+			const FVector Away = ((Here - Attacker->GetActorLocation()) * FVector(1.f, 1.f, 0.f)).GetSafeNormal();
+			LaunchCharacter(Away * Proc.Knockback + FVector(0.f, 0.f, 150.f), true, true);
+		}
+	}
+	if (Proc.bRefundDash)
+	{
+		Attacker->RefundDashCharges(1);
+	}
+
+	// One telegraphed shape: a ring of fire, a lightning circle, a wind slash, burning ground.
+	if (Proc.Area.bSet)
+	{
+		const FVector AttackerFeet = Attacker->GetActorLocation() - FVector(0.f, 0.f, Attacker->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - 2.f);
+		const FVector At = Proc.Area.bAtVictim ? Feet : AttackerFeet;
+		const float Yaw = Proc.Area.bAtVictim ? Attacker->GetActorRotation().Yaw : ((Feet - AttackerFeet) * FVector(1.f, 1.f, 0.f)).Rotation().Yaw;
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Params.Owner = Attacker;
+		if (ABabelTelegraphActor* T = GetWorld()->SpawnActor<ABabelTelegraphActor>(ABabelTelegraphActor::StaticClass(), At, FRotator(0.f, Yaw, 0.f), Params))
+		{
+			T->Setup(Proc.Area.Shape, Proc.Area.Delay, Proc.Area.Hit, Attacker, Attacker->GetTeam(), EBabelTelegraphStyle::Ally, /*bAutoDetonate*/ true, Proc.Area.Linger);
+			if (Proc.Area.Linger > 0.f)
+			{
+				FBabelAttack Tick = Proc.Area.Hit;
+				Tick.Knockback = 0.f;
+				Tick.bNoHitStop = true;
+				T->SetLingerHit(Tick);
+			}
+		}
+	}
+
+	// Stormthread: a short arc to a few bodies nearby. Each arc is a skill hit, so it never procs again.
+	if (Proc.ChainTargets > 0)
+	{
+		TArray<ABabelCharacter*> Near;
+		for (TActorIterator<ABabelCharacter> It(GetWorld()); It; ++It)
+		{
+			ABabelCharacter* Other = *It;
+			if (Other != this && !Other->IsDead() && Other->GetTeam() != Attacker->GetTeam()
+				&& FVector::DistSquared2D(Other->GetActorLocation(), Here) <= FMath::Square(Proc.ChainRadius))
+			{
+				Near.Add(Other);
+			}
+		}
+		Near.Sort([Here](const ABabelCharacter& A, const ABabelCharacter& B)
+		{
+			return FVector::DistSquared2D(A.GetActorLocation(), Here) < FVector::DistSquared2D(B.GetActorLocation(), Here);
+		});
+		FBabelAttack Arc;
+		Arc.DisplayName = NSLOCTEXT("Babel", "Stormthread", "Stormthread");
+		Arc.BaseDamage = Proc.ChainDamage;
+		Arc.DiceCount = 0;
+		Arc.DamageType = EBabelDamageType::Mystical;
+		Arc.PoiseDamage = 8.f;
+		Arc.Knockback = 60.f;
+		Arc.bIsSkill = true;
+		Arc.bUnparryable = true;
+		Arc.bNoHitStop = true;
+		for (int32 i = 0; i < Near.Num() && i < Proc.ChainTargets; ++i)
+		{
+			Near[i]->ReceiveHit(Attacker, Arc, &Here);
+			if (bDrawCombatDebug)
+			{
+				DrawDebugLine(GetWorld(), Here, Near[i]->GetActorLocation(), FColor(170, 140, 255), false, 0.25f, 0, 3.f);
+			}
+		}
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::BlinkIn, Here, 0.7f, 1.4f);
 	}
 }
 

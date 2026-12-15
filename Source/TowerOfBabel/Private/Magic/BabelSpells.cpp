@@ -292,6 +292,46 @@ namespace
 
 	int32 Mod(const FBabelStats& S, EBabelStat Stat) { return FBabelStats::Modifier(S.Get(Stat)); }
 
+	struct FInflection
+	{
+		FName Word;
+		FText Name;
+		FText Description;
+	};
+
+	const TArray<FInflection>& Inflections()
+	{
+		static const TArray<FInflection> L = {
+			{ "Kilnheart", LOCTEXT("InfKiln", "Second Kiln"), LOCTEXT("InfKilnD", "Kilnheart is 15% wider and leaves the floor burning for 2.5s.") },
+			{ "Stillwater", LOCTEXT("InfStill", "Deep Still"), LOCTEXT("InfStillD", "Stillwater lasts 5s, chills three times as deep and wards you for 40.") },
+			{ "Tailwind", LOCTEXT("InfTail", "Slipstream"), LOCTEXT("InfTailD", "Tailwind comes back twice as fast and the speed lasts 4s at +40%.") },
+			{ "Slagfall", LOCTEXT("InfSlag", "Twin Slag"), LOCTEXT("InfSlagD", "A second fall lands on the same spot 0.8s later, just as hard.") },
+			{ "Flarelance", LOCTEXT("InfFlare", "Searing Line"), LOCTEXT("InfFlareD", "The lance leaves its lane burning for 2s and burns twice as deep.") },
+			{ "GlassCoffin", LOCTEXT("InfGlass", "Shatterglass"), LOCTEXT("InfGlassD", "The coffin is 60% wider and its crack hits half again as hard.") },
+			{ "RimeWind", LOCTEXT("InfRime", "Whiteout"), LOCTEXT("InfRimeD", "Rime Wind blows in a 140-degree arc, chills 3 deep and hardens you for 3s.") },
+			{ "DustDevil", LOCTEXT("InfDust", "Cyclone"), LOCTEXT("InfDustD", "Dust Devil hangs for 4s and is 30% wider.") },
+			{ "VeilStep", LOCTEXT("InfVeil", "Twinned Veil"), LOCTEXT("InfVeilD", "The cold burst goes off twice and you're hardened for 45 instead of 30.") },
+			{ "Firstword", LOCTEXT("InfFirst", "The Name"), LOCTEXT("InfFirstD", "Firstword hits 40% harder down a 30% wider lane.") },
+		};
+		return L;
+	}
+
+	/** Applies a word's Inflection to its base move (before stats). */
+	void ApplyInflection(FName WordId, FBabelWeaponArt& M, float& Power, float& Size, float& CooldownScale)
+	{
+		const FString W = WordId.ToString();
+		if (W == TEXT("Kilnheart")) { M.Shape.Radius *= 1.15f; M.LingerSeconds = 2.5f; }
+		else if (W == TEXT("Stillwater")) { M.LingerSeconds = 5.f; M.Hit.OnHitStatus.Stacks = 3; M.Buff.DefenseBonus = 40.f; M.Buff.Duration = 5.f; }
+		else if (W == TEXT("Tailwind")) { CooldownScale *= 0.5f; M.Buff.Duration = 4.f; M.Buff.MoveSpeedScale = 1.4f; }
+		else if (W == TEXT("Slagfall")) { M.bEcho = true; M.EchoDelay = 0.8f; M.EchoDamageScale = 1.f; }
+		else if (W == TEXT("Flarelance")) { M.LingerSeconds = 2.f; M.Hit.OnHitStatus.Stacks = 2; }
+		else if (W == TEXT("GlassCoffin")) { M.Shape.Radius *= 1.6f; M.EchoDamageScale = 1.5f; }
+		else if (W == TEXT("RimeWind")) { M.Shape.ConeHalfAngle = 70.f; M.Hit.OnHitStatus.Stacks = 3; M.Buff.Label = M.Name; M.Buff.Duration = 3.f; M.Buff.DefenseBonus = 20.f; }
+		else if (W == TEXT("DustDevil")) { M.LingerSeconds = 4.f; M.Shape.Width *= 1.3f; }
+		else if (W == TEXT("VeilStep")) { M.bEcho = true; M.EchoDelay = 0.5f; M.EchoDamageScale = 1.f; M.Buff.DefenseBonus = 45.f; }
+		else if (W == TEXT("Firstword")) { Power *= 1.4f; M.Shape.Width *= 1.3f; }
+	}
+
 	void ScaleShape(FBabelShapeParams& Shape, float Size)
 	{
 		Shape.Radius *= Size;
@@ -494,6 +534,10 @@ namespace BabelSpells
 		float Haste = T.Haste;
 		float CooldownScale = 1.f;
 		int32 ExtraChill = 0;
+		if (C.Inflected.Contains(WordId))
+		{
+			ApplyInflection(WordId, Out, Power, Size, CooldownScale);
+		}
 
 		// Syllable ranks: only the crafting schools grow them, and only the syllables in this word count.
 		if (bCrafts)
@@ -596,6 +640,41 @@ namespace BabelSpells
 			Out.Hit.DisplayName = Out.Name;
 		}
 		return true;
+	}
+
+	FText InflectionName(FName WordId)
+	{
+		const FInflection* F = Inflections().FindByPredicate([WordId](const FInflection& X) { return X.Word == WordId; });
+		return F ? F->Name : FText::GetEmpty();
+	}
+
+	FText InflectionDescription(FName WordId)
+	{
+		const FInflection* F = Inflections().FindByPredicate([WordId](const FInflection& X) { return X.Word == WordId; });
+		return F ? F->Description : FText::GetEmpty();
+	}
+
+	FName InflectOption(FName WordId) { return FName(*FString::Printf(TEXT("Inflect.%s"), *WordId.ToString())); }
+	FName ImbueOption(FName ImbueId) { return FName(*FString::Printf(TEXT("Imbue.%s"), *ImbueId.ToString())); }
+
+	namespace
+	{
+		FName ParsePrefixed(FName Option, const TCHAR* Prefix)
+		{
+			FString Kind, Rest;
+			return Option.ToString().Split(TEXT("."), &Kind, &Rest) && Kind == Prefix ? FName(*Rest) : NAME_None;
+		}
+	}
+
+	FName ParseInflectOption(FName Option)
+	{
+		const FName W = ParsePrefixed(Option, TEXT("Inflect"));
+		return FindWord(W) ? W : NAME_None;
+	}
+
+	FName ParseImbueOption(FName Option)
+	{
+		return ParsePrefixed(Option, TEXT("Imbue"));
 	}
 
 	FName SchoolOption(EBabelSpellSchool In) { return FName(*FString::Printf(TEXT("School.%s"), *School(In).Id.ToString())); }

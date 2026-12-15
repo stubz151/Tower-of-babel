@@ -458,8 +458,8 @@ void ABabelHUD::DrawSpellBar(ABabelCharacter* Champion, float SW, float SH)
 	}
 	const FBabelSchoolDef& School = BabelSpells::School(Book->GetSchool());
 	const float X = 24.f;
-	float Y = SH - 250.f;
-	DrawRect(Soot, X - 8.f, Y - 8.f, 330.f, 150.f);
+	float Y = SH - 320.f;
+	DrawRect(Soot, X - 8.f, Y - 8.f, 360.f, 215.f);
 	DrawText(School.Name.ToString().ToUpper(), School.Color, X, Y, GEngine->GetSmallFont());
 	Y += 18.f;
 
@@ -522,6 +522,22 @@ void ABabelHUD::DrawSpellBar(ABabelCharacter* Champion, float SW, float SH)
 			if (Cd > 0.f) { Line += FString::Printf(TEXT("  %.1fs"), Cd); }
 			DrawText(Line, Cd > 0.f ? Dim : BabelSpells::ElementColor(W->Element), X, Y, GEngine->GetSmallFont());
 			Y += 16.f;
+		}
+	}
+
+	// The weapon's imbues, one line each.
+	for (int32 s = 0; s < static_cast<int32>(EBabelImbueSlot::Count); ++s)
+	{
+		const EBabelImbueSlot Slot = static_cast<EBabelImbueSlot>(s);
+		if (const FBabelImbueDef* D = BabelImbues::Find(Book->GetLoadout().In(Slot)))
+		{
+			FString Line = FString::Printf(TEXT("%s: %s %d"), *BabelImbues::SlotName(Slot), *D->Name.ToString(), Book->GetLoadout().RankIn(Slot));
+			if (D->Imbue == EBabelImbue::Wordsworn && Book->GetImbueState().WordswornCharges > 0)
+			{
+				Line += FString::Printf(TEXT("  (%d charged)"), Book->GetImbueState().WordswornCharges);
+			}
+			DrawText(Line, D->Element != EBabelSpellElement::None ? BabelSpells::ElementColor(D->Element) : Dim, X, Y, GEngine->GetSmallFont());
+			Y += 14.f;
 		}
 	}
 
@@ -1250,6 +1266,29 @@ void ABabelHUD::DrawReward(ABabelCharacter* Champion, float SW, float SH)
 			: FString::Printf(TEXT("%s  -  CHOOSE A SPELLCRAFT"), Book ? *BabelSpells::School(Book->GetSchool()).Name.ToString().ToUpper() : TEXT("MAGIC"));
 		for (const FName& Option : Step->Options)
 		{
+			const FName Inflect = BabelSpells::ParseInflectOption(Option);
+			if (!Inflect.IsNone())
+			{
+				const FBabelSpellWord* W = BabelSpells::FindWord(Inflect);
+				Names.Add(FString::Printf(TEXT("INFLECTION  %s"), *BabelSpells::InflectionName(Inflect).ToString()));
+				Lines1.Add(BabelSpells::InflectionDescription(Inflect).ToString());
+				Lines2.Add(W ? FString::Printf(TEXT("changes %s for good"), *W->Name.ToString()) : FString());
+				Colors.Add(W ? BabelSpells::ElementColor(W->Element) : Gold);
+				continue;
+			}
+			if (const FBabelImbueDef* Imbue = BabelImbues::FindById(BabelSpells::ParseImbueOption(Option)))
+			{
+				const int32 Have = Book ? Book->GetLoadout().RankOf(Imbue->Imbue) : 0;
+				const EBabelImbue Current = Book ? Book->GetLoadout().In(Imbue->Slot) : EBabelImbue::None;
+				const FBabelImbueDef* Replaced = Current != Imbue->Imbue ? BabelImbues::Find(Current) : nullptr;
+				Names.Add(Have > 0 ? FString::Printf(TEXT("IMBUE  %s  %d > %d"), *Imbue->Name.ToString(), Have, Have + 1)
+					: FString::Printf(TEXT("IMBUE  %s"), *Imbue->Name.ToString()));
+				Lines1.Add(BabelImbues::Describe(Imbue->Imbue, Have + 1));
+				Lines2.Add(FString::Printf(TEXT("%s attacks%s"), *BabelImbues::SlotName(Imbue->Slot),
+					Replaced ? *FString::Printf(TEXT("  -  replaces %s"), *Replaced->Name.ToString()) : TEXT("")));
+				Colors.Add(Imbue->Element != EBabelSpellElement::None ? BabelSpells::ElementColor(Imbue->Element) : FLinearColor(0.8f, 0.75f, 1.f));
+				continue;
+			}
 			EBabelSpellSchool School;
 			EBabelSpellPerk Perk;
 			FName WordId;
