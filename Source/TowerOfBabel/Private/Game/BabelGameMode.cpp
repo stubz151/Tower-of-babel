@@ -25,6 +25,7 @@
 #include "TimerManager.h"
 #include "TowerOfBabel.h"
 #include "UI/BabelHUD.h"
+#include "Combat/BabelDisciplineComponent.h"
 
 #define LOCTEXT_NAMESPACE "BabelGameMode"
 
@@ -1456,6 +1457,36 @@ void ABabelGameMode::ChooseOption(int32 Index)
 		}
 		break;
 
+	case EBabelRewardKind::Discipline:
+		if (Step.Options.IsValidIndex(Index) && Player->GetDiscipline())
+		{
+			UBabelDisciplineComponent* Way = Player->GetDiscipline();
+			bAccepted = Way->ApplyOption(Step.Options[Index]);
+			if (bAccepted)
+			{
+				EBabelForm Form;
+				EBabelTechnique Technique;
+				EBabelVow Vow;
+				BabelDiscipline::ParseOption(Step.Options[Index], Form, Technique, Vow);
+				const FBabelDisciplineLoadout& L = Way->GetLoadout();
+				if (const FBabelFormDef* F = BabelDiscipline::Find(Form))
+				{
+					ReportCombat(FString::Printf(TEXT("FORM  %s %d: %s"), *F->Name.ToString(), L.FormRank, *BabelDiscipline::DescribeForm(Form, L.FormRank)));
+				}
+				else if (const FBabelTechniqueDef* T = BabelDiscipline::Find(Technique))
+				{
+					ReportCombat(FString::Printf(TEXT("TECHNIQUE  %s %d (block + light, %d breath): %s"), *T->Name.ToString(), L.TechniqueRank,
+						FMath::RoundToInt(Way->GetTechniqueCost()), *BabelDiscipline::DescribeTechnique(Technique, L.TechniqueRank)));
+				}
+				else if (const FBabelVowDef* V = BabelDiscipline::Find(Vow))
+				{
+					ReportCombat(FString::Printf(TEXT("VOW  %s: %s"), *V->Name.ToString(), *V->Description.ToString()));
+				}
+				UBabelAudioSubsystem::Play(this, EBabelSoundCue::RewardPick, FVector::ZeroVector, 1.1f);
+			}
+		}
+		break;
+
 	case EBabelRewardKind::Mastery:
 		if (Step.Options.IsValidIndex(Index))
 		{
@@ -1570,6 +1601,17 @@ void ABabelGameMode::BeginSkillShrine()
 			if (Spell.Options.Num())
 			{
 				RewardQueue.Add(Spell);
+			}
+		}
+		// The body's path: a Form to end your chains, a Technique to spend breath, a Vow to live by.
+		if (Player->GetDiscipline())
+		{
+			FBabelRewardStep Way;
+			Way.Kind = EBabelRewardKind::Discipline;
+			RollStepOptions(Way, Build);
+			if (Way.Options.Num())
+			{
+				RewardQueue.Add(Way);
 			}
 		}
 	}
@@ -1687,6 +1729,12 @@ void ABabelGameMode::RollStepOptions(FBabelRewardStep& Step, UBabelBuildComponen
 			Step.Options = Player->GetSpellbook()->RollRewardOptions(4, RunRng);
 		}
 		break;
+	case EBabelRewardKind::Discipline:
+		if (const ABabelCharacter* Player = GetPlayerChampion(); Player && Player->GetDiscipline())
+		{
+			Step.Options = Player->GetDiscipline()->RollRewardOptions(4, RunRng);
+		}
+		break;
 	case EBabelRewardKind::Skill:
 	{
 		// Quick Study shows one more (the cards only go up to 4).
@@ -1721,7 +1769,8 @@ bool ABabelGameMode::CanRerollCurrent() const
 		return false;
 	}
 	const EBabelRewardKind Kind = RewardQueue[0].Kind;
-	return Kind == EBabelRewardKind::Augment || Kind == EBabelRewardKind::Skill || Kind == EBabelRewardKind::Gear;
+	return Kind == EBabelRewardKind::Augment || Kind == EBabelRewardKind::Skill || Kind == EBabelRewardKind::Gear
+		|| Kind == EBabelRewardKind::Discipline;
 }
 
 void ABabelGameMode::RerollCurrent()

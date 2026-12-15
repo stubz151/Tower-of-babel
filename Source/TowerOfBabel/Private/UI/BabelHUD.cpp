@@ -22,6 +22,8 @@
 #include "Data/BabelEconomyCatalog.h"
 #include "Progression/BabelIntrinsics.h"
 #include "Game/BabelGameMode.h"
+#include "Combat/BabelDisciplineComponent.h"
+#include "Combat/BabelAttackControls.h"
 #include "Progression/BabelBuildComponent.h"
 #include "GameFramework/PlayerController.h"
 
@@ -410,6 +412,8 @@ void ABabelHUD::DrawHUD()
 	if (PlayerChar && !bShowManual)
 	{
 		DrawSpellBar(PlayerChar, SW, SH);
+		DrawDiscipline(PlayerChar, SW, SH);
+		DrawChargeMeter(PlayerChar);
 	}
 	if (bShowManual)
 	{
@@ -447,6 +451,90 @@ TArray<FString> ABabelHUD::Wrap(const FString& Text, float Width)
 		Lines.Add(Line);
 	}
 	return Lines;
+}
+
+void ABabelHUD::DrawDiscipline(ABabelCharacter* Champion, float SW, float SH)
+{
+	const UBabelDisciplineComponent* Way = Champion->GetDiscipline();
+	if (!Way || !Way->HasDiscipline())
+	{
+		return;
+	}
+	const FBabelDisciplineLoadout& L = Way->GetLoadout();
+	const float X = 24.f;
+	float Y = SH - 440.f;
+	DrawRect(Soot, X - 8.f, Y - 8.f, 360.f, 108.f);
+
+	// Breath: a bar with the half mark (where vows wake) and the technique's cost notched in.
+	const float BarW = 300.f;
+	const FLinearColor BreathColor = Way->GetBreath() >= BabelDiscipline::MaxBreath ? FLinearColor(1.f, 0.95f, 0.7f) : FLinearColor(0.85f, 0.75f, 0.5f);
+	DrawText(TEXT("BREATH"), Dim, X, Y, GEngine->GetSmallFont());
+	DrawRect(Iron, X + 58.f, Y + 3.f, BarW, 10.f);
+	DrawRect(BreathColor, X + 58.f, Y + 3.f, BarW * Way->GetBreathFraction(), 10.f);
+	DrawRect(Bone, X + 58.f + BarW * (BabelDiscipline::VowThreshold / BabelDiscipline::MaxBreath) - 1.f, Y + 1.f, 2.f, 14.f);
+	if (Way->HasTechnique())
+	{
+		const float CostX = X + 58.f + BarW * FMath::Clamp(Way->GetTechniqueCost() / BabelDiscipline::MaxBreath, 0.f, 1.f);
+		DrawRect(Way->CanAffordTechnique() ? Gold : Ember, CostX - 1.f, Y - 1.f, 2.f, 18.f);
+	}
+	Y += 22.f;
+
+	if (const FBabelFormDef* F = BabelDiscipline::Find(L.Form))
+	{
+		DrawText(FString::Printf(TEXT("FORM  %s %d  -  every chain's last blow"), *F->Name.ToString(), L.FormRank), F->Color, X, Y, GEngine->GetSmallFont());
+		Y += 16.f;
+	}
+	if (const FBabelTechniqueDef* T = BabelDiscipline::Find(L.Technique))
+	{
+		const bool bReady = Way->CanAffordTechnique();
+		DrawText(FString::Printf(TEXT("BLOCK + LIGHT  %s %d  -  %d breath%s"), *T->Name.ToString(), L.TechniqueRank, FMath::RoundToInt(Way->GetTechniqueCost()),
+			bReady ? TEXT("  READY") : TEXT("")), bReady ? T->Color : Dim, X, Y, GEngine->GetSmallFont());
+		Y += 16.f;
+	}
+	if (const FBabelVowDef* V = BabelDiscipline::Find(L.Vow))
+	{
+		const bool bAwake = Way->GetBreath() >= BabelDiscipline::VowThreshold || L.Vow == EBabelVow::OpenEye;
+		DrawText(V->Name.ToString(), bAwake ? V->Color : Dim, X, Y, GEngine->GetSmallFont());
+		Y += 16.f;
+	}
+	if (const ABabelCharacter* Tolled = Way->GetTolled())
+	{
+		DrawText(FString::Printf(TEXT("TOLL  %d stored  -  rings in %.1fs"), Way->GetTollStored(), Way->GetTollTimeLeft()), Gold, X, Y, GEngine->GetSmallFont());
+		// And over the marked body itself, so you know who to keep hitting.
+		const FVector S = Project(Tolled->GetActorLocation() + FVector(0.f, 0.f, 170.f));
+		if (S.Z > 0.f)
+		{
+			DrawCentered(FString::Printf(TEXT("TOLL %d"), Way->GetTollStored()), Gold, S.X, S.Y, GEngine->GetSmallFont());
+		}
+	}
+}
+
+void ABabelHUD::DrawChargeMeter(ABabelCharacter* Champion)
+{
+	if (!Champion->IsChargingHeavy())
+	{
+		return;
+	}
+	const FVector S = Project(Champion->GetActorLocation() - FVector(0.f, 0.f, 110.f));
+	if (S.Z <= 0.f)
+	{
+		return;
+	}
+	const float W = 90.f;
+	const float X = S.X - W * 0.5f;
+	const float Y = S.Y + 12.f;
+	const float Meter = Champion->GetHeavyChargeMeter();
+	const bool bGleam = Champion->IsHeavyChargeGleaming();
+	DrawRect(Soot, X - 2.f, Y - 2.f, W + 4.f, 10.f);
+	const FLinearColor Fill = bGleam ? FLinearColor(1.f, 0.97f, 0.75f) : (Meter >= 1.f ? FLinearColor(1.f, 0.6f, 0.25f) : (Meter >= 0.5f ? Gold : Bone));
+	DrawRect(Fill, X, Y, W * Meter, 6.f);
+	// The two marks: Charged at half, Full at the end.
+	DrawRect(Iron, X + W * 0.5f - 1.f, Y - 3.f, 2.f, 12.f);
+	DrawRect(Iron, X + W - 1.f, Y - 3.f, 2.f, 12.f);
+	if (bGleam)
+	{
+		DrawCentered(TEXT("NOW"), FLinearColor(1.f, 0.97f, 0.75f), S.X, Y + 10.f, GEngine->GetSmallFont());
+	}
 }
 
 void ABabelHUD::DrawSpellBar(ABabelCharacter* Champion, float SW, float SH)
@@ -1332,6 +1420,54 @@ void ABabelHUD::DrawReward(ABabelCharacter* Champion, float SW, float SH)
 				Lines1.Add(W->Description.ToString());
 				Lines2.Add(Footer);
 				Colors.Add(BabelSpells::ElementColor(W->Element));
+			}
+		}
+		break;
+	}
+
+	case EBabelRewardKind::Discipline:
+	{
+		const UBabelDisciplineComponent* Way = Champion->GetDiscipline();
+		const FBabelDisciplineLoadout Have = Way ? Way->GetLoadout() : FBabelDisciplineLoadout();
+		Title = Have.HasAny() ? FString(TEXT("THE OPEN HAND  -  DEEPEN YOUR DISCIPLINE")) : FString(TEXT("THE OPEN HAND  -  CHOOSE HOW YOU FIGHT"));
+		for (const FName& Option : Step->Options)
+		{
+			EBabelForm Form;
+			EBabelTechnique Technique;
+			EBabelVow Vow;
+			if (!BabelDiscipline::ParseOption(Option, Form, Technique, Vow))
+			{
+				continue;
+			}
+			if (const FBabelFormDef* F = BabelDiscipline::Find(Form))
+			{
+				const bool bRankUp = Have.Form == Form;
+				const int32 Next = bRankUp ? FMath::Min(BabelDiscipline::MaxRank, Have.FormRank + 1) : 1;
+				const FBabelFormDef* Old = BabelDiscipline::Find(Have.Form);
+				Names.Add(bRankUp ? FString::Printf(TEXT("FORM  %s  %d > %d"), *F->Name.ToString(), Have.FormRank, Next) : FString::Printf(TEXT("FORM  %s"), *F->Name.ToString()));
+				Lines1.Add(BabelDiscipline::DescribeForm(Form, Next));
+				Lines2.Add(!bRankUp && Old ? FString::Printf(TEXT("chain finisher  -  replaces %s"), *Old->Name.ToString()) : FString(TEXT("chain finisher")));
+				Colors.Add(F->Color);
+			}
+			else if (const FBabelTechniqueDef* T = BabelDiscipline::Find(Technique))
+			{
+				const bool bRankUp = Have.Technique == Technique;
+				const int32 Next = bRankUp ? FMath::Min(BabelDiscipline::MaxRank, Have.TechniqueRank + 1) : 1;
+				const FBabelTechniqueDef* Old = BabelDiscipline::Find(Have.Technique);
+				Names.Add(bRankUp ? FString::Printf(TEXT("TECHNIQUE  %s  %d > %d"), *T->Name.ToString(), Have.TechniqueRank, Next)
+					: FString::Printf(TEXT("TECHNIQUE  %s"), *T->Name.ToString()));
+				Lines1.Add(BabelDiscipline::DescribeTechnique(Technique, Next));
+				Lines2.Add(FString::Printf(TEXT("block + light  -  %d breath%s"), FMath::RoundToInt(BabelDiscipline::TechniqueCost(Technique, Have.Vow)),
+					!bRankUp && Old ? *FString::Printf(TEXT("  -  replaces %s"), *Old->Name.ToString()) : TEXT("")));
+				Colors.Add(T->Color);
+			}
+			else if (const FBabelVowDef* V = BabelDiscipline::Find(Vow))
+			{
+				const FBabelVowDef* Old = BabelDiscipline::Find(Have.Vow);
+				Names.Add(FString::Printf(TEXT("VOW  %s"), *V->Name.ToString()));
+				Lines1.Add(V->Description.ToString());
+				Lines2.Add(Old ? FString::Printf(TEXT("breaks %s"), *Old->Name.ToString()) : FString(TEXT("one vow at a time")));
+				Colors.Add(V->Color);
 			}
 		}
 		break;

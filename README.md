@@ -32,8 +32,9 @@ Run the tests (damage, dice augments, defense curve, catalog integrity, builds a
 | Action | Keyboard / mouse | Gamepad |
 | --- | --- | --- |
 | Move | WASD | Left stick |
-| Light attack (3-hit chain) | Left mouse | RB |
-| Heavy attack (hyper armor) | Right mouse | RT |
+| Light attack (3-hit chain; hold to keep swinging) | Left mouse | RB |
+| Heavy attack (hold to charge, release on the gleam) | Right mouse | RT |
+| Discipline technique (spends breath) | Hold Left Shift + left mouse | Hold LB + RB |
 | Dash (i-frames, charges) | Space | B |
 | Sprint | Hold Space (after the roll) | Hold B |
 | Block, tap to parry | Hold Left Shift | Hold LB |
@@ -674,6 +675,44 @@ Imbues use the same residue as words, so melee sets up spells and spells set up 
 
 Each word has an Inflection that changes how it works: Second Kiln (Kilnheart leaves burning ground), Deep Still, Slipstream (Tailwind comes back twice as fast), Twin Slag (Slagfall drops twice), Searing Line, Shatterglass, Whiteout (Rime Wind becomes a 140-degree arc), Cyclone, Twinned Veil, and The Name (Firstword +40%). Shrines offer one, half the time, for a word you know or have spoken.
 
+## Attack controls
+
+Three changes make the hands feel like the best isometric action games:
+
+- **Charged heavy.** Hold heavy to coil (you walk at 45% speed and the body winds back). Let go early for the plain heavy. Past the first mark it's Charged (x1.35 damage, +15% reach), past the second it's Full (x1.75, +30% reach, hyper armor, a faster swing because the coil already happened). Let go inside the short gleam right after Full (a bright sting plays and the meter under you says NOW) for a **Perfect** release: x1.25 on top, a quicker recovery and 18 stamina back. Hold too long (1.7 s) and it fires by itself without the Perfect bonus. DEX charges faster (+6% per modifier, 0.8x to 1.4x). Getting hit, dodging or casting drops the coil.
+- **Hold light to keep swinging.** Each swing still waits for its own chain window, so holding is never faster than good timing.
+- **The swing goes where you aim.** Aim assist only bends a swing onto an enemy within 35 degrees of your stick, so you can choose who to hit. Locked on, swings always go to the target.
+
+All rules live in `Combat/BabelAttackControls` and are unit tested.
+
+## Disciplines: the Open Hand
+
+A martial path learned at the shrines, whatever weapon you hold. Every shrine offers four cards: the first visit gives two Forms and two Techniques; after that, ranks for what you have, a Vow, and roads not taken.
+
+**Breath** (0 to 100) is the resource. Landed swings fill it (6, +2 per extra body, finishers double, heavies +2, kills +5), a perfect dodge gives 25 and a parry 30. It drains when you stop fighting for 4 seconds.
+
+**Forms** rewrite the last blow of your light chain (one at a time, ranks 1 to 3):
+
+| Form | The finisher |
+| --- | --- |
+| Riverhand | Three quick strikes, then you glide to 1/2/3 more enemies nearby and strike each |
+| Bellpalm | A crushing palm; a wave rolls 260/300/340 cm out from the one you hit (50/65/80%) |
+| Kestrel Knee | A flying knee that crosses 320/380/440 cm, staggers hard and hands a dash back |
+| Emberstep | Sure burn (2/3/4 stacks) that jumps to every enemy standing close |
+
+**Techniques** spend breath with light while holding block ("from guard, strike"):
+
+| Technique | Breath | What it does |
+| --- | --- | --- |
+| Hundred Strides | 60 | Blink between 4/5/6 enemies, two strikes each, untouchable while moving |
+| Tolling Palm | 35 | Marks a body: for 4 s it stores 30/40/50% of your damage, then rings it back out. A killing toll refunds 30 breath |
+| Still Mountain | 30 | A counter stance. The first blow from any side is turned aside, its owner staggers and eats a crushing counter. Rank 3 turns even slams. Nothing comes: half the breath back |
+| Falling Lantern | 50 | Leap up to 6 m and land as a pillar of light (INT-scaled), untouchable in the air |
+
+**Vows** (one at a time): Long Road (+10% speed, +20% at half breath), Unmoved (12% less damage, 25% at full breath), Coal (light blows burn at half breath or more), Open Eye (breath x1.5, techniques cost 10 less).
+
+The HUD panel above the spell bar shows breath with the half mark and your technique's cost notched in, and a TOLL counter floats over a marked enemy. Rules: `Combat/BabelDiscipline` (unit tested). State and execution: `Combat/BabelDisciplineComponent`.
+
 ## Monster manual
 
 Press M (the fight pauses). There is one page per denizen, guardian and the Architect: health, poise, speed, resistances by damage type, the trait, what it is weak to and what it shrugs off, every attack with its telegraph time, damage and how to answer it, and a spell tip naming the reaction that works best. Everything is derived from the enemy catalog and trait table (Data/BabelBestiary), so the manual cannot drift from the game.
@@ -692,6 +731,9 @@ and they wait for you at the Summit one level stronger, until you win a climb an
 | `Movement/BabelMoveFeel` | Dash curve, momentum carry, banking, skids, stick grace, camera look-ahead (pure, unit tested) |
 | `Magic/BabelSpells` | Syllables, the 10 words, reactions, schools, perks, stat tuning (pure, unit tested) |
 | `Magic/BabelImbues` | Weapon imbues: light, heavy, dash and Rite procs (pure, unit tested) |
+| `Combat/BabelAttackControls` | Charged heavy tiers and Perfect release, hold-to-repeat, aim-to-stick (pure, unit tested) |
+| `Combat/BabelDiscipline` | Disciplines: breath, Forms, Techniques, Vows, shrine options (pure, unit tested) |
+| `Combat/BabelDisciplineComponent` | A champion's Discipline for the run: breath, technique execution, the toll mark |
 | `Magic/BabelSpellbookComponent` | A champion's magic for the run: voice, book, cooldowns, Cadence, glyphs, rewards |
 | `Data/BabelBestiary` | The monster manual's pages, derived from the catalog (unit tested) |
 | `Combat/BabelDice` | The full roll: dice augments, crits, proficiency, extra dice, defense curve (pure, unit tested) |

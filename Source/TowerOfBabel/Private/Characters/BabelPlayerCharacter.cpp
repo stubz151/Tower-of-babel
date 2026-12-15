@@ -2,6 +2,9 @@
 
 #include "Movement/BabelMoveFeel.h"
 #include "Magic/BabelSpellbookComponent.h"
+#include "Combat/BabelDisciplineComponent.h"
+#include "Combat/BabelAttackControls.h"
+#include "Audio/BabelAudioSubsystem.h"
 #include "Kismet/GameplayStatics.h"
 #include "Camera/CameraComponent.h"
 #include "EngineUtils.h"
@@ -200,7 +203,9 @@ void ABabelPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInp
 	Input->BindAction(MoveAction, ETriggerEvent::Triggered, this, &ABabelPlayerCharacter::OnMove);
 	Input->BindAction(MoveAction, ETriggerEvent::Completed, this, &ABabelPlayerCharacter::OnMove);
 	Input->BindAction(LightAttackAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnLight);
+	Input->BindAction(LightAttackAction, ETriggerEvent::Completed, this, &ABabelPlayerCharacter::OnLightReleased);
 	Input->BindAction(HeavyAttackAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnHeavy);
+	Input->BindAction(HeavyAttackAction, ETriggerEvent::Completed, this, &ABabelPlayerCharacter::OnHeavyReleased);
 	Input->BindAction(DodgeAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnDodge);
 	Input->BindAction(DodgeAction, ETriggerEvent::Triggered, this, &ABabelPlayerCharacter::OnDodgeHeld);
 	Input->BindAction(DodgeAction, ETriggerEvent::Completed, this, &ABabelPlayerCharacter::OnDodgeReleased);
@@ -261,8 +266,123 @@ void ABabelPlayerCharacter::OnMove(const FInputActionValue& Value)
 	AddMovementInput(World.GetSafeNormal(), FMath::Min(1.f, LastMoveInput.Size()));
 }
 
-void ABabelPlayerCharacter::OnLight(const FInputActionValue& Value) { if (!TryAction(EBabelBufferedAction::Light)) Buffer(EBabelBufferedAction::Light); }
-void ABabelPlayerCharacter::OnHeavy(const FInputActionValue& Value) { if (!TryAction(EBabelBufferedAction::Heavy)) Buffer(EBabelBufferedAction::Heavy); }
+void ABabelPlayerCharacter::OnLight(const FInputActionValue& Value)
+{
+	// From guard, strike: light while holding block spends breath on the Discipline's technique.
+	if (bBlockHeld && GetDiscipline() && GetDiscipline()->HasTechnique())
+	{
+		if (!TryAction(EBabelBufferedAction::Technique))
+		{
+			Buffer(EBabelBufferedAction::Technique);
+		}
+		return;
+	}
+	bLightHeld = true;
+	LastLightRepeat = GetWorld()->GetTimeSeconds();
+	if (!TryAction(EBabelBufferedAction::Light))
+	{
+		Buffer(EBabelBufferedAction::Light);
+	}
+}
+
+void ABabelPlayerCharacter::OnLightReleased(const FInputActionValue& Value)
+{
+	bLightHeld = false;
+}
+
+void ABabelPlayerCharacter::OnHeavy(const FInputActionValue& Value)
+{
+	SetPendingCharge(FBabelChargeRelease());
+	// Free to move and trained in heavies: start the coil. Busy: a plain heavy, buffered as before.
+	if (CanMove() && CanHeavyAttack() && !IsDead())
+	{
+		bHeavyCharging = true;
+		HeavyChargeStart = GetWorld()->GetTimeSeconds();
+		bChargeGleamCued = false;
+		bChargeMarkCued = false;
+		SetHeavyCharge(true, 0.f, false);
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::WindupHeavy, GetActorLocation(), 0.7f);
+		return;
+	}
+	if (!TryAction(EBabelBufferedAction::Heavy))
+	{
+		Buffer(EBabelBufferedAction::Heavy);
+	}
+}
+
+void ABabelPlayerCharacter::OnHeavyReleased(const FInputActionValue& Value)
+{
+	if (bHeavyCharging)
+	{
+		ReleaseHeavyCharge(false);
+	}
+}
+
+void ABabelPlayerCharacter::ReleaseHeavyCharge(bool bForced)
+{
+	const float Held = GetWorld()->GetTimeSeconds() - HeavyChargeStart;
+	const FBabelChargeRelease Release = BabelControls::Release(Held, BabelControls::ChargeSpeed(GetStats().Dexterity), bForced);
+	bHeavyCharging = false;
+	SetHeavyCharge(false, 0.f, false);
+	SetPendingCharge(Release);
+	if (!TryAction(EBabelBufferedAction::Heavy))
+	{
+		Buffer(EBabelBufferedAction::Heavy);
+	}
+}
+
+void ABabelPlayerCharacter::CancelHeavyCharge()
+{
+	bHeavyCharging = false;
+	SetHeavyCharge(false, 0.f, false);
+	SetPendingCharge(FBabelChargeRelease());
+}
+
+void ABabelPlayerCharacter::TickAttackControls()
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (bHeavyCharging)
+	{
+		// Knocked out of it (staggered, dead, dodged, a technique): the coil is lost, nothing fires.
+		if (!CanMove() || IsDead())
+		{
+			CancelHeavyCharge();
+		}
+		else
+		{
+			const float Speed = BabelControls::ChargeSpeed(GetStats().Dexterity);
+			const float Held = Now - HeavyChargeStart;
+			const bool bGleam = BabelControls::IsPerfectAt(Held, Speed);
+			SetHeavyCharge(true, BabelControls::MeterAt(Held, Speed), bGleam);
+			if (!bChargeMarkCued && BabelControls::TierAt(Held, Speed) != EBabelChargeTier::Tap)
+			{
+				bChargeMarkCued = true;
+				UBabelAudioSubsystem::Play(this, EBabelSoundCue::WindupHeavy, GetActorLocation(), 1.f);
+			}
+			if (bGleam && !bChargeGleamCued)
+			{
+				// The gleam: a bright sting you can hear, so the timing works without watching the meter.
+				bChargeGleamCued = true;
+				UBabelAudioSubsystem::Play(this, EBabelSoundCue::CritSting, GetActorLocation(), 0.8f);
+				AddTrauma(0.08f);
+			}
+			if (Held * Speed >= BabelControls::OverholdSeconds)
+			{
+				ReleaseHeavyCharge(true);
+			}
+		}
+	}
+
+	// Hold light: the chain keeps going, each swing still waiting for its own window.
+	if (!bBlockHeld && BabelControls::ShouldRepeat(bLightHeld, BufferedAction != EBabelBufferedAction::None, Now - LastLightRepeat))
+	{
+		LastLightRepeat = Now;
+		if (!TryAction(EBabelBufferedAction::Light))
+		{
+			Buffer(EBabelBufferedAction::Light);
+		}
+	}
+}
 void ABabelPlayerCharacter::OnDodge(const FInputActionValue& Value)
 {
 	DodgePressTime = GetWorld()->GetTimeSeconds();
@@ -456,8 +576,14 @@ void ABabelPlayerCharacter::OnToggleSheet(const FInputActionValue& Value)
 
 bool ABabelPlayerCharacter::TryAction(EBabelBufferedAction Action)
 {
+	// A technique is moving the body: everything waits in the buffer until it lands.
+	if (GetDiscipline() && GetDiscipline()->IsBusy())
+	{
+		return false;
+	}
 	switch (Action)
 	{
+	case EBabelBufferedAction::Technique: return TryTechnique();
 	case EBabelBufferedAction::Light: return TryLightAttack();
 	case EBabelBufferedAction::Heavy: return TryHeavyAttack();
 	case EBabelBufferedAction::Dodge: return TryDodge(CameraRelative(GetDodgeStick()));
@@ -496,6 +622,8 @@ void ABabelPlayerCharacter::Tick(float DeltaSeconds)
 			BufferedAction = EBabelBufferedAction::None;
 		}
 	}
+
+	TickAttackControls();
 
 	// Holding block through an attack or dodge raises the guard again as soon as it can.
 	if (bBlockHeld && !HasStateTag(BabelTags::State_Blocking) && CanMove())

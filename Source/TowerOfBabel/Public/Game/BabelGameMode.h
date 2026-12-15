@@ -135,7 +135,8 @@ enum class EBabelRewardKind : uint8
 	Mastery,  // a skill reached rank 5: choose what it becomes
 	Trophy,     // a floor guardian fell: claim one of its trophies
 	SpellSchool, // the first shrine: choose how you'll speak the old words
-	Spell        // every shrine after: a perk for your school, or a new word for your book
+	Spell,       // every shrine after: a perk for your school, or a new word for your book
+	Discipline   // every shrine: a Form, a Technique or a Vow for your fighting
 };
 
 /** One choice screen after a duel: "Assign a stat point", "Choose an augment", "Take gear". */

@@ -21,6 +21,8 @@
 #include "Progression/BabelBuildComponent.h"
 #include "Progression/BabelIntrinsics.h"
 #include "Magic/BabelSpellbookComponent.h"
+#include "Combat/BabelDisciplineComponent.h"
+#include "Combat/BabelAttackControls.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/SkeletalMesh.h"
 #include "EngineUtils.h"
@@ -44,6 +46,7 @@ ABabelCharacter::ABabelCharacter(const FObjectInitializer& ObjectInitializer)
 	ProceduralAnim = CreateDefaultSubobject<UBabelProceduralAnimComponent>(TEXT("ProceduralAnim"));
 	Intrinsics = CreateDefaultSubobject<UBabelIntrinsicComponent>(TEXT("Intrinsics"));
 	Spellbook = CreateDefaultSubobject<UBabelSpellbookComponent>(TEXT("Spellbook"));
+	Discipline = CreateDefaultSubobject<UBabelDisciplineComponent>(TEXT("Discipline"));
 
 	GetCapsuleComponent()->InitCapsuleSize(38.f, 92.f);
 
@@ -754,6 +757,14 @@ FBabelCastPose ABabelCharacter::GetCastPose(EBabelCastPhase& OutPhase) const
 	}
 	if (!bMoveActive)
 	{
+		if (Discipline && Discipline->IsBusy())
+		{
+			return BabelDiscipline::TechniquePose(Discipline->GetActiveTechnique(), Discipline->GetActiveAlpha());
+		}
+		if (bChargingHeavy)
+		{
+			return BabelControls::ChargePose(HeavyChargeMeter, bHeavyChargeGleam);
+		}
 		return GetSwingPose();
 	}
 	return BabelCast::Evaluate(ActiveCastStyle, GetWorld()->GetTimeSeconds() - MoveBeganAt, CastWindup, CastRecovery, OutPhase);
@@ -1769,6 +1780,14 @@ void ABabelCharacter::UpdateWalkSpeed()
 	{
 		Scale *= Spellbook->HeldSpeedScale();
 	}
+	if (Discipline)
+	{
+		Scale *= Discipline->GetWalkScale();
+	}
+	if (bChargingHeavy)
+	{
+		Scale *= BabelControls::ChargeWalkScale;
+	}
 	Move->MaxWalkSpeed = BaseWalkSpeed * Scale;
 }
 
@@ -1954,7 +1973,8 @@ bool ABabelCharacter::CanMove() const
 	return !bIsDead
 		&& !HasStateTag(BabelTags::State_Attacking)
 		&& !HasStateTag(BabelTags::State_Dodging)
-		&& !HasStateTag(BabelTags::State_Staggered);
+		&& !HasStateTag(BabelTags::State_Staggered)
+		&& !(Discipline && Discipline->IsBusy());
 }
 
 bool ABabelCharacter::HasStateTag(FGameplayTag Tag) const
@@ -2036,7 +2056,25 @@ FBabelAttack ABabelCharacter::ConsumeNextAttack(bool bHeavy)
 		ComboIndex = 0;
 		bNextAttackIsDashStrike = false;
 		SwingPoseStep = -1;
-		return HeavyAttack;
+		FBabelAttack Heavy = HeavyAttack;
+		if (bHeavy && PendingCharge.Tier != EBabelChargeTier::Tap)
+		{
+			// Held and released: the coil is spent into the swing.
+			BabelControls::ApplyCharge(Heavy, PendingCharge);
+			const bool bFull = PendingCharge.Tier == EBabelChargeTier::Full;
+			if (PendingCharge.bPerfect)
+			{
+				RefundStamina(BabelControls::PerfectStaminaRefund);
+				Popup(TEXT("PERFECT"), TEXT("released on the gleam"), FLinearColor(1.f, 0.9f, 0.45f));
+				UBabelAudioSubsystem::Play(this, EBabelSoundCue::CritSting, GetActorLocation(), 1.2f);
+			}
+			else if (bFull)
+			{
+				Popup(TEXT("FULL CHARGE"), PendingCharge.bOverheld ? TEXT("held too long") : FString(), FLinearColor(1.f, 0.75f, 0.4f));
+			}
+		}
+		PendingCharge = FBabelChargeRelease();
+		return Heavy;
 	}
 
 	const float Now = GetWorld()->GetTimeSeconds();
@@ -2054,8 +2092,13 @@ FBabelAttack ABabelCharacter::ConsumeNextAttack(bool bHeavy)
 	{
 		ComboIndex = 0;
 	}
-	const FBabelAttack Attack = LightCombo[ComboIndex % LightCombo.Num()];
+	FBabelAttack Attack = LightCombo[ComboIndex % LightCombo.Num()];
 	SwingPoseStep = ComboIndex % LightCombo.Num();
+	// The chain's last blow: a Discipline Form rewrites it into a signature finisher.
+	if (LightCombo.Num() >= 2 && SwingPoseStep == LightCombo.Num() - 1 && Discipline)
+	{
+		Discipline->ShapeFinisher(Attack);
+	}
 	ComboIndex = (ComboIndex + 1) % LightCombo.Num();
 	++LightAttackCounter;
 	return Attack;
@@ -2114,9 +2157,48 @@ float ABabelCharacter::GetAttackLungeDistance(const FBabelAttack& Attack) const
 	return BabelMovement::MagnetLunge(Dist, Attack.Range, Attack.LungeDistance, Target != nullptr);
 }
 
+void ABabelCharacter::SetHeavyCharge(bool bCharging, float Meter, bool bGleam)
+{
+	const bool bWas = bChargingHeavy;
+	bChargingHeavy = bCharging;
+	HeavyChargeMeter = FMath::Clamp(Meter, 0.f, 1.f);
+	bHeavyChargeGleam = bCharging && bGleam;
+	if (bWas != bCharging)
+	{
+		UpdateWalkSpeed();
+	}
+}
+
+bool ABabelCharacter::TryTechnique()
+{
+	if (bIsDead || !Discipline || !Discipline->HasTechnique() || !CanMove())
+	{
+		return false;
+	}
+	StopBlocking();
+	ABabelCharacter* Target = LockTarget.IsValid() ? LockTarget.Get() : FindAimTarget(BabelDiscipline::StridesReach);
+	FVector Aim = GetAimInputDirection();
+	if (Aim.IsNearlyZero())
+	{
+		Aim = Target ? (Target->GetActorLocation() - GetActorLocation()).GetSafeNormal2D() : GetActorForwardVector();
+	}
+	return Discipline->StartTechnique(Target, Aim);
+}
+
 void ABabelCharacter::FaceBestTarget()
 {
 	ABabelCharacter* Target = LockTarget.IsValid() ? LockTarget.Get() : FindAimTarget(450.f);
+	if (IsPlayerControlled())
+	{
+		// The swing goes where the stick points; assist bends it only onto an enemy close to that line.
+		const FVector Stick = GetAimInputDirection();
+		const FVector ToTarget = Target ? Target->GetActorLocation() - GetActorLocation() : FVector::ZeroVector;
+		const FVector Facing = LastMoveDirection.IsNearlyZero() ? GetActorForwardVector() : LastMoveDirection;
+		const FVector Dir = BabelControls::ResolveSwingDirection(Stick, Stick.Size(), ToTarget, Target != nullptr, LockTarget.IsValid(),
+			Stick.IsNearlyZero() && !Target ? Facing : GetActorForwardVector());
+		SetActorRotation(Dir.Rotation());
+		return;
+	}
 	if (!Target)
 	{
 		if (!LastMoveDirection.IsNearlyZero() && IsPlayerControlled())
@@ -2183,6 +2265,19 @@ void ABabelCharacter::PerformAttackHit(const FBabelAttack& Attack)
 	const float CosArc = FMath::Cos(FMath::DegreesToRadians(Attack.ArcDegrees));
 	bool bHitAnything = false;
 	ABabelCharacter* Primary = nullptr;
+	int32 BodiesHit = 0;
+	bool bKilledAny = false;
+
+	// Vow of the Coal: with breath in you, light blows carry fire (unless the weapon already brings a status).
+	FBabelAttack Swing = Attack;
+	if (Discipline && !Swing.bIsHeavy && !Swing.OnHitStatus.IsSet())
+	{
+		const int32 Coal = Discipline->GetCoalStacks(true);
+		if (Coal > 0)
+		{
+			Swing.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Burn, 1.f, Coal);
+		}
+	}
 
 	for (TActorIterator<ABabelCharacter> It(GetWorld()); It; ++It)
 	{
@@ -2203,10 +2298,12 @@ void ABabelCharacter::PerformAttackHit(const FBabelAttack& Attack)
 			continue;
 		}
 		// Twin daggers and the like strike more than once; each strike rolls its own dice.
+		bool bLandedOnThis = false;
 		for (int32 Strike = 0; Strike < FMath::Max(1, Attack.HitsPerSwing) && !Other->IsDead(); ++Strike)
 		{
-			const bool bLanded = Other->ReceiveHit(this, Attack);
+			const bool bLanded = Other->ReceiveHit(this, Swing);
 			bHitAnything |= bLanded;
+			bLandedOnThis |= bLanded;
 			if (bLanded && Intrinsics)
 			{
 				Intrinsics->OnHitLanded(Other, Attack, 0);
@@ -2216,8 +2313,28 @@ void ABabelCharacter::PerformAttackHit(const FBabelAttack& Attack)
 				Primary = Other;
 			}
 		}
+		if (bLandedOnThis)
+		{
+			++BodiesHit;
+			bKilledAny |= Other->IsDead();
+		}
 	}
 	ApplyCleave(Attack, Primary);
+
+	// Discipline: every landed swing feeds the breath; a form's finisher does its signature thing.
+	if (Discipline && BodiesHit > 0)
+	{
+		FBabelBreathGain Gain;
+		Gain.TargetsHit = BodiesHit;
+		Gain.bFinisher = Attack.bFormFinisher;
+		Gain.bHeavy = Attack.bIsHeavy;
+		Gain.bKilled = bKilledAny;
+		Discipline->OnSwingLanded(Gain);
+		if (Attack.bFormFinisher && Primary)
+		{
+			Discipline->OnFinisherLanded(Primary, Attack);
+		}
+	}
 
 #if ENABLE_DRAW_DEBUG
 	if (bDrawCombatDebug)
@@ -2398,12 +2515,22 @@ void ABabelCharacter::HandleDodgedHit(const FBabelAttack& Attack)
 	}
 	// A perfect dodge gives the dash back: dodge into it, dash out of it.
 	DashCharges.Refund(1);
+	if (Discipline)
+	{
+		Discipline->OnPerfectDodge();
+	}
 	OnPerfectDodge.Broadcast();
 }
 
 bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& Attack, const FVector* SourceLocation)
 {
 	if (bIsDead || !Attacker)
+	{
+		return false;
+	}
+
+	// Mid-stride or mid-leap (Hundred Strides, Falling Lantern): the blow finds nobody there.
+	if (Discipline && Discipline->IsUntouchable() && Attacker != this)
 	{
 		return false;
 	}
@@ -2431,9 +2558,33 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 	LastHitDirection = -ToSource;
 	LastHitStrength = Attack.bIsHeavy || Attack.PoiseDamage >= 40.f ? 2.f : 1.f;
 
+	// 0. Still Mountain: the stance turns the blow aside from any side, staggers its owner and answers it.
+	if (Discipline && Discipline->TryTurnAside(Attack))
+	{
+		FBabelRollResult None;
+		None.Damage.Type = Attack.DamageType;
+		Attacker->BeginStagger(1.2f);
+		StartHitStop(HitStopDuration * 2.f);
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::Parry, GetActorLocation() + ToSource * 50.f, 0.8f);
+		Popup(TEXT("TURNED ASIDE"), FString(), FLinearColor(0.85f, 0.8f, 0.7f));
+		SetActorRotation(ToSource.Rotation());
+		ReportToGameMode(Attacker, Attack, None, EBabelHitOutcome::Parried);
+		OnHitTaken.Broadcast(Attacker, None.Damage, EBabelHitOutcome::Parried);
+		Attacker->OnHitLanded.Broadcast(this, None.Damage, EBabelHitOutcome::Parried);
+		Discipline->OnParry();
+		const FVector Here = GetActorLocation();
+		Attacker->ReceiveHit(this, BabelDiscipline::MakeCounter(LightCombo.Num() > 0 ? LightCombo[0] : HeavyAttack), &Here);
+		OnDisciplineImpact(0.35f);
+		return true;
+	}
+
 	// 1. Parry: no damage, the attacker is wide open. Area slams can't be parried.
 	if (bFrontal && HasStateTag(BabelTags::State_Parrying) && !Attack.bUnparryable)
 	{
+		if (Discipline)
+		{
+			Discipline->OnParry();
+		}
 		FBabelRollResult None;
 		None.Damage.Type = Attack.DamageType;
 		Attacker->BeginStagger(ParriedStaggerDuration);
@@ -2604,6 +2755,11 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 	{
 		Result.Final = FMath::RoundToInt(Result.Final * Spellbook->HeldGuardScale());
 	}
+	// Vow of the Unmoved.
+	if (Discipline && Discipline->GetIncomingScale() < 1.f)
+	{
+		Result.Final = FMath::RoundToInt(Result.Final * Discipline->GetIncomingScale());
+	}
 
 	// Imbues: magic in the weapon. Only real weapon hits (not words, skills or the procs themselves).
 	FBabelImbueProc ImbueProc;
@@ -2637,6 +2793,12 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 	{
 		Result.Final = FMath::Max(0, FMath::RoundToInt(Result.Final * TraitScale));
 		Roll.Notes.Add(FString::Printf(TEXT("%s x%.2f"), TraitScale < 1.f ? TEXT("resisted") : TEXT("exposed"), TraitScale));
+	}
+
+	// Tolling Palm: the mark remembers what this body took from its owner.
+	if (Attacker->Discipline)
+	{
+		Attacker->Discipline->NoteDamageDealt(this, Result.Final);
 	}
 
 	const float HealthBefore = GetHealth();

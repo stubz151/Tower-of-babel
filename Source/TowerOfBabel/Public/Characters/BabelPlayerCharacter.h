@@ -23,7 +23,8 @@ enum class EBabelBufferedAction : uint8
 	Skill3,
 	Skill4,
 	Borrowed,
-	Spell
+	Spell,
+	Technique
 };
 
 /**
@@ -55,7 +56,16 @@ protected:
 
 	void OnMove(const FInputActionValue& Value);
 	void OnLight(const FInputActionValue& Value);
+	/** Let go of light: stop the hold-to-repeat chain. */
+	void OnLightReleased(const FInputActionValue& Value);
+	/** Press heavy: start coiling a charge (or buffer a plain heavy if busy). Release fires it. */
 	void OnHeavy(const FInputActionValue& Value);
+	void OnHeavyReleased(const FInputActionValue& Value);
+	/** Fire the coiled heavy with however long it was held. bForced: held past the limit. */
+	void ReleaseHeavyCharge(bool bForced);
+	void CancelHeavyCharge();
+	/** Charge meter, gleam cue, over-hold; and hold-to-repeat light. */
+	void TickAttackControls();
 	void OnDodge(const FInputActionValue& Value);
 	/** Dodge held past SprintHoldDelay turns into a sprint once the roll ends; release to stop. */
 	void OnDodgeHeld(const FInputActionValue& Value);
@@ -98,6 +108,7 @@ protected:
 
 	/** Camera kick sized to the move: leaps and slams shake, blinks punch the FOV, cries thump. */
 	virtual void OnSpecialMoveReleased(const FBabelWeaponArt& Move) override;
+	virtual void OnDisciplineImpact(float Amount) override { AddTrauma(Amount); }
 
 	FVector CameraRelative(const FVector2D& Input) const;
 
@@ -202,6 +213,13 @@ private:
 	int32 BufferedSpellPage = -1;
 	float BufferedAt = -100.f;
 	bool bBlockHeld = false;
+	/** Hades-style controls: hold light to keep swinging, hold heavy to charge. */
+	bool bLightHeld = false;
+	float LastLightRepeat = -100.f;
+	bool bHeavyCharging = false;
+	float HeavyChargeStart = 0.f;
+	bool bChargeGleamCued = false;
+	bool bChargeMarkCued = false;
 	float Trauma = 0.f;
 	float ShakeTime = 0.f;
 	/** Degrees of zoom-in punch, springs back to 0. Perfect dodges and big hits. */

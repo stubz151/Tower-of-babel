@@ -19,6 +19,7 @@
 #include "Combat/BabelHitReact.h"
 #include "Magic/BabelSpells.h"
 #include "Magic/BabelImbues.h"
+#include "Combat/BabelAttackControls.h"
 #include "BabelCharacter.generated.h"
 
 class UAbilitySystemComponent;
@@ -31,6 +32,7 @@ class UBabelBuildComponent;
 class UBabelProceduralAnimComponent;
 class UBabelIntrinsicComponent;
 class UBabelSpellbookComponent;
+class UBabelDisciplineComponent;
 class UBabelAnimSet;
 class UMaterialInstanceDynamic;
 
@@ -172,6 +174,23 @@ public:
 	void PayHealth(float Amount);
 	/** Recompute walk speed (buffs, augments, held Gale). */
 	void RefreshWalkSpeed() { UpdateWalkSpeed(); }
+	// ---- Discipline (Combat/BabelDiscipline) ----
+	UBabelDisciplineComponent* GetDiscipline() const { return Discipline; }
+	/** Light while holding block: spend breath on the learned technique. */
+	UFUNCTION(BlueprintCallable, Category = "Babel|Actions")
+	bool TryTechnique();
+	/** A technique or form landed hard: players shake the camera. */
+	virtual void OnDisciplineImpact(float Trauma) {}
+
+	// ---- Charged heavy (Combat/BabelAttackControls) ----
+	/** The next heavy comes out shaped by this release (the player sets it on letting go). */
+	void SetPendingCharge(const FBabelChargeRelease& Release) { PendingCharge = Release; }
+	/** Coiling a heavy: slower walk, the coil pose. Meter 0..1; Gleam: inside the Perfect window. */
+	void SetHeavyCharge(bool bCharging, float Meter, bool bGleam);
+	bool IsChargingHeavy() const { return bChargingHeavy; }
+	float GetHeavyChargeMeter() const { return bChargingHeavy ? HeavyChargeMeter : 0.f; }
+	bool IsHeavyChargeGleaming() const { return bChargingHeavy && bHeavyChargeGleam; }
+
 	/** A floating headline over this body (other systems' announcements). */
 	void ShowPopup(const FString& Headline, const FString& Sub, const FLinearColor& Color) { Popup(Headline, Sub, Color); }
 
@@ -488,6 +507,15 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Babel|Magic")
 	TObjectPtr<UBabelSpellbookComponent> Spellbook;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Babel|Discipline")
+	TObjectPtr<UBabelDisciplineComponent> Discipline;
+
+	/** Set when heavy is released after a hold; read and cleared by the next heavy. */
+	FBabelChargeRelease PendingCharge;
+	bool bChargingHeavy = false;
+	float HeavyChargeMeter = 0.f;
+	bool bHeavyChargeGleam = false;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> HitFlashMaterial;

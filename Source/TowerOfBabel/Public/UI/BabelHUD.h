@@ -51,6 +51,10 @@ private:
 	/** The mouth (voiced syllables and the word they make) or the book's pages, with cooldowns and Cadence. */
 	void DrawSpellBar(ABabelCharacter* Champion, float SW, float SH);
 	void DrawManual(float SW, float SH);
+	/** Breath, the Form, the Technique (block + light) and its cost, the Vow, and a Tolled mark's count. */
+	void DrawDiscipline(ABabelCharacter* Champion, float SW, float SH);
+	/** The heavy's coil: a meter under the champion with the two marks and the Perfect gleam. */
+	void DrawChargeMeter(ABabelCharacter* Champion);
 	/** Wrap Text to lines no wider than Width (small font). */
 	TArray<FString> Wrap(const FString& Text, float Width);
 
