@@ -132,6 +132,16 @@ namespace
 		return D;
 	}
 
+	/** A guardian's trophy: legendary, slotless, no stat gate, three effects that point a build somewhere. */
+	FBabelAugmentDef Trophy(FName Id, const FText& Name, const FText& Desc, FName From, EBabelForce Force,
+		EBabelAugmentEffect Effect, float Magnitude, std::initializer_list<FBabelAugmentRider> Riders)
+	{
+		FBabelAugmentDef D = Aug(Id, Name, Desc, Effect, FBabelStatRequirement(), Force, EBabelRarity::Legendary, Magnitude);
+		D.Riders = TArray<FBabelAugmentRider>(Riders);
+		D.TrophyFrom = From;
+		return D;
+	}
+
 	FBabelAugmentDef StatAug(FName Id, const FText& Name, EBabelStat Stat, int32 Amount)
 	{
 		FBabelAugmentDef A;
@@ -558,6 +568,51 @@ namespace BabelCatalog
 					Fo::Demonic, Fo::Spirit, E::SixesExplode, 0.f, { AR::Make(E::LoadedDie), AR::Make(E::GamblersEdge) }));
 			}
 
+			// ---- Trophies: claimed from floor guardians (choose 1 of 3 when one falls) ----
+			{
+				using AR = FBabelAugmentRider;
+				// The Kilnmother: weight, heat and finishing.
+				L.Add(Trophy("KilnmothersHeart", LOCTEXT("KilnmothersHeart", "Kilnmother's Heart"),
+					LOCTEXT("KilnmothersHeartD", "+30 max HP, +30 max poise, and attackers take 6 when they hit you. Stand in it."),
+					"Kilnmother", Fo::Neutral, E::Vigor, 30.f, { AR::Make(E::Unshakable, 30.f), AR::Make(E::Thorns, 6.f) }));
+				L.Add(Trophy("ForgeSigil", LOCTEXT("ForgeSigil", "Forge Sigil"),
+					LOCTEXT("ForgeSigilD", "Heavy dice never roll below 3, heavy hits shatter chills, and 8% of hits stagger. The heavy is the build."),
+					"Kilnmother", Fo::Neutral, E::HeavyHand, 0.f, { AR::Make(E::Shatter), AR::Make(E::Bash, 8.f) }));
+				L.Add(Trophy("EmberCrown", LOCTEXT("EmberCrown", "Ember Crown"),
+					LOCTEXT("EmberCrownD", "Hits burn 30% of the time, burning ground can't hurt you, and wounded foes take +1d8."),
+					"Kilnmother", Fo::Neutral, E::Kindling, 30.f, { AR::Make(E::HazardWalker), AR::Make(E::Executioner) }));
+				// The Castellan: the perfect guard.
+				L.Add(Trophy("CastellansOath", LOCTEXT("CastellansOath", "Castellan's Oath"),
+					LOCTEXT("CastellansOathD", "Ripostes +75%, you can block orange attacks, and parried projectiles fly home. Never step back."),
+					"Castellan", Fo::Angelic, E::Riposteur, 75.f, { AR::Make(E::Stonewall), AR::Make(E::MirrorWard) }));
+				L.Add(Trophy("SeraphFeather", LOCTEXT("SeraphFeather", "Seraph Feather"),
+					LOCTEXT("SeraphFeatherD", "Perfect dodge window +0.1s, perfect dodges leave a bursting afterimage, +10% move speed."),
+					"Castellan", Fo::Angelic, E::Slipstream, 0.1f, { AR::Make(E::Afterimage), AR::Make(E::Swiftness, 10.f) }));
+				L.Add(Trophy("GildedLitany", LOCTEXT("GildedLitany", "Gilded Litany"),
+					LOCTEXT("GildedLitanyD", "Runed skills +3, skill hits crit 2 lower, and arts and skills cool down 20% faster."),
+					"Castellan", Fo::Angelic, E::RuneResonance, 3.f, { AR::Make(E::KeenMind, 2.f), AR::Make(E::ArtMastery, 20.f) }));
+				// The Choirmaster: hunger and tempo.
+				L.Add(Trophy("HollowHymnal", LOCTEXT("HollowHymnal", "Hollow Hymnal"),
+					LOCTEXT("HollowHymnalD", "Heal 6% of the damage you deal, staggers heal 10, and kills take 1.5s off every cooldown."),
+					"Choirmaster", Fo::Demonic, E::Lifesteal, 6.f, { AR::Make(E::Bloodthirst, 10.f), AR::Make(E::Bloodrush, 1.5f) }));
+				L.Add(Trophy("DevilsMetronome", LOCTEXT("DevilsMetronome", "Devil's Metronome"),
+					LOCTEXT("DevilsMetronomeD", "Light chains build +1 per hit, every 4th light adds 1d4, and a skill powers your next two lights."),
+					"Choirmaster", Fo::Demonic, E::Momentum, 0.f, { AR::Make(E::QuickHands), AR::Make(E::FollowThrough) }));
+				L.Add(Trophy("BrimstoneBones", LOCTEXT("BrimstoneBones", "Brimstone Bones"),
+					LOCTEXT("BrimstoneBonesD", "Roll damage twice and keep the higher, 6s explode, and a 1 refunds your stamina."),
+					"Choirmaster", Fo::Demonic, E::BrutalRolls, 0.f, { AR::Make(E::SixesExplode), AR::Make(E::SnakeEyes) }));
+				// The Rootmother: the slow kill and the long read.
+				L.Add(Trophy("RootmothersSeed", LOCTEXT("RootmothersSeed", "Rootmother's Seed"),
+					LOCTEXT("RootmothersSeedD", "Hits chill 25% and bleed 25% of the time, and add 1d4 for each different status on the target."),
+					"Rootmother", Fo::Spirit, E::Opportunist, 0.f, { AR::Make(E::Frostbite, 25.f), AR::Make(E::Hemorrhage, 25.f) }));
+				L.Add(Trophy("AncestorLantern", LOCTEXT("AncestorLantern", "Ancestor's Lantern"),
+					LOCTEXT("AncestorLanternD", "Telegraphs last 30% longer, a perfect dodge sets up a max roll, and crits refund your dodge."),
+					"Rootmother", Fo::Spirit, E::Foresight, 30.f, { AR::Make(E::PerfectRead), AR::Make(E::GamblersEdge) }));
+				L.Add(Trophy("EchoBark", LOCTEXT("EchoBark", "Echo Bark"),
+					LOCTEXT("EchoBarkD", "Echoes hit for 80%, skills cost 30% less stamina, and skill shrines offer one more choice."),
+					"Rootmother", Fo::Spirit, E::EchoChamber, 0.f, { AR::Make(E::Wellspring, 30.f), AR::Make(E::QuickStudy) }));
+			}
+
 			// ---- Stat augments (stackable, no requirements) ----
 			L.Add(StatAug("MightOfTheKiln", LOCTEXT("MightKiln", "Might of the Kiln"), EBabelStat::Strength, 2));
 			L.Add(StatAug("LightFeet", LOCTEXT("LightFeet", "Light Feet"), EBabelStat::Dexterity, 2));
@@ -581,6 +636,19 @@ namespace BabelCatalog
 	const FBabelAugmentDef* FindAugment(FName Id)
 	{
 		return Augments().FindByPredicate([Id](const FBabelAugmentDef& A) { return A.Id == Id; });
+	}
+
+	TArray<FName> TrophiesFor(FName GuardianId)
+	{
+		TArray<FName> Out;
+		for (const FBabelAugmentDef& A : Augments())
+		{
+			if (A.TrophyFrom == GuardianId && !GuardianId.IsNone())
+			{
+				Out.Add(A.Id);
+			}
+		}
+		return Out;
 	}
 
 	FString SetBonusText(EBabelSetId Set, int32 Pieces)

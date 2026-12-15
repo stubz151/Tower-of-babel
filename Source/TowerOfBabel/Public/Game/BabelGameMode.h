@@ -132,7 +132,10 @@ enum class EBabelRewardKind : uint8
 	Ultimate, // level 4: choose your ultimate
 	Shop,     // the Broker: spend gold on talismans, draughts, tomes, lessons and blessings
 	Path,     // choose the stair to the next floor
-	Mastery   // a skill reached rank 5: choose what it becomes
+	Mastery,  // a skill reached rank 5: choose what it becomes
+	Trophy,     // a floor guardian fell: claim one of its trophies
+	SpellSchool, // the first shrine: choose how you'll speak the old words
+	Spell        // every shrine after: a perk for your school, or a new word for your book
 };
 
 /** One choice screen after a duel: "Assign a stat point", "Choose an augment", "Take gear". */
@@ -204,7 +207,8 @@ public:
 	// ---- The Architect ----
 	/** The boss on the field, if any (for the boss bar). */
 	ABabelEnemyCharacter* GetBoss() const { return Boss.Get(); }
-	bool IsBossFight() const { return bBossFight; }
+	bool IsBossFight() const { return bBossFight || bMiniBossFight; }
+	bool IsGuardianFight() const { return bMiniBossFight; }
 	/** A boss crossed into a new phase: banner, line, music duck. */
 	void AnnounceBossPhase(ABabelEnemyCharacter* Who, const FString& Line);
 
@@ -458,6 +462,13 @@ private:
 	FTimerHandle BarkTimer;
 	bool bBossFight = false;
 	bool bBossBeaten = false;
+	// Floor guardians (mini bosses): after the last wave on floors 2, 4 and 6.
+	bool bMiniBossFight = false;
+	bool bGuardianDone = false;
+	FName MiniBossId;
+	FName PendingTrophyFrom;
+	void BeginMiniBoss(FName GuardianId);
+	void SpawnMiniBoss();
 	void BeginArchitect();
 	void SpawnArchitect();
 	void WinRun();

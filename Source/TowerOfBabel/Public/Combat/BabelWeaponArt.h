@@ -85,6 +85,9 @@ struct FBabelWeaponArt
 	/** Zone: seconds the ground keeps hitting (every half second). Any area move can leave burning ground. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Area") float LingerSeconds = 0.f;
 
+	/** Glyphs: seconds the area waits on the floor before it goes off by itself (0 = lands as normal). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Area") float ArmSeconds = 0.f;
+
 	/** Leap: seconds in the air. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Movement") float AirTime = 0.45f;
 

@@ -22,7 +22,8 @@ enum class EBabelBufferedAction : uint8
 	Skill2,
 	Skill3,
 	Skill4,
-	Borrowed
+	Borrowed,
+	Spell
 };
 
 /**
@@ -74,6 +75,13 @@ protected:
 	void OnUltimate(const FInputActionValue& Value);
 	void OnBorrowed(const FInputActionValue& Value);
 	void OnPause(const FInputActionValue& Value);
+	// Magic: Z, X, V voice Ash, Hush, Gale (or cast pages 1-3); G speaks (or casts page 4). Right stick flicks too.
+	void OnSyllable1(const FInputActionValue& Value) { UseSpellKey(0); }
+	void OnSyllable2(const FInputActionValue& Value) { UseSpellKey(1); }
+	void OnSyllable3(const FInputActionValue& Value) { UseSpellKey(2); }
+	void OnSpeak(const FInputActionValue& Value) { UseSpellKey(3); }
+	void UseSpellKey(int32 Key);
+	void OnToggleManual(const FInputActionValue& Value);
 
 	bool TryAction(EBabelBufferedAction Action);
 	void Buffer(EBabelBufferedAction Action);
@@ -168,6 +176,18 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Input")
 	TObjectPtr<UInputAction> BorrowedAction;
 
+	/** Z, X, V / right stick left, up, right: the three syllables (or book pages). */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UInputAction>> SyllableActions;
+
+	/** G / right stick down: speak the word (or the fourth page). */
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> SpeakAction;
+
+	/** M: the monster manual. Fires while paused. */
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> ManualAction;
+
 	/** Esc or P / Menu: pause. Fires while paused. */
 	UPROPERTY(EditAnywhere, Category = "Input")
 	TObjectPtr<UInputAction> PauseAction;
@@ -179,6 +199,7 @@ protected:
 private:
 	FVector2D LastMoveInput = FVector2D::ZeroVector;
 	EBabelBufferedAction BufferedAction = EBabelBufferedAction::None;
+	int32 BufferedSpellPage = -1;
 	float BufferedAt = -100.f;
 	bool bBlockHeld = false;
 	float Trauma = 0.f;
@@ -187,4 +208,13 @@ private:
 	float FovPunch = 0.f;
 	float BaseFov = 35.f;
 	FVector FramingOffset = FVector::ZeroVector;
+	/** Last non-zero stick and when it was held: a flick-then-dash still goes where you flicked. */
+	FVector2D LastHeldMoveInput = FVector2D::ZeroVector;
+	float LastHeldMoveTime = -10.f;
+	/** Camera feel: look-ahead along the run, arm length at rest, last dodge we punched for. */
+	FVector LookAheadOffset = FVector::ZeroVector;
+	float BaseArmLength = 1600.f;
+	float PunchedDodgeTime = -100.f;
+	/** The stick, or the last held direction if it was let go within the grace window. */
+	FVector2D GetDodgeStick() const;
 };

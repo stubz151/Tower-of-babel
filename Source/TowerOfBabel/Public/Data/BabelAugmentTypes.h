@@ -150,6 +150,12 @@ struct FBabelAugmentDef
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Augment")
 	TArray<FBabelAugmentRider> Riders;
 
+	/** Trophies: only ever offered by the floor guardian named here, when it falls. Never in normal offers. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Augment")
+	FName TrophyFrom;
+
+	bool IsTrophy() const { return !TrophyFrom.IsNone(); }
+
 	/** Effect and riders: the magnitude it adds for Query (summed), and whether it carries Query at all. */
 	float MagnitudeOf(EBabelAugmentEffect Query, bool* bOutCarries = nullptr) const
 	{

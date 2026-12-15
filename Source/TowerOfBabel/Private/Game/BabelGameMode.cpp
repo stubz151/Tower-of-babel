@@ -1,4 +1,5 @@
 #include "Game/BabelGameMode.h"
+#include "Magic/BabelSpellbookComponent.h"
 
 #include "AI/BabelAIController.h"
 #include "Characters/BabelEnemyCharacter.h"
@@ -319,6 +320,8 @@ void ABabelGameMode::StartFloor()
 	NextFloorMods = FBabelFloorMods();
 	CurrentPath = NextPath;
 	NextPath = NAME_None;
+	bGuardianDone = false;
+	bMiniBossFight = false;
 	StartFloorRule();
 
 	if (ABabelCharacter* Player = GetPlayerChampion())
@@ -718,6 +721,35 @@ void ABabelGameMode::OnEnemyDied(ABabelEnemyCharacter* Enemy)
 		}
 		return; // a boss fight has no waves to count
 	}
+	if (bMiniBossFight)
+	{
+		if (Enemy && Enemy->GetEnemyId() == MiniBossId)
+		{
+			bMiniBossFight = false;
+			// Its summons go with it; the floor is yours.
+			for (const TWeakObjectPtr<ABabelEnemyCharacter>& E : AliveEnemies)
+			{
+				if (E.IsValid() && !E->IsDead())
+				{
+					E->SetLifeSpan(0.6f);
+					E->SetActorHiddenInGame(true);
+				}
+			}
+			AliveEnemies.Reset();
+			Boss.Reset();
+			TriggerSlowMo(0.3f, 0.9f);
+			Banner = FString::Printf(TEXT("%s FALLS"), *Enemy->GetChampionName().ToString().ToUpper());
+			PayPlayer(60 + 20 * FloorIndex, TEXT("Guardian bounty"), true);
+			if (ABabelCharacter* Player = GetPlayerChampion())
+			{
+				Player->Heal(Player->GetMaxHealth() * 0.3f);
+			}
+			PendingTrophyFrom = MiniBossId;
+			Bark(EBabelBark::EliteKill);
+			GetWorldTimerManager().SetTimer(PhaseTimer, this, &ABabelGameMode::BeginSkillShrine, 2.2f, false);
+		}
+		return; // its adds don't count as a wave
+	}
 	if (GetEnemiesRemaining() > 0)
 	{
 		if (WaveReserve.Num() > 0 && GetEnemiesOnField() == 0)
@@ -743,8 +775,51 @@ void ABabelGameMode::OnEnemyDied(ABabelEnemyCharacter* Enemy)
 	{
 		Player->Heal(Player->GetMaxHealth() * WaveClearHealFraction);
 	}
+	// Floors 2, 4 and 6: the stair has a guardian.
+	const FName Guardian = BabelEnemyCatalog::MiniBossForFloor(FloorIndex, Floors.Num(), GetFloor().Force);
+	if (!Guardian.IsNone() && !bGuardianDone)
+	{
+		bGuardianDone = true;
+		Banner = TEXT("SOMETHING GUARDS THE STAIR.");
+		GetWorldTimerManager().SetTimer(PhaseTimer, FTimerDelegate::CreateWeakLambda(this, [this, Guardian]() { BeginMiniBoss(Guardian); }), 1.8f, false);
+		return;
+	}
 	Banner = TEXT("THE FLOOR FALLS SILENT.");
 	GetWorldTimerManager().SetTimer(PhaseTimer, this, &ABabelGameMode::BeginSkillShrine, 1.6f, false);
+}
+
+void ABabelGameMode::BeginMiniBoss(FName GuardianId)
+{
+	const FBabelEnemyDef* Def = BabelEnemyCatalog::FindEnemy(GuardianId);
+	if (!Def || Phase != EBabelRunPhase::Encounter)
+	{
+		BeginSkillShrine();
+		return;
+	}
+	MiniBossId = GuardianId;
+	bMiniBossFight = true;
+	AttackTokens.Reset();
+	Banner = FString::Printf(TEXT("%s"), *Def->Name.ToString().ToUpper());
+	ReportCombat(FString::Printf(TEXT("%s: %s"), *Def->Name.ToString(), *Def->Lore.ToString()));
+	if (UBabelAudioSubsystem* Audio = GetWorld()->GetSubsystem<UBabelAudioSubsystem>())
+	{
+		Audio->DuckMusic(0.7f, 2.f);
+	}
+	UBabelAudioSubsystem::Play(this, EBabelSoundCue::BossRoar, FVector::ZeroVector, 0.9f);
+	GetWorldTimerManager().SetTimer(BarkTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { Bark(EBabelBark::BossMeet); }), 2.5f, false);
+	GetWorldTimerManager().SetTimer(PhaseTimer, this, &ABabelGameMode::SpawnMiniBoss, 1.2f, false);
+}
+
+void ABabelGameMode::SpawnMiniBoss()
+{
+	const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(this, 0);
+	const FVector PlayerLoc = PlayerPawn ? PlayerPawn->GetActorLocation() : FVector::ZeroVector;
+	FVector Away = -PlayerLoc.GetSafeNormal2D();
+	if (Away.IsNearlyZero())
+	{
+		Away = FVector::ForwardVector;
+	}
+	QueueSpawn(MiniBossId, Away * 550.f, 1.5f, false);
 }
 
 bool ABabelGameMode::RequestAttackToken(AActor* Attacker, bool bPriority)
@@ -1330,6 +1405,46 @@ void ABabelGameMode::ChooseOption(int32 Index)
 		}
 		break;
 
+	case EBabelRewardKind::Trophy:
+		if (Step.Options.IsValidIndex(Index))
+		{
+			bAccepted = Build->AddAugment(Step.Options[Index]);
+			if (const FBabelAugmentDef* Def = BabelCatalog::FindAugment(Step.Options[Index]); bAccepted && Def)
+			{
+				ReportCombat(FString::Printf(TEXT("TROPHY  %s: %s"), *Def->Name.ToString(), *Def->Description.ToString()));
+				UBabelAudioSubsystem::Play(this, EBabelSoundCue::RewardPick, FVector::ZeroVector, 1.2f);
+			}
+		}
+		break;
+
+	case EBabelRewardKind::SpellSchool:
+	case EBabelRewardKind::Spell:
+		if (Step.Options.IsValidIndex(Index) && Player->GetSpellbook())
+		{
+			bAccepted = Player->GetSpellbook()->ApplyOption(Step.Options[Index], RunRng);
+			if (bAccepted)
+			{
+				EBabelSpellSchool School;
+				EBabelSpellPerk Perk;
+				FName Word;
+				BabelSpells::ParseOption(Step.Options[Index], School, Perk, Word);
+				if (School != EBabelSpellSchool::None)
+				{
+					ReportCombat(FString::Printf(TEXT("SCHOOL  %s. %s"), *BabelSpells::School(School).Name.ToString(), *BabelSpells::School(School).Rule.ToString()));
+				}
+				else if (const FBabelPerkDef* P = BabelSpells::FindPerk(Perk))
+				{
+					ReportCombat(FString::Printf(TEXT("SPELLCRAFT  %s: %s"), *P->Name.ToString(), *P->Description.ToString()));
+				}
+				else if (const FBabelSpellWord* W = BabelSpells::FindWord(Word))
+				{
+					ReportCombat(FString::Printf(TEXT("NEW WORD  %s: %s"), *W->Name.ToString(), *W->Description.ToString()));
+				}
+				UBabelAudioSubsystem::Play(this, EBabelSoundCue::BuffCast, FVector::ZeroVector, 1.f);
+			}
+		}
+		break;
+
 	case EBabelRewardKind::Mastery:
 		if (Step.Options.IsValidIndex(Index))
 		{
@@ -1409,12 +1524,42 @@ void ABabelGameMode::BeginSkillShrine()
 		}
 		QueueRuneIfPending(Build, 0);
 		QueueMasteryIfPending(Build, 0);
+		if (!PendingTrophyFrom.IsNone())
+		{
+			// A fallen guardian's trophies come first: the payoff for the fight.
+			FBabelRewardStep Trophy;
+			Trophy.Kind = EBabelRewardKind::Trophy;
+			Trophy.Subject = PendingTrophyFrom;
+			for (const FName& Id : BabelCatalog::TrophiesFor(PendingTrophyFrom))
+			{
+				if (!Build->GetAugments().Contains(Id))
+				{
+					Trophy.Options.Add(Id);
+				}
+			}
+			PendingTrophyFrom = NAME_None;
+			if (Trophy.Options.Num() > 0)
+			{
+				RewardQueue.Insert(Trophy, 0);
+			}
+		}
 		FBabelRewardStep Step;
 		Step.Kind = EBabelRewardKind::Skill;
 		RollStepOptions(Step, Build);
 		if (Step.Options.Num())
 		{
 			RewardQueue.Add(Step);
+		}
+		// Magic: the first shrine asks how you'll speak; every shrine after teaches your school something.
+		if (const UBabelSpellbookComponent* Book = Player->GetSpellbook())
+		{
+			FBabelRewardStep Spell;
+			Spell.Kind = Book->HasMagic() ? EBabelRewardKind::Spell : EBabelRewardKind::SpellSchool;
+			RollStepOptions(Spell, Build);
+			if (Spell.Options.Num())
+			{
+				RewardQueue.Add(Spell);
+			}
 		}
 	}
 	if (RewardQueue.Num() == 0)
@@ -1521,6 +1666,15 @@ void ABabelGameMode::RollStepOptions(FBabelRewardStep& Step, UBabelBuildComponen
 		break;
 	case EBabelRewardKind::Ultimate:
 		Step.Options = Build->RollUltimateChoices(3, RunRng);
+		break;
+	case EBabelRewardKind::SpellSchool:
+		Step.Options = UBabelSpellbookComponent::SchoolOptions();
+		break;
+	case EBabelRewardKind::Spell:
+		if (const ABabelCharacter* Player = GetPlayerChampion(); Player && Player->GetSpellbook())
+		{
+			Step.Options = Player->GetSpellbook()->RollRewardOptions(3, RunRng);
+		}
 		break;
 	case EBabelRewardKind::Skill:
 	{

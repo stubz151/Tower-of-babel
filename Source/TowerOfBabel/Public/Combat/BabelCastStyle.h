@@ -29,7 +29,12 @@ enum class EBabelCastStyle : uint8
 	Roar,       // chest out, arms wide, head back (war cries, buffs)
 	Stomp,      // knee high, foot crashes down (tremors, rings at your feet)
 	Vanish,     // body pulls in small and low before it disappears (blinks)
-	Charge      // shoulder down, lean hard into the run (dashes, stampedes)
+	Charge,     // shoulder down, lean hard into the run (dashes, stampedes)
+	// ---- Spell bodies (see Magic/BabelSpells) ----
+	Conjure,    // hands cup at the chest and gather, then shove the gathered word outward (novas, prisons)
+	Utter,      // head back, chest fills, the word is flung from the mouth with a hand cast after it (lances, winds)
+	Inscribe,   // drop to a knee, the hand writes across the floor and slaps the glyph down (glyphs, fields)
+	Offering    // the off hand opens a cut, the arm lifts high, the blood is thrown down (Bloodcaller rites)
 };
 
 /** Where a cast is in its life, for the AnimBP's state machine. */

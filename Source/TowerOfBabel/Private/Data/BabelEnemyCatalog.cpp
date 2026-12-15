@@ -526,7 +526,11 @@ namespace BabelEnemyCatalog
 		{
 			return E;
 		}
-		return Bosses().FindByPredicate([Id](const FBabelEnemyDef& D) { return D.Id == Id; });
+		if (const FBabelEnemyDef* B = Bosses().FindByPredicate([Id](const FBabelEnemyDef& D) { return D.Id == Id; }))
+		{
+			return B;
+		}
+		return MiniBosses().FindByPredicate([Id](const FBabelEnemyDef& D) { return D.Id == Id; });
 	}
 
 	int32 BossPhaseFor(float HealthFraction, const TArray<float>& Thresholds)
@@ -645,6 +649,213 @@ namespace BabelEnemyCatalog
 			return L;
 		}();
 		return List;
+	}
+
+	const TArray<FBabelEnemyDef>& MiniBosses()
+	{
+		static TArray<FBabelEnemyDef> List = []()
+		{
+			TArray<FBabelEnemyDef> L;
+			// Floor guardians: a boss bar, one phase turn at half health, a signature trait the bar names, a
+			// small kit of heavy telegraphed moves, and trophies when they fall. Fewer, bigger, readable.
+
+			// ============================================================================ KILNMOTHER (Kiln, neutral)
+			// The furnace that fired the first bricks, walking. Armored until you break her poise once.
+			{
+				FBabelEnemyDef E = Enemy("Kilnmother", LOCTEXT("Kilnmother", "The Kilnmother"),
+					LOCTEXT("KilnmotherL", "The first furnace, risen on legs of slag. Every brick in the Tower was born in her belly."),
+					EBabelForce::Neutral, EBabelEnemyBody::Brute, Mudbrick * 1.5f, 420.f, 160.f, 220.f, 300.f, 8);
+				E.bBoss = true;
+				E.bElite = true;
+				E.Scale = 1.7f;
+				E.Armor = 25.f;
+				E.PoiseDefense = 15.f;
+				E.Stats.Strength = 17;
+				E.PhaseThresholds = { 0.5f };
+				E.PhaseLines = { LOCTEXT("KilnmotherP1", "\"Back into the fire, all of you.\"") };
+				E.PhaseSummonId = "KilnThrall";
+				E.PhaseSummonCount = 2;
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("FurnaceDoor", "Furnace Door"), M::Strike, Cone(340.f, 75.f), 0.9f, 11, 1, 8, D::Crushing, 0.f, 340.f, 3.2f, 1.3f, 50.f, 500.f);
+					A.TrackFraction = 0.5f;
+					E.Attacks.Add(A);
+				}
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("SlagLeap", "Slag Leap"), M::Leap, Circle(290.f), 1.15f, 13, 1, 8, D::Crushing, 400.f, 1100.f, 7.f, 1.6f, 60.f, 600.f);
+					A.bHyperArmor = true;
+					A.LingerSeconds = 1.5f; // the landing burns
+					E.Attacks.Add(A);
+				}
+				{
+					// The ring of heat: get inside it or well outside it.
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("Bellows", "Bellows"), M::Nova, Ring(210.f, 640.f), 1.2f, 9, 1, 8, D::Mystical, 0.f, 560.f, 6.5f, 1.4f, 40.f, 500.f);
+					A.bHyperArmor = true;
+					E.Attacks.Add(A);
+				}
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("Avalanche", "Brick Avalanche"), M::Barrage, Circle(200.f), 1.0f, 10, 1, 6, D::Crushing, 0.f, 1300.f, 7.5f, 1.2f, 40.f, 400.f);
+					A.Count = 3;
+					A.Spread = 280.f;
+					A.Stagger = 0.35f;
+					A.MinPhase = 1;
+					E.Attacks.Add(A);
+				}
+				L.Add(E);
+			}
+
+			// ============================================================================ CASTELLAN (Angelic)
+			// A shield of the choir that never turns its back. Get behind the plate; in its second phase it calls
+			// a Halo Warden whose halo hardens it: kill the warden first.
+			{
+				FBabelEnemyDef E = Enemy("Castellan", LOCTEXT("Castellan", "The Castellan"),
+					LOCTEXT("CastellanL", "Keeper of the angelic stair. Its shield is a door that has never once been opened."),
+					EBabelForce::Angelic, EBabelEnemyBody::Humanoid, Gold * 1.05f, 380.f, 180.f, 260.f, 260.f, 8);
+				E.bBoss = true;
+				E.bElite = true;
+				E.Scale = 1.5f;
+				E.Armor = 30.f;
+				E.Ward = 15.f;
+				E.Stats.Strength = 15;
+				E.Stats.Dexterity = 14;
+				E.PhaseThresholds = { 0.5f };
+				E.PhaseLines = { LOCTEXT("CastellanP1", "\"Choir. Hold the line.\"") };
+				E.PhaseSummonId = "HaloWarden";
+				E.PhaseSummonCount = 1;
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("ShieldBash", "Shield Bash"), M::Strike, Cone(260.f, 60.f), 0.65f, 8, 1, 6, D::Crushing, 0.f, 260.f, 2.6f, 1.0f, 45.f, 650.f);
+					E.Attacks.Add(A);
+				}
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("Sally", "Sally Forth"), M::Charge, Lane(1000.f, 170.f), 0.95f, 11, 1, 8, D::Physical, 350.f, 1000.f, 5.5f, 1.5f, 50.f, 700.f);
+					A.Speed = 1800.f;
+					A.bHyperArmor = true;
+					E.Attacks.Add(A);
+				}
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("FourWinds", "Four Winds"), M::Cross, Lane(950.f, 150.f), 1.15f, 10, 1, 8, D::Mystical, 0.f, 950.f, 7.f, 1.4f, 40.f, 450.f);
+					A.Count = 4;
+					A.Spread = 45.f;
+					A.bHyperArmor = true;
+					A.MinPhase = 1;
+					E.Attacks.Add(A);
+				}
+				{
+					// The one parryable thing it does: a spear of light. Parry it back.
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("Spearlight", "Spearlight"), M::Projectile, Lane(1000.f, 60.f), 0.85f, 9, 1, 6, D::Mystical, 400.f, 1300.f, 5.f, 1.0f, 30.f, 400.f);
+					A.Speed = 1500.f;
+					E.Attacks.Add(A);
+				}
+				L.Add(E);
+			}
+
+			// ============================================================================ CHOIRMASTER (Demonic)
+			// A hollow conductor whose song drags you in. Heals on every hit it lands: don't trade with it.
+			{
+				FBabelEnemyDef E = Enemy("Choirmaster", LOCTEXT("Choirmaster", "The Hollow Choirmaster"),
+					LOCTEXT("ChoirmasterL", "It conducts the screaming in the pits below. Its baton is a hook, and it is always hungry."),
+					EBabelForce::Demonic, EBabelEnemyBody::Floater, Ember * 0.9f, 360.f, 140.f, 280.f, 380.f, 8);
+				E.bBoss = true;
+				E.bElite = true;
+				E.Scale = 1.5f;
+				E.Ward = 25.f;
+				E.Stats.Intelligence = 16;
+				E.PhaseThresholds = { 0.5f };
+				E.PhaseLines = { LOCTEXT("ChoirmasterP1", "\"From the top. Louder.\"") };
+				E.PhaseSummonId = "EmberImp";
+				E.PhaseSummonCount = 2;
+				{
+					// The crescendo pulls you in, then bursts: dodge out on the flash.
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("Crescendo", "Crescendo"), M::Vortex, Circle(360.f), 1.3f, 12, 1, 8, D::Mystical, 0.f, 800.f, 8.f, 1.6f, 50.f, 550.f);
+					A.Speed = 220.f;
+					A.bHyperArmor = true;
+					E.Attacks.Add(A);
+				}
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("Baton", "Baton Hook"), M::Strike, Lane(380.f, 110.f), 0.7f, 9, 1, 6, D::Physical, 0.f, 380.f, 2.8f, 1.0f, 35.f, -300.f);
+					A.TrackFraction = 0.6f;
+					E.Attacks.Add(A);
+				}
+				{
+					// It vanishes mid-bar and comes in behind you on the downbeat.
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("Downbeat", "Downbeat"), M::Blink, Cone(320.f, 60.f), 0.8f, 11, 1, 8, D::Mystical, 300.f, 1300.f, 6.5f, 1.4f, 45.f, 450.f);
+					E.Attacks.Add(A);
+				}
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("Chorus", "Chorus of Cinders"), M::Barrage, Circle(180.f), 1.0f, 8, 1, 6, D::Mystical, 0.f, 1300.f, 7.f, 1.2f, 30.f, 300.f);
+					A.Count = 3;
+					A.Spread = 260.f;
+					A.Stagger = 0.3f;
+					A.LingerSeconds = 1.5f;
+					A.MinPhase = 1;
+					E.Attacks.Add(A);
+				}
+				L.Add(E);
+			}
+
+			// ============================================================================ ROOTMOTHER (Spirit)
+			// An ancestor grown into the floor. She drifts in and out of phase: strike on her solid beat.
+			{
+				FBabelEnemyDef E = Enemy("Rootmother", LOCTEXT("Rootmother", "The Rootmother"),
+					LOCTEXT("RootmotherL", "The oldest ancestor on the spirit stair. Half of her is still underground, remembering."),
+					EBabelForce::Spirit, EBabelEnemyBody::Floater, Teal * 0.9f, 360.f, 150.f, 230.f, 420.f, 8);
+				E.bBoss = true;
+				E.bElite = true;
+				E.Scale = 1.6f;
+				E.Ward = 20.f;
+				E.Stats.Intelligence = 15;
+				E.Stats.Luck = 14;
+				E.PhaseThresholds = { 0.5f };
+				E.PhaseLines = { LOCTEXT("RootmotherP1", "\"Grow, little ones.\"") };
+				E.PhaseSummonId = "RootTotem";
+				E.PhaseSummonCount = 1;
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("Thornring", "Thornring"), M::Nova, Ring(180.f, 600.f), 1.1f, 9, 1, 8, D::Physical, 0.f, 560.f, 6.f, 1.3f, 35.f, 400.f);
+					A.Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Bleed, 0.5f);
+					E.Attacks.Add(A);
+				}
+				{
+					// One slow seeking seed: dodge through it or parry it home.
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("Seedling", "Seedling"), M::Projectile, Lane(900.f, 40.f), 0.8f, 8, 1, 6, D::Mystical, 300.f, 1200.f, 4.5f, 0.9f, 25.f, 300.f);
+					A.Speed = 700.f;
+					A.HomingRate = 2.f;
+					A.ProjectileRadius = 34.f;
+					E.Attacks.Add(A);
+				}
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("Uproot", "Uproot"), M::Leap, Circle(270.f), 1.1f, 12, 1, 8, D::Crushing, 350.f, 1100.f, 7.f, 1.5f, 55.f, 550.f);
+					A.bHyperArmor = true;
+					E.Attacks.Add(A);
+				}
+				{
+					FBabelEnemyAttackDef A = Atk(LOCTEXT("Gravefield", "Gravefield"), M::Barrage, Circle(210.f), 1.05f, 9, 1, 6, D::Mystical, 0.f, 1300.f, 7.5f, 1.2f, 35.f, 300.f);
+					A.Count = 3;
+					A.Spread = 290.f;
+					A.Stagger = 0.35f;
+					A.MinPhase = 1;
+					A.Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Chill, 0.6f);
+					E.Attacks.Add(A);
+				}
+				L.Add(E);
+			}
+			return L;
+		}();
+		return List;
+	}
+
+	FName MiniBossForFloor(int32 FloorIndex, int32 NumFloors, EBabelForce Force)
+	{
+		// Every other floor below the summit: floors 2, 4 and 6 of 8.
+		if (FloorIndex <= 0 || FloorIndex >= NumFloors - 2 || FloorIndex % 2 == 0)
+		{
+			return NAME_None;
+		}
+		switch (Force)
+		{
+		case EBabelForce::Angelic: return TEXT("Castellan");
+		case EBabelForce::Demonic: return TEXT("Choirmaster");
+		case EBabelForce::Spirit: return TEXT("Rootmother");
+		default: return TEXT("Kilnmother");
+		}
 	}
 
 	TArray<FName> PoolForForce(EBabelForce Force)

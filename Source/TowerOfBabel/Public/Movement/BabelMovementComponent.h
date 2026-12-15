@@ -135,6 +135,12 @@ public:
 	float GetPredictedStopDistance() const { return PredictedStopDistance; }
 	/** Speed over max walk speed, before sprint. 1.3+ while sprinting. */
 	float GetSpeedFraction() const;
+	/** Smoothed turn rate of the travel direction, degrees per second (+ = turning right). */
+	float GetYawRate() const { return SmoothedYawRate; }
+	/** Bank angle into the current turn, degrees. */
+	float GetBankDegrees() const { return BankAngle; }
+	/** Skids so far (a hard plant from a run). The anim instance can play a skid clip when this changes. */
+	int32 GetSkidCount() const { return SkidCount; }
 
 	/** Stamina per second while sprinting. The character spends it. */
 	UPROPERTY(EditAnywhere, Category = "Babel|Sprint")
@@ -178,12 +184,17 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Babel|Strafe")
 	float StrafeBackScale = 0.72f;
 
+	/** Degrees of bank at a full-speed hard turn. */
+	UPROPERTY(EditAnywhere, Category = "Babel|Feel")
+	float MaxBankDegrees = 9.f;
+
 	/** How long a fresh start counts as Starting. */
 	UPROPERTY(EditAnywhere, Category = "Babel|Gait")
 	float StartDuration = 0.25f;
 
 private:
 	void UpdateGait(float DeltaTime);
+	void UpdateFeel(float DeltaTime);
 	void SetGait(EBabelGait NewGait);
 	bool IsLockedOn() const;
 	float LocalTravelAngle() const;
@@ -194,4 +205,9 @@ private:
 	float PredictedStopDistance = 0.f;
 	float ExternalSpeedScale = 1.f;
 	bool bSprinting = false;
+	float LastTravelYaw = 0.f;
+	float SmoothedYawRate = 0.f;
+	float BankAngle = 0.f;
+	float LastSkidTime = -10.f;
+	int32 SkidCount = 0;
 };

@@ -31,6 +31,8 @@ struct TOWEROFBABEL_API FBabelBuildProfile
 	/** Owned augments per force (Neutral, Angelic, Demonic, Spirit), Concords not counted. */
 	int32 ForceCounts[4] = { 0, 0, 0, 0 };
 	TArray<FName> Concords;
+	/** Guardian trophies held. */
+	TArray<FName> Trophies;
 	/** Unlocked Concords you don't hold yet: they can turn up in the next offer. */
 	TArray<FName> ConcordsReady;
 	/** The locked Concord closest to unlocking, and how many augments it still needs. */

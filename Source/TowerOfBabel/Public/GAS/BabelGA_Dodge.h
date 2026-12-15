@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GAS/BabelGameplayAbility.h"
+#include "Curves/CurveFloat.h"
 #include "BabelGA_Dodge.generated.h"
 
 /**
@@ -52,6 +53,11 @@ protected:
 
 private:
 	void ReleaseInvulnerable();
+	UCurveFloat* GetDashCurve();
+
+	/** Burst-then-ease speed curve, built once from BabelMoveFeel::DashProfile. */
+	UPROPERTY(Transient)
+	TObjectPtr<UCurveFloat> DashCurve;
 	float CurrentRecovery = 0.12f;
 	bool bHoldsInvulnerable = false;
 	bool bHoldsDodging = false;

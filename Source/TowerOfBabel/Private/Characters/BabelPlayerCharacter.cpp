@@ -1,5 +1,8 @@
 #include "Characters/BabelPlayerCharacter.h"
 
+#include "Movement/BabelMoveFeel.h"
+#include "Magic/BabelSpellbookComponent.h"
+#include "Kismet/GameplayStatics.h"
 #include "Camera/CameraComponent.h"
 #include "EngineUtils.h"
 #include "Misc/App.h"
@@ -57,7 +60,8 @@ void ABabelPlayerCharacter::BeginPlay()
 
 void ABabelPlayerCharacter::BuildDefaultInput()
 {
-	if (MappingContext && MoveAction && LightAttackAction && HeavyAttackAction && WeaponArtAction && DodgeAction && BlockAction && LockOnAction && SheetAction && RerollAction && UltimateAction && BorrowedAction && PauseAction && OptionActions.Num() == 4)
+	if (MappingContext && MoveAction && LightAttackAction && HeavyAttackAction && WeaponArtAction && DodgeAction && BlockAction && LockOnAction && SheetAction && RerollAction && UltimateAction && BorrowedAction && PauseAction && OptionActions.Num() == 4
+		&& SyllableActions.Num() == 3 && SpeakAction && ManualAction)
 	{
 		return;
 	}
@@ -78,6 +82,14 @@ void ABabelPlayerCharacter::BuildDefaultInput()
 	PauseAction->bTriggerWhenPaused = true;
 	RerollAction = NewObject<UInputAction>(this, TEXT("IA_Reroll"));
 	RerollAction->bTriggerWhenPaused = true;
+	SyllableActions.Reset();
+	for (int32 i = 0; i < 3; ++i)
+	{
+		SyllableActions.Add(NewObject<UInputAction>(this, *FString::Printf(TEXT("IA_Syllable%d"), i + 1)));
+	}
+	SpeakAction = NewObject<UInputAction>(this, TEXT("IA_Speak"));
+	ManualAction = NewObject<UInputAction>(this, TEXT("IA_Manual"));
+	ManualAction->bTriggerWhenPaused = true;
 	OptionActions.Reset();
 	for (int32 i = 0; i < 4; ++i)
 	{
@@ -145,6 +157,21 @@ void ABabelPlayerCharacter::BuildDefaultInput()
 		MappingContext->MapKey(OptionActions[i], OptionKeys[i]);
 		MappingContext->MapKey(OptionActions[i], OptionPads[i]);
 	}
+	// Arrow keys page the monster manual (through the option actions, which fire while paused).
+	MappingContext->MapKey(OptionActions[0], EKeys::Left);
+	MappingContext->MapKey(OptionActions[2], EKeys::Right);
+
+	// Magic. On a pad the right stick is free (the camera is fixed): flick it to voice, flick down to speak.
+	const FKey SyllableKeys[3] = { EKeys::Z, EKeys::X, EKeys::V };
+	const FKey SyllablePads[3] = { EKeys::Gamepad_RightStick_Left, EKeys::Gamepad_RightStick_Up, EKeys::Gamepad_RightStick_Right };
+	for (int32 i = 0; i < 3; ++i)
+	{
+		MappingContext->MapKey(SyllableActions[i], SyllableKeys[i]);
+		MappingContext->MapKey(SyllableActions[i], SyllablePads[i]);
+	}
+	MappingContext->MapKey(SpeakAction, EKeys::G);
+	MappingContext->MapKey(SpeakAction, EKeys::Gamepad_RightStick_Down);
+	MappingContext->MapKey(ManualAction, EKeys::M);
 }
 
 void ABabelPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -186,6 +213,14 @@ void ABabelPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInp
 	Input->BindAction(UltimateAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnUltimate);
 	Input->BindAction(BorrowedAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnBorrowed);
 	Input->BindAction(PauseAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnPause);
+	if (SyllableActions.Num() == 3)
+	{
+		Input->BindAction(SyllableActions[0], ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnSyllable1);
+		Input->BindAction(SyllableActions[1], ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnSyllable2);
+		Input->BindAction(SyllableActions[2], ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnSyllable3);
+	}
+	Input->BindAction(SpeakAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnSpeak);
+	Input->BindAction(ManualAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnToggleManual);
 	if (OptionActions.Num() == 4)
 	{
 		Input->BindAction(OptionActions[0], ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnOption1);
@@ -213,6 +248,11 @@ FVector ABabelPlayerCharacter::GetAimInputDirection() const
 void ABabelPlayerCharacter::OnMove(const FInputActionValue& Value)
 {
 	LastMoveInput = BabelMovement::ShapeStick(Value.Get<FVector2D>(), StickDeadZone);
+	if (!LastMoveInput.IsNearlyZero())
+	{
+		LastHeldMoveInput = LastMoveInput;
+		LastHeldMoveTime = GetWorld()->GetTimeSeconds();
+	}
 	if (!CanMove() || LastMoveInput.IsNearlyZero())
 	{
 		return;
@@ -302,9 +342,75 @@ void ABabelPlayerCharacter::OnToggleLock(const FInputActionValue& Value)
 	}
 }
 
+void ABabelPlayerCharacter::UseSpellKey(int32 Key)
+{
+	UBabelSpellbookComponent* Book = GetSpellbook();
+	if (!Book || !Book->HasMagic())
+	{
+		return;
+	}
+	if (Book->Crafts())
+	{
+		// Syllables are instant and never buffered: the mouth is always free. Speaking is a cast.
+		if (Key < 3)
+		{
+			VoiceSyllable(static_cast<EBabelSpellElement>(Key + 1));
+			return;
+		}
+		if (!TrySpell(-1) && IsSpellReady(-1))
+		{
+			BufferedSpellPage = -1;
+			Buffer(EBabelBufferedAction::Spell);
+		}
+		return;
+	}
+	if (!TrySpell(Key) && IsSpellReady(Key))
+	{
+		BufferedSpellPage = Key;
+		Buffer(EBabelBufferedAction::Spell);
+	}
+}
+
+void ABabelPlayerCharacter::OnToggleManual(const FInputActionValue& Value)
+{
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	ABabelHUD* HUD = PC ? Cast<ABabelHUD>(PC->GetHUD()) : nullptr;
+	ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>();
+	if (!HUD || !GM)
+	{
+		return;
+	}
+	// The manual stops the fight while you read it, unless something else (a reward, the pause menu) already has.
+	const bool bOpen = !HUD->IsManualOpen();
+	if (bOpen && (GetWorld()->IsPaused() || (GM->GetPhase() != EBabelRunPhase::Encounter && GM->GetPhase() != EBabelRunPhase::Duel)))
+	{
+		return;
+	}
+	HUD->SetManualOpen(bOpen);
+	UGameplayStatics::SetGamePaused(this, bOpen);
+}
+
 void ABabelPlayerCharacter::ChooseOption(int32 Index)
 {
 	ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>();
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		ABabelHUD* HUD = Cast<ABabelHUD>(PC->GetHUD());
+		if (HUD && HUD->IsManualOpen())
+		{
+			// Left / right page the manual; the other two close it.
+			if (Index == 0 || Index == 2)
+			{
+				HUD->PageManual(Index == 0 ? -1 : 1);
+			}
+			else
+			{
+				HUD->SetManualOpen(false);
+				UGameplayStatics::SetGamePaused(this, false);
+			}
+			return;
+		}
+	}
 	if (GM && GM->IsPauseMenuOpen())
 	{
 		GM->ChoosePauseOption(Index);
@@ -354,12 +460,13 @@ bool ABabelPlayerCharacter::TryAction(EBabelBufferedAction Action)
 	{
 	case EBabelBufferedAction::Light: return TryLightAttack();
 	case EBabelBufferedAction::Heavy: return TryHeavyAttack();
-	case EBabelBufferedAction::Dodge: return TryDodge(CameraRelative(LastMoveInput));
+	case EBabelBufferedAction::Dodge: return TryDodge(CameraRelative(GetDodgeStick()));
 	case EBabelBufferedAction::WeaponArt: return TryWeaponArt();
 	case EBabelBufferedAction::Skill1: return TrySkill(0);
 	case EBabelBufferedAction::Skill2: return TrySkill(1);
 	case EBabelBufferedAction::Skill3: return TrySkill(2);
 	case EBabelBufferedAction::Skill4: return TrySkill(3);
+	case EBabelBufferedAction::Spell: return TrySpell(BufferedSpellPage);
 	case EBabelBufferedAction::Borrowed: return TryBorrowed();
 	default: return false;
 	}
@@ -419,6 +526,16 @@ void ABabelPlayerCharacter::AddTrauma(float Amount)
 	Trauma = FMath::Clamp(Trauma + Amount, 0.f, 1.f);
 }
 
+FVector2D ABabelPlayerCharacter::GetDodgeStick() const
+{
+	if (!LastMoveInput.IsNearlyZero())
+	{
+		return LastMoveInput;
+	}
+	const float Since = GetWorld()->GetTimeSeconds() - LastHeldMoveTime;
+	return Since <= BabelMoveFeel::StickGraceSeconds ? LastHeldMoveInput : FVector2D::ZeroVector;
+}
+
 void ABabelPlayerCharacter::UpdateCamera(float DeltaSeconds)
 {
 	if (!Camera || !CameraBoom)
@@ -451,6 +568,24 @@ void ABabelPlayerCharacter::UpdateCamera(float DeltaSeconds)
 			DesiredFraming = (Sum / Count - GetActorLocation()) * 0.2f;
 			DesiredFraming.Z = 0.f;
 		}
+	}
+
+	// Look-ahead: lead the run so you see where you're going, not where you've been. Off when locked on
+	// (the lock framing owns the frame) and eased so a dash doesn't whip the camera.
+	const float WalkSpeed = GetCharacterMovement() ? GetCharacterMovement()->MaxWalkSpeed : 600.f;
+	const FVector DesiredLook = GetLockTarget() ? FVector::ZeroVector : BabelMoveFeel::LookAhead(GetVelocity(), WalkSpeed, 170.f);
+	LookAheadOffset = FMath::VInterpTo(LookAheadOffset, DesiredLook, DeltaSeconds, 2.2f);
+	DesiredFraming += LookAheadOffset;
+
+	// Speed zoom: a sprint pulls the arm out a touch.
+	const float SpeedFrac = WalkSpeed > 0.f ? GetVelocity().Size2D() / WalkSpeed : 0.f;
+	CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, BaseArmLength * BabelMoveFeel::ArmScale(SpeedFrac), DeltaSeconds, 1.5f);
+
+	// Dash punch: every dash kicks the lens; a chained dash kicks harder.
+	if (GetLastDodgeStartTime() > PunchedDodgeTime)
+	{
+		PunchedDodgeTime = GetLastDodgeStartTime();
+		FovPunch = FMath::Max(FovPunch, BabelMoveFeel::DashPunch(GetDashChainIndex()));
 	}
 
 	// Zoom punch: in fast, out slow (real time, so it still plays during slow-mo).

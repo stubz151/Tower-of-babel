@@ -77,6 +77,9 @@ public:
 	/** Lift the body off the ground (leaps). World units. */
 	void SetLift(float Height) { Lift = Height; }
 
+	/** Bank into a turn, degrees (+ = lean right). Set every frame by the movement component. */
+	void SetBank(float Degrees) { Bank = Degrees; }
+
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 	/** Walk bob and sway: on for greybox bodies, off when a real locomotion animation plays. */
@@ -134,6 +137,7 @@ private:
 	float Anticipation = 0.f;
 	float StepPhase = 0.f;
 	float Lift = 0.f;
+	float Bank = 0.f;
 	float StaggerTime = 0.f;
 	float ToppleAlpha = 0.f;
 	FVector2D ToppleDir = FVector2D::ZeroVector;

@@ -24,6 +24,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Babel|HUD")
 	void ToggleSheet() { bShowSheet = !bShowSheet; }
 
+	/** The monster manual (M): one page per monster, arrows or d-pad to turn. */
+	bool IsManualOpen() const { return bShowManual; }
+	void SetManualOpen(bool bOpen) { bShowManual = bOpen; }
+	void PageManual(int32 Delta);
+
 private:
 	void DrawOrb(float CX, float CY, float Radius, float Fraction, const FLinearColor& Fill, const FString& Label);
 	void DrawBossBar(ABabelCharacter* Rival, float SW);
@@ -43,6 +48,13 @@ private:
 	void DrawBossBar(float SW, float SH);
 	void DrawPanel(float X, float Y, float W, float H);
 	float DrawLine(const FString& Text, const FLinearColor& Color, float X, float Y, UFont* Font = nullptr);
+	/** The mouth (voiced syllables and the word they make) or the book's pages, with cooldowns and Cadence. */
+	void DrawSpellBar(ABabelCharacter* Champion, float SW, float SH);
+	void DrawManual(float SW, float SH);
+	/** Wrap Text to lines no wider than Width (small font). */
+	TArray<FString> Wrap(const FString& Text, float Width);
 
 	bool bShowSheet = false;
+	bool bShowManual = false;
+	int32 ManualIndex = 0;
 };

@@ -79,7 +79,7 @@ bool FBabelCastStyleTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("leaps go overhead"), BabelCast::DefaultStyle(EBabelArtKind::Leap, EBabelWeaponFamily::Blunt) == EBabelCastStyle::Overhead);
 
 	// Every style moves the body: the wound-up pose differs from the release.
-	for (int32 i = 1; i <= static_cast<int32>(EBabelCastStyle::Charge); ++i)
+	for (int32 i = 1; i <= static_cast<int32>(EBabelCastStyle::Offering); ++i)
 	{
 		const EBabelCastStyle Style = static_cast<EBabelCastStyle>(i);
 		const FBabelCastPose W = BabelCast::WindupPose(Style);

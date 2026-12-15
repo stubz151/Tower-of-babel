@@ -6,6 +6,8 @@
 #include "Data/BabelMasteries.h"
 #include "Progression/BabelBuildProfile.h"
 #include "Progression/BabelStatBreakpoints.h"
+#include "Data/BabelBestiary.h"
+#include "Magic/BabelSpellbookComponent.h"
 
 #include "Characters/BabelCharacter.h"
 #include "Characters/BabelEnemyCharacter.h"
@@ -405,6 +407,226 @@ void ABabelHUD::DrawHUD()
 	{
 		DrawSheet(PlayerChar, SW, SH);
 	}
+	if (PlayerChar && !bShowManual)
+	{
+		DrawSpellBar(PlayerChar, SW, SH);
+	}
+	if (bShowManual)
+	{
+		DrawManual(SW, SH);
+	}
+}
+
+// =====================================================================================================================
+// Magic and the monster manual
+// =====================================================================================================================
+
+TArray<FString> ABabelHUD::Wrap(const FString& Text, float Width)
+{
+	TArray<FString> Lines;
+	TArray<FString> Words;
+	Text.ParseIntoArray(Words, TEXT(" "));
+	FString Line;
+	for (const FString& Word : Words)
+	{
+		const FString Try = Line.IsEmpty() ? Word : Line + TEXT(" ") + Word;
+		float W = 0.f, H = 0.f;
+		GetTextSize(Try, W, H, GEngine->GetSmallFont());
+		if (W > Width && !Line.IsEmpty())
+		{
+			Lines.Add(Line);
+			Line = Word;
+		}
+		else
+		{
+			Line = Try;
+		}
+	}
+	if (!Line.IsEmpty())
+	{
+		Lines.Add(Line);
+	}
+	return Lines;
+}
+
+void ABabelHUD::DrawSpellBar(ABabelCharacter* Champion, float SW, float SH)
+{
+	const UBabelSpellbookComponent* Book = Champion->GetSpellbook();
+	if (!Book || !Book->HasMagic())
+	{
+		return;
+	}
+	const FBabelSchoolDef& School = BabelSpells::School(Book->GetSchool());
+	const float X = 24.f;
+	float Y = SH - 250.f;
+	DrawRect(Soot, X - 8.f, Y - 8.f, 330.f, 150.f);
+	DrawText(School.Name.ToString().ToUpper(), School.Color, X, Y, GEngine->GetSmallFont());
+	Y += 18.f;
+
+	if (Book->Crafts())
+	{
+		// The mouth: three slots, coloured by what's held. Then the word they make.
+		const FBabelVoice& Voice = Book->GetVoice();
+		for (int32 i = 0; i < FBabelVoice::Size; ++i)
+		{
+			const bool bHeld = Voice.Held.IsValidIndex(i);
+			const FLinearColor C = bHeld ? BabelSpells::ElementColor(Voice.Held[i]) : Iron;
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.9f), X + i * 40.f, Y, 34.f, 34.f);
+			DrawRect(C, X + i * 40.f + 3.f, Y + 3.f, 28.f, 28.f);
+			if (bHeld)
+			{
+				DrawCentered(BabelSpells::ElementName(Voice.Held[i]).Left(1), FLinearColor::Black, X + i * 40.f + 17.f, Y + 9.f, GEngine->GetSmallFont());
+			}
+		}
+		const FName Word = Book->GetVoicedWord();
+		const FBabelSpellWord* W = BabelSpells::FindWord(Word);
+		const float Cd = W ? Book->GetWordCooldownRemaining(Word) : 0.f;
+		const FString WordText = W ? (Cd > 0.f ? FString::Printf(TEXT("%s  %.1fs"), *W->Name.ToString(), Cd) : FString::Printf(TEXT("G  %s"), *W->Name.ToString()))
+			: FString(TEXT("voice three"));
+		DrawText(WordText, W ? (Cd > 0.f ? Dim : BabelSpells::ElementColor(W->Element)) : Dim, X + 130.f, Y + 9.f, GEngine->GetSmallFont());
+		Y += 42.f;
+		DrawText(FString::Printf(TEXT("Z Ash %d   X Hush %d   V Gale %d"), Book->GetRank(EBabelSpellElement::Ash), Book->GetRank(EBabelSpellElement::Hush),
+			Book->GetRank(EBabelSpellElement::Gale)), Dim, X, Y, GEngine->GetSmallFont());
+		Y += 16.f;
+		if (Book->GetSchool() == EBabelSpellSchool::Weaver)
+		{
+			const int32 Max = Book->GetCadenceMax();
+			for (int32 i = 0; i < Max; ++i)
+			{
+				DrawRect(i < Book->GetCadence() ? School.Color : Iron, X + i * 16.f, Y + 2.f, 12.f, 6.f);
+			}
+			DrawText(TEXT("cadence"), Dim, X + Max * 16.f + 6.f, Y - 3.f, GEngine->GetSmallFont());
+		}
+		else if (Book->GetSchool() == EBabelSpellSchool::Glyphwright)
+		{
+			DrawText(FString::Printf(TEXT("%d glyph%s armed  -  dash through to set off"), Book->GetLiveGlyphs(), Book->GetLiveGlyphs() == 1 ? TEXT("") : TEXT("s")),
+				Dim, X, Y - 3.f, GEngine->GetSmallFont());
+		}
+		Y += 14.f;
+	}
+	else
+	{
+		static const TCHAR* Keys[4] = { TEXT("Z"), TEXT("X"), TEXT("V"), TEXT("G") };
+		const TArray<FName>& Pages = Book->GetPages();
+		for (int32 i = 0; i < Pages.Num() && i < 4; ++i)
+		{
+			const FBabelSpellWord* W = BabelSpells::FindWord(Pages[i]);
+			if (!W)
+			{
+				continue;
+			}
+			const float Cd = Book->GetCooldownRemaining(i);
+			const float Bonus = Book->GetPageBonus(i);
+			FString Line = FString::Printf(TEXT("%s  %-12s %s"), Keys[i], *W->Name.ToString(), *BabelSpells::Spelling(*W));
+			if (Bonus > 0.f) { Line += FString::Printf(TEXT("  +%d%%"), FMath::RoundToInt(Bonus * 100.f)); }
+			if (Cd > 0.f) { Line += FString::Printf(TEXT("  %.1fs"), Cd); }
+			DrawText(Line, Cd > 0.f ? Dim : BabelSpells::ElementColor(W->Element), X, Y, GEngine->GetSmallFont());
+			Y += 16.f;
+		}
+	}
+
+	// The last reaction, big for a moment.
+	const float Since = GetWorld()->GetTimeSeconds() - Book->GetLastReactionTime();
+	if (Book->GetLastReaction() != EBabelReaction::None && Since < 1.5f)
+	{
+		const FBabelReactionDef& R = BabelSpells::Reaction(Book->GetLastReaction());
+		FLinearColor C = R.Color;
+		C.A = FMath::Clamp(1.5f - Since, 0.f, 1.f);
+		DrawText(R.Name.ToString().ToUpper(), C, X, Y, GEngine->GetMediumFont());
+	}
+}
+
+void ABabelHUD::PageManual(int32 Delta)
+{
+	const int32 Num = BabelBestiary::AllIds().Num();
+	if (Num > 0)
+	{
+		ManualIndex = (ManualIndex + Delta + Num) % Num;
+	}
+}
+
+void ABabelHUD::DrawManual(float SW, float SH)
+{
+	const TArray<FName> Ids = BabelBestiary::AllIds();
+	if (Ids.Num() == 0)
+	{
+		return;
+	}
+	ManualIndex = FMath::Clamp(ManualIndex, 0, Ids.Num() - 1);
+	FBabelBestiaryEntry E;
+	if (!BabelBestiary::Make(Ids[ManualIndex], E))
+	{
+		return;
+	}
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.7f), 0.f, 0.f, SW, SH);
+
+	// Left: the index, the current one lit.
+	const float LX = 40.f;
+	float LY = 70.f;
+	DrawPanel(LX - 10.f, LY - 40.f, 250.f, SH - 100.f);
+	DrawText(TEXT("MONSTER MANUAL"), Gold, LX, LY - 30.f, GEngine->GetMediumFont());
+	for (int32 i = 0; i < Ids.Num(); ++i)
+	{
+		const FBabelEnemyDef* D = BabelEnemyCatalog::FindEnemy(Ids[i]);
+		if (!D)
+		{
+			continue;
+		}
+		const bool bHere = i == ManualIndex;
+		DrawText(FString::Printf(TEXT("%s%s"), bHere ? TEXT("> ") : TEXT("  "), *D->Name.ToString()), bHere ? Gold : Dim, LX, LY, GEngine->GetSmallFont());
+		LY += 15.f;
+		if (LY > SH - 60.f)
+		{
+			break;
+		}
+	}
+
+	// Right: the page.
+	const float X = 320.f;
+	const float W = FMath::Min(760.f, SW - X - 40.f);
+	float Y = 40.f;
+	DrawPanel(X - 14.f, Y - 10.f, W + 28.f, SH - 70.f);
+	Y = DrawLine(E.Name.ToUpper(), Gold, X, Y, GEngine->GetLargeFont());
+	Y = DrawLine(FString::Printf(TEXT("%s  -  %s"), *E.Tier, *BabelText::ForceName(E.Force)), Dim, X, Y);
+	for (const FString& L : Wrap(E.Lore, W)) { Y = DrawLine(L, Bone, X, Y); }
+	Y += 8.f;
+
+	Y = DrawLine(TEXT("STATS"), Gold, X, Y);
+	Y = DrawLine(FString::Printf(TEXT("Health %.0f    Poise %.0f    Speed %.0f    Keeps %.0f away"), E.Health, E.Poise, E.Speed, E.PreferredRange), Bone, X, Y);
+	Y = DrawLine(FString::Printf(TEXT("Resists   physical %d%%   crushing %d%%   mystical %d%%"),
+		FMath::RoundToInt(E.PhysicalResist * 100.f), FMath::RoundToInt(E.CrushingResist * 100.f), FMath::RoundToInt(E.MysticalResist * 100.f)), Bone, X, Y);
+	Y += 6.f;
+
+	if (!E.TraitName.IsEmpty())
+	{
+		Y = DrawLine(FString::Printf(TEXT("TRAIT  %s"), *E.TraitName.ToUpper()), Gold, X, Y);
+		for (const FString& L : Wrap(E.TraitDescription, W)) { Y = DrawLine(L, Bone, X, Y); }
+		Y += 6.f;
+	}
+
+	Y = DrawLine(TEXT("WEAK TO"), Good, X, Y);
+	for (const FString& L : E.Weaknesses) { Y = DrawLine(TEXT("  ") + L, Bone, X, Y); }
+	if (E.Resistances.Num() > 0)
+	{
+		Y = DrawLine(TEXT("SHRUGS OFF"), Bad, X, Y);
+		for (const FString& L : E.Resistances) { Y = DrawLine(TEXT("  ") + L, Bone, X, Y); }
+	}
+	Y = DrawLine(FString::Printf(TEXT("SPELL TIP  %s"), *E.SpellTip), FLinearColor(0.75f, 0.6f, 1.f), X, Y);
+	Y += 6.f;
+
+	Y = DrawLine(TEXT("ATTACKS"), Gold, X, Y);
+	for (const FBabelBestiaryAttack& A : E.Attacks)
+	{
+		const FString Head = FString::Printf(TEXT("%s  (%s, %.1fs telegraph)  %s%s%s"), *A.Name, *A.Kind, A.Telegraph, *A.Damage,
+			A.Status.IsEmpty() ? TEXT("") : TEXT(", "), *A.Status);
+		Y = DrawLine(Head, A.bUnblockable ? Ember : Bone, X, Y);
+		for (const FString& L : Wrap(TEXT("  ") + A.Answer, W)) { Y = DrawLine(L, Dim, X, Y); }
+		if (Y > SH - 60.f)
+		{
+			break;
+		}
+	}
+	DrawCentered(FString::Printf(TEXT("%d / %d     < LEFT  RIGHT >     2 or 4 to close"), ManualIndex + 1, Ids.Num()), Dim, X + W * 0.5f, SH - 46.f, GEngine->GetSmallFont());
 }
 
 // =====================================================================================================================
@@ -497,6 +719,12 @@ void ABabelHUD::DrawEnemyBars()
 		if (!TraitLabel.IsEmpty() && !Enemy->IsBoss())
 		{
 			DrawCentered(TraitLabel, FLinearColor(0.9f, 0.8f, 0.55f, 0.85f), Screen.X, Y + 10.f, GEngine->GetSmallFont(), 0.65f);
+		}
+		const EBabelSpellElement Residue = Enemy->GetSpellResidue();
+		if (Residue != EBabelSpellElement::None)
+		{
+			DrawCentered(FString::Printf(TEXT("%s %.0fs"), *BabelSpells::ResidueName(Residue).ToUpper(), Enemy->GetSpellResidueTimeLeft()),
+				BabelSpells::ElementColor(Residue), Screen.X, Y - 30.f, GEngine->GetSmallFont(), 0.75f);
 		}
 		const FString EnemyStatus = Enemy->GetStatusEffects().Describe();
 		if (!EnemyStatus.IsEmpty())
@@ -991,6 +1219,80 @@ void ABabelHUD::DrawReward(ABabelCharacter* Champion, float SW, float SH)
 				Lines1.Add(Def->Runes[r].Description.ToString());
 				Lines2.Add(BabelSkills::Summarize(Preview));
 				Colors.Add(Gold);
+			}
+		}
+		break;
+	}
+
+	case EBabelRewardKind::Trophy:
+	{
+		const FBabelEnemyDef* Guardian = BabelEnemyCatalog::FindEnemy(Step->Subject);
+		Title = FString::Printf(TEXT("%s FALLS  -  CLAIM A TROPHY"), Guardian ? *Guardian->Name.ToString().ToUpper() : TEXT("THE GUARDIAN"));
+		for (const FName& Id : Step->Options)
+		{
+			if (const FBabelAugmentDef* Aug = BabelCatalog::FindAugment(Id))
+			{
+				Names.Add(FString::Printf(TEXT("TROPHY  %s"), *Aug->Name.ToString()));
+				Lines1.Add(Aug->Description.ToString());
+				Lines2.Add(FString::Printf(TEXT("legendary  -  %s  -  takes no slot"), *BabelText::ForceName(Aug->Force)));
+				Colors.Add(FLinearColor(1.f, 0.78f, 0.3f));
+			}
+		}
+		break;
+	}
+
+	case EBabelRewardKind::SpellSchool:
+	case EBabelRewardKind::Spell:
+	{
+		const UBabelSpellbookComponent* Book = Champion->GetSpellbook();
+		Title = Step->Kind == EBabelRewardKind::SpellSchool
+			? FString(TEXT("THE OLD WORDS STILL WORK  -  CHOOSE HOW YOU SPEAK THEM"))
+			: FString::Printf(TEXT("%s  -  CHOOSE A SPELLCRAFT"), Book ? *BabelSpells::School(Book->GetSchool()).Name.ToString().ToUpper() : TEXT("MAGIC"));
+		for (const FName& Option : Step->Options)
+		{
+			EBabelSpellSchool School;
+			EBabelSpellPerk Perk;
+			FName WordId;
+			if (!BabelSpells::ParseOption(Option, School, Perk, WordId))
+			{
+				continue;
+			}
+			if (School != EBabelSpellSchool::None)
+			{
+				const FBabelSchoolDef& S = BabelSpells::School(School);
+				Names.Add(FString::Printf(TEXT("SCHOOL  %s"), *S.Name.ToString()));
+				Lines1.Add(S.Description.ToString());
+				Lines2.Add(S.Rule.ToString());
+				Colors.Add(S.Color);
+			}
+			else if (const FBabelPerkDef* P = BabelSpells::FindPerk(Perk))
+			{
+				const int32 Have = Book ? Book->GetPerkStacks(Perk) : 0;
+				Names.Add(P->MaxStacks > 1 ? FString::Printf(TEXT("%s  %d > %d"), *P->Name.ToString(), Have + 1, Have + 2) : P->Name.ToString());
+				Lines1.Add(P->Description.ToString());
+				Lines2.Add(P->School == EBabelSpellSchool::None ? FString(TEXT("any school")) : BabelSpells::School(P->School).Name.ToString());
+				Colors.Add(P->School == EBabelSpellSchool::None ? Bone : BabelSpells::School(P->School).Color);
+			}
+			else if (const FBabelSpellWord* W = BabelSpells::FindWord(WordId))
+			{
+				FBabelWeaponArt Move;
+				FString Footer = BabelSpells::Spelling(*W);
+				if (Book && BabelSpells::BuildSpell(WordId, Book->GetMaxPages() > 0 ? Book->MakeCaster() : FBabelSpellCaster(), Move))
+				{
+					Footer += FString::Printf(TEXT("  -  %d + %dd%d %s  -  %.0fs"), Move.Hit.BaseDamage, Move.Hit.DiceCount, Move.Hit.DiceSides,
+						*BabelDamage::TypeName(Move.Hit.DamageType), Move.Cooldown);
+				}
+				if (Book && Book->GetPages().Num() >= Book->GetMaxPages() && Book->GetPages().Num() > 0)
+				{
+					if (const FBabelSpellWord* Old = BabelSpells::FindWord(Book->GetPages()[0]))
+					{
+						Footer += FString::Printf(TEXT("  -  replaces %s"), *Old->Name.ToString());
+					}
+				}
+				Names.Add(FString::Printf(TEXT("NEW WORD  %s"), *W->Name.ToString()));
+				Lines1.Add(W->Description.ToString());
+				Lines2.Add(Footer);
+				Colors.Add(BabelSpells::ElementColor(W->Element));
 			}
 		}
 		break;

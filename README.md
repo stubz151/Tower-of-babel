@@ -46,6 +46,9 @@ Run the tests (damage, dice augments, defense curve, catalog integrity, builds a
 | Ultimate (when Wrath is full) | F | LT / L2 |
 | Borrowed move | E | Left stick click |
 | Pause menu | Esc or P | Menu / Start |
+| Voice Ash, Hush, Gale (or cast book pages 1-3) | Z, X, V | Right stick flick left, up, right |
+| Speak the word (or book page 4) | G | Right stick flick down |
+| Monster manual (pauses; arrows turn pages) | M | |
 
 Presses during recovery are buffered for 0.3 s, so a quick follow-up comes out as soon as it can.
 
@@ -599,6 +602,65 @@ Each of the 20 enemies has one signature rule (Data/BabelEnemyTraits), and its b
 
 No trait adds projectiles; the two death effects are single telegraphed circles.
 
+## Movement feel
+
+Movement/BabelMoveFeel holds the feel rules as pure math (tested in Babel.Movement.Feel):
+
+- **Dash curve.** The dash bursts out at about 1.7x its average speed and eases to about 0.65x as it lands. The distance is the same as before; it just reads as a shove, not a slide.
+- **Momentum carry.** Dash where you are steering and the run picks up at full speed when the dash ends. Dash against the stick, or let go of it, and you plant, ready to swing. Backsteps keep less.
+- **Banking.** At speed the body leans into turns (up to 9 degrees), on top of the acceleration lean.
+- **Skids.** Planting or pivoting from most of top speed scuffs the feet (sound, plus a skid counter the AnimBP can use).
+- **Flick-dash grace.** For 0.15 s after the stick springs back, a dash still goes where you flicked.
+- **Camera.** It leads your run by up to 170 cm (not when locked on), pulls out 8% at a sprint, and every dash kicks the lens (chained dashes harder).
+
+## Floor guardians (mini bosses)
+
+Floors 2, 4 and 6 end with a guardian after the waves, picked by the floor's force: the **Kilnmother** (neutral), the **Castellan** (angelic), the **Choirmaster** (demonic) or the **Rootmother** (spirit). Each has 4 heavy moves, a boss bar, one phase change at half health that calls help, and a trait of its own. A guardian pays a gold bounty, heals you 30%, and opens a **trophy** choice: one of 3 legendary augments that only that guardian drops (12 in all). Trophies take no augment slot.
+
+## Magic: the old words
+
+The Tower was built to make one language, and its oldest words still work. There are three syllables, **Ash** (fire, force), **Hush** (frost, stillness) and **Gale** (wind, motion). Every set of three is a word, which makes 10 spells:
+
+| Word | Syllables | What it does |
+| --- | --- | --- |
+| Kilnheart | A A A | Fire bursts out all around you |
+| Stillwater | H H H | A pool of cold that slows, chills and wards you |
+| Tailwind | G G G | You rush down a lane as the wind, then run 25% faster |
+| Slagfall | A A H | Molten slag drops on your target |
+| Flarelance | A A G | A long, fast lance of fire |
+| Glass Coffin | H H A | Freezes the target, then cracks for the same again |
+| Rime Wind | H H G | A wide cone of winter that blows enemies back |
+| Dust Devil | G G A | A burning whirlwind that hangs in a lane |
+| Veil Step | G G H | Step through mist to behind your target, with a cold burst |
+| Firstword | A H G | A ringing wave that answers any residue |
+
+**Reactions.** A word leaves residue on what it hits: Kindled (Ash), Frosted (Hush) or Stirred (Gale), shown over the enemy's bar. A word of a different element reacts with it:
+
+| Residue | + Ash | + Hush | + Gale |
+| --- | --- | --- | --- |
+| Frosted | Shatter: x1.6 and a stagger | | Undertow: pulls everyone near into a knot |
+| Kindled | | Scald: sunders and chills everyone close | Wildfire: the fire jumps to everyone near |
+| Stirred | Updraft: x1.35, thrown up and knocked down | Stillwind: frozen in place | |
+
+The new word's residue stays after a reaction, so words chain (frost, fire, frost...). Firstword answers any residue with a stronger reaction.
+
+**Stats shape every word.** INT is power (+6% per modifier point), STR is size (+5% radius and width), DEX is speed (shorter cast and cooldown, more reach), and LUCK is the chance a word surges (x1.5 power, bigger).
+
+**Four schools.** You choose one at the first shrine. Each later shrine offers a spellcraft for your school (or a new word for a book school).
+
+| School | How it plays | Its own rule |
+| --- | --- | --- |
+| Weaver | Voice syllables, speak the word. Held syllables also help you (Ash: damage, Hush: guard, Gale: speed) | Cadence: each different word in a row is 10% stronger (3 stacks); a repeat resets it |
+| Wildmage | A book of 3 random words; every shrine teaches another random word | Surges (bigger, stronger), and Flux: a page may turn into a different word after you cast it |
+| Glyphwright | Voice and speak, but words are written on the floor as glyphs that arm for 2 s, then go off 25% stronger | Dash through a glyph to set it off at once, 30% harder |
+| Bloodcaller | A book of 3 words you choose | Half cooldowns and +15% power, but each cast costs 6% health (never the last of it); kills with a word heal 4% |
+
+There are 23 perks: syllable ranks for the crafting schools, four or five per school (for example Perfect Pitch, Fluxcraft, Chain Script, Red Tithe), and four shared "tongues", including **Spellblade** (weapon hits leave your last word's residue, so your blade sets up the reaction). Words cast through the same ability as skills, so they get cast poses (four new spell bodies: conjure, utter, inscribe, offering), hyper armor, echoes and telegraphs. Each word is one shape on the floor; the depth is in the order you speak them, never in more projectiles.
+
+## Monster manual
+
+Press M (the fight pauses). There is one page per denizen, guardian and the Architect: health, poise, speed, resistances by damage type, the trait, what it is weak to and what it shrugs off, every attack with its telegraph time, damage and how to answer it, and a spell tip naming the reaction that works best. Everything is derived from the enemy catalog and trait table (Data/BabelBestiary), so the manual cannot drift from the game.
+
 ## Between runs: the conqueror
 
 The Tower remembers (Game/BabelSaveGame, slot `BabelTower`): climbs, summits and best floor per champion.
@@ -610,6 +672,10 @@ and they wait for you at the Summit one level stronger, until you win a climb an
 | Path | What it does |
 | --- | --- |
 | `Combat/BabelCombatTypes` | Stats, attack data, simple damage roll |
+| `Movement/BabelMoveFeel` | Dash curve, momentum carry, banking, skids, stick grace, camera look-ahead (pure, unit tested) |
+| `Magic/BabelSpells` | Syllables, the 10 words, reactions, schools, perks, stat tuning (pure, unit tested) |
+| `Magic/BabelSpellbookComponent` | A champion's magic for the run: voice, book, cooldowns, Cadence, glyphs, rewards |
+| `Data/BabelBestiary` | The monster manual's pages, derived from the catalog (unit tested) |
 | `Combat/BabelDice` | The full roll: dice augments, crits, proficiency, extra dice, defense curve (pure, unit tested) |
 | `Data/BabelItemTypes`, `BabelAugmentTypes`, `BabelCatalog` | Champions, weapons, armor, trinkets, sets and augments as data |
 | `Progression/BabelBuildComponent` | Level, stats, gear, training, augments, set bonuses, modifier stack, reward rolls |

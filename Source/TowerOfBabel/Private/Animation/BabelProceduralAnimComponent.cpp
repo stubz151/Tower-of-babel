@@ -109,6 +109,9 @@ void UBabelProceduralAnimComponent::TickComponent(float DeltaTime, ELevelTick Ti
 	float TargetTiltY = FMath::Clamp(LocalAccel.Y / 2000.f, -1.f, 1.f) * LeanDegrees;
 	float TargetSquash = 0.f;
 
+	// Bank into turns at speed, like a runner leaning round a corner (on top of the acceleration lean).
+	TargetTiltY += Bank;
+
 	// Wind-up: sink and lean back, slowly; the release is the Strike impulse.
 	TargetTiltX -= Anticipation * 12.f;
 	TargetSquash -= Anticipation * 0.12f;

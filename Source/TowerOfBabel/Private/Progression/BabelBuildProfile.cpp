@@ -78,10 +78,17 @@ namespace BabelBuildProfile
 			{
 				P.Slots.Add(TPair<EBabelAugmentSlot, FName>(Slot, Id));
 			}
-			if (BabelAugments::IsConcord(*Def))
+			if (BabelAugments::IsConcord(*Def) || Def->IsTrophy())
 			{
-				P.Concords.Add(Id);
-				// A Concord is a statement: its main effect counts double.
+				if (BabelAugments::IsConcord(*Def))
+				{
+					P.Concords.Add(Id);
+				}
+				else
+				{
+					P.Trophies.Add(Id);
+				}
+				// A Concord or a trophy is a statement: its main effect counts double.
 				Score(Def->Effect, 2);
 				for (const FBabelAugmentRider& R : Def->Riders)
 				{

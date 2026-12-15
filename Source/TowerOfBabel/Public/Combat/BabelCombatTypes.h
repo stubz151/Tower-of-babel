@@ -142,6 +142,10 @@ struct FBabelAttack
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hit")
 	bool bNoHitStop = false;
 
+	/** A spoken word's element (EBabelSpellElement as a byte; 0 = not a spell). The target takes residue and may react. */
+	UPROPERTY(BlueprintReadOnly, Category = "Hit")
+	uint8 SpellElement = 0;
+
 	/** Came out of a dash (Flow): intrinsics key off it. */
 	UPROPERTY(BlueprintReadOnly, Category = "Hit")
 	bool bDashStrike = false;

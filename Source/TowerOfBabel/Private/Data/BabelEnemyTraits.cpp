@@ -68,6 +68,11 @@ namespace BabelEnemyTraits
 			{ TEXT("PitSummoner"), T::BlinkAway },
 			{ TEXT("MireHag"), T::HexOnDeath },
 			{ TEXT("StoneGuardian"), T::StoneShell },
+			// Floor guardians borrow a rule the floor has already taught you, at boss scale.
+			{ TEXT("Kilnmother"), T::Armored },
+			{ TEXT("Castellan"), T::FrontPlate },
+			{ TEXT("Choirmaster"), T::Bloodlust },
+			{ TEXT("Rootmother"), T::Incorporeal },
 		};
 		const EBabelEnemyTrait* Found = Map.Find(EnemyId);
 		return Found ? *Found : T::None;

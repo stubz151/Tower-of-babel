@@ -16,6 +16,12 @@ namespace BabelEnemyCatalog
 	/** Bosses live apart from the wave roster: never rolled into a wave. */
 	TOWEROFBABEL_API const TArray<FBabelEnemyDef>& Bosses();
 
+	/** Floor guardians: boss bar, one phase turn, a signature trait, trophies. Never rolled into a wave. */
+	TOWEROFBABEL_API const TArray<FBabelEnemyDef>& MiniBosses();
+
+	/** The guardian waiting at the end of this floor's waves, or None (floors 2, 4 and 6). */
+	TOWEROFBABEL_API FName MiniBossForFloor(int32 FloorIndex, int32 NumFloors, EBabelForce Force);
+
 	/** The boss phase for a health fraction: how many thresholds it has fallen below. */
 	TOWEROFBABEL_API int32 BossPhaseFor(float HealthFraction, const TArray<float>& Thresholds);
 

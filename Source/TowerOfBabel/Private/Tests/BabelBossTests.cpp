@@ -93,6 +93,7 @@ bool FBabelNotBulletHellTest::RunTest(const FString& Parameters)
 	TArray<const FBabelEnemyDef*> All;
 	for (const FBabelEnemyDef& E : BabelEnemyCatalog::Enemies()) All.Add(&E);
 	for (const FBabelEnemyDef& E : BabelEnemyCatalog::Bosses()) All.Add(&E);
+	for (const FBabelEnemyDef& E : BabelEnemyCatalog::MiniBosses()) All.Add(&E);
 	for (const FBabelEnemyDef* E : All)
 	{
 		int32 Shooters = 0;

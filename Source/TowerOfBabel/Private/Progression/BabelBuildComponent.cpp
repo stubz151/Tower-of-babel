@@ -563,9 +563,9 @@ TArray<FName> UBabelBuildComponent::RollAugmentChoices(int32 Count, EBabelForce 
 	TArray<FCandidate> Pool;
 	for (const FBabelAugmentDef& Def : BabelCatalog::Augments())
 	{
-		if (Def.bNeedsSpells || !Def.Requirement.IsMetBy(FinalStats))
+		if (Def.bNeedsSpells || Def.IsTrophy() || !Def.Requirement.IsMetBy(FinalStats))
 		{
-			continue;
+			continue; // trophies only come from the guardian that guards them
 		}
 		if (!Def.bStackable && Augments.Contains(Def.Id))
 		{

@@ -8,6 +8,7 @@
 #include "GameFramework/RootMotionSource.h"
 #include "Animation/AnimMontage.h"
 #include "Movement/BabelMovementComponent.h"
+#include "Movement/BabelMoveFeel.h"
 
 UBabelGA_Dodge::UBabelGA_Dodge()
 {
@@ -56,10 +57,17 @@ void UBabelGA_Dodge::ActivateAbility(const FGameplayAbilitySpecHandle Handle, co
 		Character->PlayAnimMontage(Montage, Rate);
 	}
 
+	// Momentum carry: dash where you're steering and the run picks up at full speed out of it; dash against
+	// your input (or with the stick let go) and you plant at the end, ready to swing.
+	const FVector Steer = Character->GetLastMovementInputVector().GetSafeNormal2D();
+	const float SteerDot = Steer.IsNearlyZero() ? 0.f : FVector::DotProduct(Steer, Direction.GetSafeNormal2D());
+	const float WalkSpeed = Character->GetCharacterMovement() ? Character->GetCharacterMovement()->MaxWalkSpeed : 600.f;
+	const float ExitSpeed = BabelMoveFeel::DashExitSpeed(SteerDot, WalkSpeed, Shape.Kind == EBabelDodgeKind::Backstep);
+
 	UAbilityTask_ApplyRootMotionConstantForce* Move = UAbilityTask_ApplyRootMotionConstantForce::ApplyRootMotionConstantForce(
 		this, TEXT("Dodge"), Direction, ThisDistance / ThisDuration, ThisDuration,
-		/*bIsAdditive*/ false, /*StrengthOverTime*/ nullptr,
-		ERootMotionFinishVelocityMode::ClampVelocity, FVector::ZeroVector, /*ClampVelocityOnFinish*/ 150.f,
+		/*bIsAdditive*/ false, /*StrengthOverTime*/ GetDashCurve(),
+		ERootMotionFinishVelocityMode::SetVelocity, Direction.GetSafeNormal2D() * ExitSpeed, /*ClampVelocityOnFinish*/ 0.f,
 		/*bEnableGravity*/ true);
 	Move->OnFinish.AddDynamic(this, &UBabelGA_Dodge::OnMoveFinished);
 	Move->ReadyForActivation();
@@ -67,6 +75,21 @@ void UBabelGA_Dodge::ActivateAbility(const FGameplayAbilitySpecHandle Handle, co
 	UAbilityTask_WaitDelay* WaitIFrames = UAbilityTask_WaitDelay::WaitDelay(this, ThisIFrames);
 	WaitIFrames->OnFinish.AddDynamic(this, &UBabelGA_Dodge::OnInvulnerabilityEnd);
 	WaitIFrames->ReadyForActivation();
+}
+
+UCurveFloat* UBabelGA_Dodge::GetDashCurve()
+{
+	if (!DashCurve)
+	{
+		DashCurve = NewObject<UCurveFloat>(this, TEXT("DashProfile"));
+		for (int32 i = 0; i < BabelMoveFeel::DashCurveKeys; ++i)
+		{
+			const float Alpha = static_cast<float>(i) / (BabelMoveFeel::DashCurveKeys - 1);
+			const FKeyHandle Key = DashCurve->FloatCurve.AddKey(Alpha, BabelMoveFeel::DashProfile(Alpha));
+			DashCurve->FloatCurve.SetKeyInterpMode(Key, RCIM_Cubic);
+		}
+	}
+	return DashCurve;
 }
 
 void UBabelGA_Dodge::OnInvulnerabilityEnd()

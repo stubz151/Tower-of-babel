@@ -1,6 +1,9 @@
 #include "Movement/BabelMovementComponent.h"
 
 #include "Characters/BabelCharacter.h"
+#include "Animation/BabelProceduralAnimComponent.h"
+#include "Audio/BabelAudioSubsystem.h"
+#include "Movement/BabelMoveFeel.h"
 
 namespace BabelMovement
 {
@@ -229,6 +232,7 @@ void UBabelMovementComponent::TickComponent(float DeltaTime, ELevelTick TickType
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	UpdateGait(DeltaTime);
+	UpdateFeel(DeltaTime);
 
 	// No input or no stamina: the sprint ends by itself.
 	if (bSprinting && (GetCurrentAcceleration().IsNearlyZero() || !IsMovingOnGround()))
@@ -237,10 +241,49 @@ void UBabelMovementComponent::TickComponent(float DeltaTime, ELevelTick TickType
 	}
 }
 
+void UBabelMovementComponent::UpdateFeel(float DeltaTime)
+{
+	if (DeltaTime <= 0.f)
+	{
+		return;
+	}
+	const float Speed = Velocity.Size2D();
+	float RawRate = 0.f;
+	if (Speed > 60.f)
+	{
+		const float Yaw = Velocity.Rotation().Yaw;
+		RawRate = FMath::FindDeltaAngleDegrees(LastTravelYaw, Yaw) / DeltaTime;
+		LastTravelYaw = Yaw;
+	}
+	// Smooth hard: a single-frame snap (a pivot, a dash) must not throw the body sideways.
+	SmoothedYawRate = FMath::FInterpTo(SmoothedYawRate, FMath::Clamp(RawRate, -720.f, 720.f), DeltaTime, 8.f);
+	const bool bBanks = IsMovingOnGround() && Gait != EBabelGait::Pivoting && Gait != EBabelGait::Stopping;
+	const float TargetBank = bBanks ? BabelMoveFeel::BankDegrees(SmoothedYawRate, GetSpeedFraction(), MaxBankDegrees) : 0.f;
+	BankAngle = FMath::FInterpTo(BankAngle, TargetBank, DeltaTime, 10.f);
+
+	if (ABabelCharacter* Babel = Cast<ABabelCharacter>(GetCharacterOwner()))
+	{
+		if (UBabelProceduralAnimComponent* Anim = Babel->GetProceduralAnim())
+		{
+			Anim->SetBank(BankAngle);
+		}
+	}
+}
+
 void UBabelMovementComponent::SetGait(EBabelGait NewGait)
 {
 	if (Gait != NewGait)
 	{
+		// A hard plant from a run: scuff the feet (at most twice a second, so a jittery stick can't spam it).
+		const bool bPlant = NewGait == EBabelGait::Stopping || NewGait == EBabelGait::Pivoting;
+		const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+		if (BabelMoveFeel::IsSkid(GetSpeedFraction(), bPlant) && Now - LastSkidTime > 0.5f && CharacterOwner)
+		{
+			LastSkidTime = Now;
+			++SkidCount;
+			UBabelAudioSubsystem::Play(CharacterOwner, EBabelSoundCue::DodgeStep,
+				CharacterOwner->GetActorLocation() - FVector(0.f, 0.f, CharacterOwner->GetSimpleCollisionHalfHeight()), 0.7f);
+		}
 		Gait = NewGait;
 		GaitTime = 0.f;
 	}

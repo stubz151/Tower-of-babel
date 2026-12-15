@@ -17,6 +17,7 @@
 #include "Combat/BabelCastStyle.h"
 #include "Combat/BabelSwingPose.h"
 #include "Combat/BabelHitReact.h"
+#include "Magic/BabelSpells.h"
 #include "BabelCharacter.generated.h"
 
 class UAbilitySystemComponent;
@@ -28,6 +29,7 @@ class USkeletalMesh;
 class UBabelBuildComponent;
 class UBabelProceduralAnimComponent;
 class UBabelIntrinsicComponent;
+class UBabelSpellbookComponent;
 class UBabelAnimSet;
 class UMaterialInstanceDynamic;
 
@@ -118,6 +120,8 @@ public:
 	static constexpr int32 UltimateSlot = -2;
 	/** Slot value meaning "the move borrowed from someone else". */
 	static constexpr int32 BorrowedSlot = -3;
+	/** Slot value meaning "a spell" (PendingSpellPage says which). */
+	static constexpr int32 SpellSlot = -4;
 
 	// ---- Borrowed moves (parry or riposte a champion to take their best move) ----
 	/** Cast the borrowed move (E / left stick click). */
@@ -133,6 +137,8 @@ public:
 	// ---- Flow: dash charges, chains, dash strikes and cancels ----
 	const FBabelDashCharges& GetDashCharges() const { return DashCharges; }
 	int32 GetDashChainIndex() const { return DashChainIndex; }
+	/** World time the last dodge started (camera punch, movement feel). */
+	float GetLastDodgeStartTime() const { return LastDodgeStartTime; }
 	/** The running swing came out of a dash. */
 	bool IsDashStriking() const { return bAttackInProgress && bCurrentDashStrike; }
 	void RefundDashCharges(int32 Count);
@@ -149,6 +155,24 @@ public:
 
 	// ---- Intrinsic ----
 	UBabelIntrinsicComponent* GetIntrinsics() const { return Intrinsics; }
+
+	// ---- Magic (Magic/BabelSpells) ----
+	UBabelSpellbookComponent* GetSpellbook() const { return Spellbook; }
+	/** Crafting schools: put a syllable in the mouth (Z, X, V / right stick). */
+	bool VoiceSyllable(EBabelSpellElement Syllable);
+	/** Page -1 speaks the voiced word; 0.. casts a page of the book. Runs through the special-move ability. */
+	UFUNCTION(BlueprintCallable, Category = "Babel|Actions")
+	bool TrySpell(int32 Page);
+	bool IsSpellReady(int32 Page) const;
+	/** The residue a word left on this body (Kindled, Frosted, Stirred), or None once it fades. */
+	EBabelSpellElement GetSpellResidue() const;
+	float GetSpellResidueTimeLeft() const;
+	/** Lose health without a hit (blood prices). Never kills: leaves at least 1. */
+	void PayHealth(float Amount);
+	/** Recompute walk speed (buffs, augments, held Gale). */
+	void RefreshWalkSpeed() { UpdateWalkSpeed(); }
+	/** A floating headline over this body (other systems' announcements). */
+	void ShowPopup(const FString& Headline, const FString& Sub, const FLinearColor& Color) { Popup(Headline, Sub, Color); }
 
 	// ---- Cast animation ----
 	/** The body language of the move being cast. */
@@ -461,6 +485,9 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Babel")
 	TObjectPtr<UBabelIntrinsicComponent> Intrinsics;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Babel|Magic")
+	TObjectPtr<UBabelSpellbookComponent> Spellbook;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> HitFlashMaterial;
 
@@ -680,6 +707,11 @@ private:
 	TArray<FBabelWeaponArt> Skills;
 	float SkillReadyTimes[BabelSkills::MaxSlots] = { 0.f, 0.f, 0.f, 0.f };
 	int32 PendingMoveSlot = WeaponArtSlot;
+	int32 PendingSpellPage = -1;
+	EBabelSpellElement SpellResidue = EBabelSpellElement::None;
+	float SpellResidueUntil = 0.f;
+	/** Residue, reactions and their splash after a word lands (or kills). */
+	void ApplySpellAftermath(ABabelCharacter* Attacker, const FBabelAttack& Attack, EBabelReaction Reaction, int32 Damage, bool bKilled);
 	FBabelWeaponArt ActiveMove;
 	bool bMoveActive = false;
 	TArray<FBabelActiveBuff> ActiveBuffs;

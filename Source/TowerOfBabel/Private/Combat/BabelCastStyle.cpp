@@ -104,6 +104,10 @@ namespace BabelCast
 		case EBabelCastStyle::Stomp:    return MakePose(-0.2f, 0.1f, 0.0f, 0.3f, 0.0f, 0.5f, 0.5f);
 		case EBabelCastStyle::Vanish:   return MakePose(0.4f, 0.3f, 0.8f, 0.0f, 0.0f, 0.5f, -0.6f);
 		case EBabelCastStyle::Charge:   return MakePose(0.5f, 0.3f, 0.6f, 0.1f, 0.0f, 0.3f, -0.3f);
+		case EBabelCastStyle::Conjure:  return MakePose(0.1f, 0.2f, 0.5f, 0.3f, 0.1f, 1.0f, -0.3f);
+		case EBabelCastStyle::Utter:    return MakePose(-0.6f, 0.3f, 0.1f, 0.6f, 0.0f, 0.3f, 0.6f);
+		case EBabelCastStyle::Inscribe: return MakePose(0.5f, 0.6f, 0.9f, 0.0f, 0.6f, 0.0f, -0.6f);
+		case EBabelCastStyle::Offering: return MakePose(-0.3f, -0.2f, 0.2f, 1.0f, 0.0f, 0.6f, 0.5f);
 		default:                        return FBabelCastPose();
 		}
 	}
@@ -124,6 +128,10 @@ namespace BabelCast
 		case EBabelCastStyle::Stomp:    return MakePose(0.3f, 0.0f, 0.6f, 0.2f, 0.0f, 0.5f, -0.5f);
 		case EBabelCastStyle::Vanish:   return MakePose(0.0f, 0.0f, 0.2f, 0.0f, 0.6f, 0.0f, 0.5f);
 		case EBabelCastStyle::Charge:   return MakePose(0.8f, 0.0f, 0.4f, 0.1f, 0.3f, 0.3f, 0.2f);
+		case EBabelCastStyle::Conjure:  return MakePose(0.5f, -0.1f, 0.2f, 0.5f, 1.0f, 1.0f, 0.4f);
+		case EBabelCastStyle::Utter:    return MakePose(0.6f, -0.4f, 0.2f, 0.4f, 1.0f, 0.0f, 0.1f);
+		case EBabelCastStyle::Inscribe: return MakePose(0.9f, -0.5f, 1.0f, 0.0f, 0.3f, 0.6f, -0.8f);
+		case EBabelCastStyle::Offering: return MakePose(0.8f, 0.1f, 0.7f, 0.0f, 0.6f, 0.6f, -0.5f);
 		default:                        return FBabelCastPose();
 		}
 	}
@@ -187,6 +195,10 @@ namespace BabelCast
 		case EBabelCastStyle::Stomp: return TEXT("stomp");
 		case EBabelCastStyle::Vanish: return TEXT("vanish");
 		case EBabelCastStyle::Charge: return TEXT("charge");
+		case EBabelCastStyle::Conjure: return TEXT("conjure");
+		case EBabelCastStyle::Utter: return TEXT("utter");
+		case EBabelCastStyle::Inscribe: return TEXT("inscribe");
+		case EBabelCastStyle::Offering: return TEXT("offering");
 		default: return TEXT("auto");
 		}
 	}

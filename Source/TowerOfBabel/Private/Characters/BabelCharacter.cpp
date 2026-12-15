@@ -20,6 +20,7 @@
 #include "Data/BabelEconomyCatalog.h"
 #include "Progression/BabelBuildComponent.h"
 #include "Progression/BabelIntrinsics.h"
+#include "Magic/BabelSpellbookComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/SkeletalMesh.h"
 #include "EngineUtils.h"
@@ -42,6 +43,7 @@ ABabelCharacter::ABabelCharacter(const FObjectInitializer& ObjectInitializer)
 	Build = CreateDefaultSubobject<UBabelBuildComponent>(TEXT("Build"));
 	ProceduralAnim = CreateDefaultSubobject<UBabelProceduralAnimComponent>(TEXT("ProceduralAnim"));
 	Intrinsics = CreateDefaultSubobject<UBabelIntrinsicComponent>(TEXT("Intrinsics"));
+	Spellbook = CreateDefaultSubobject<UBabelSpellbookComponent>(TEXT("Spellbook"));
 
 	GetCapsuleComponent()->InitCapsuleSize(38.f, 92.f);
 
@@ -1273,6 +1275,10 @@ bool ABabelCharacter::IsPendingMoveReady() const
 	{
 		return HasBorrowed();
 	}
+	if (PendingMoveSlot == SpellSlot)
+	{
+		return IsSpellReady(PendingSpellPage);
+	}
 	return PendingMoveSlot == WeaponArtSlot ? IsWeaponArtReady() : IsSkillReady(PendingMoveSlot);
 }
 
@@ -1282,17 +1288,22 @@ FBabelWeaponArt ABabelCharacter::BeginSpecialMove(int32& OutSlot)
 	const bool bUltimate = OutSlot == UltimateSlot && HasUltimate();
 	const bool bBorrowed = OutSlot == BorrowedSlot && HasBorrowed();
 	const bool bSkill = !bUltimate && !bBorrowed && Skills.IsValidIndex(OutSlot) && OutSlot < BabelSkills::MaxSlots;
-	if (!bSkill && !bUltimate && !bBorrowed)
+	// A spell: the spellbook builds it from the word, the stats and the school, and pays its cooldown and price.
+	FBabelWeaponArt SpellMove;
+	FName SpellWord;
+	const bool bSpell = OutSlot == SpellSlot && Spellbook && Spellbook->PrepareCast(PendingSpellPage, SpellMove, SpellWord);
+	if (!bSkill && !bUltimate && !bBorrowed && !bSpell)
 	{
 		OutSlot = WeaponArtSlot;
 	}
 	// A copy: intrinsics may empower this one cast.
-	FBabelWeaponArt Move = bUltimate ? UltimateMove : (bBorrowed ? BorrowedMove : (bSkill ? Skills[OutSlot] : WeaponArt));
+	FBabelWeaponArt Move = bSpell ? SpellMove : (bUltimate ? UltimateMove : (bBorrowed ? BorrowedMove : (bSkill ? Skills[OutSlot] : WeaponArt)));
 	const float Now = GetWorld()->GetTimeSeconds();
 
 	float StaminaScale = 1.f;
 	float CooldownScale = 1.f;
-	const FName MoveKey = bUltimate ? FName(TEXT("Ultimate")) : (bBorrowed ? FName(TEXT("Borrowed")) : (bSkill ? FName(*FString::Printf(TEXT("Skill%d"), OutSlot)) : FName(TEXT("Art"))));
+	const FName MoveKey = bSpell ? FName(*FString::Printf(TEXT("Spell.%s"), *SpellWord.ToString()))
+		: bUltimate ? FName(TEXT("Ultimate")) : (bBorrowed ? FName(TEXT("Borrowed")) : (bSkill ? FName(*FString::Printf(TEXT("Skill%d"), OutSlot)) : FName(TEXT("Art"))));
 	if (Intrinsics)
 	{
 		StaminaScale = Intrinsics->OnMoveCast(Move, MoveKey);
@@ -1336,6 +1347,10 @@ FBabelWeaponArt ABabelCharacter::BeginSpecialMove(int32& OutSlot)
 		{
 			Audio->DuckMusic(0.7f, 1.2f);
 		}
+	}
+	else if (bSpell)
+	{
+		// Cooldown already paid by the spellbook.
 	}
 	else if (bSkill)
 	{
@@ -1450,6 +1465,10 @@ void ABabelCharacter::FireMoveHit(const FBabelWeaponArt& Move, const FVector& At
 		return;
 	}
 	T->Setup(Move.Shape, FillTime, Move.Hit, this, Team, EBabelTelegraphStyle::Ally, /*bAutoDetonate*/ true, Move.LingerSeconds);
+	if (Move.ArmSeconds > 0.f && Spellbook)
+	{
+		Spellbook->TrackGlyph(T, Move, At, Yaw);
+	}
 	if (Move.Kind == EBabelArtKind::Zone)
 	{
 		// The ground is the move: every tick is the full hit, minus the shove.
@@ -1603,6 +1622,11 @@ void ABabelCharacter::ReleaseSpecialMove(const FBabelWeaponArt& Move, int32 Slot
 	{
 		AddBuff(Move.Buff);
 	}
+	if (Move.ArmSeconds > 0.f)
+	{
+		// A glyph: written now, waits on the floor (or for a dash through it).
+		FillTime = Move.ArmSeconds;
+	}
 	FireMoveHit(Move, Feet, Yaw, FillTime, Slot);
 	OnSpecialMoveReleased(Move);
 	if (Slot != WeaponArtSlot && Build && Build->HasAugment(EBabelAugmentEffect::FollowThrough))
@@ -1740,6 +1764,10 @@ void ABabelCharacter::UpdateWalkSpeed()
 	if (Build && UsesChampionBuild())
 	{
 		Scale *= 1.f + Build->SumAugment(EBabelAugmentEffect::Swiftness) / 100.f;
+	}
+	if (Spellbook)
+	{
+		Scale *= Spellbook->HeldSpeedScale();
 	}
 	Move->MaxWalkSpeed = BaseWalkSpeed * Scale;
 }
@@ -2549,6 +2577,34 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 	}
 	ApplyTalismanHitEffects(Attacker, Attack, Result, Outcome);
 
+	// Spoken words: a residue on this body and a word of another element make a reaction.
+	const bool bSpellLanded = Outcome != EBabelHitOutcome::Blocked && Outcome != EBabelHitOutcome::GuardBroken;
+	EBabelReaction SpellReaction = EBabelReaction::None;
+	if (bSpellLanded && Attack.SpellElement != 0)
+	{
+		const EBabelSpellElement Incoming = static_cast<EBabelSpellElement>(Attack.SpellElement);
+		SpellReaction = BabelSpells::React(GetSpellResidue(), Incoming);
+		if (SpellReaction != EBabelReaction::None)
+		{
+			float Scale = BabelSpells::Reaction(SpellReaction).DamageScale + (Incoming == EBabelSpellElement::Unity ? 0.3f : 0.f);
+			if (Attacker->Spellbook)
+			{
+				Scale *= Attacker->Spellbook->GetReactionBonus();
+			}
+			Result.Final = FMath::Max(1, FMath::RoundToInt(Result.Final * Scale));
+			Roll.Notes.Add(FString::Printf(TEXT("%s x%.2f"), *BabelSpells::Reaction(SpellReaction).Name.ToString().ToLower(), Scale));
+		}
+	}
+	// Syllables held in the mouth: Ash sharpens the attacker, Hush steadies the defender.
+	if (Attacker->Spellbook && Attacker->Spellbook->HeldDamageScale() > 1.f)
+	{
+		Result.Final = FMath::RoundToInt(Result.Final * Attacker->Spellbook->HeldDamageScale());
+	}
+	if (Spellbook && Spellbook->HeldGuardScale() < 1.f)
+	{
+		Result.Final = FMath::RoundToInt(Result.Final * Spellbook->HeldGuardScale());
+	}
+
 	// The victim's own rules: a front plate, a phased shade, a wisp shield, a cracked carapace.
 	const float TraitScale = ScaleIncomingDamage(Attacker, Attack, Result.Type, bFrontal);
 	if (!FMath::IsNearlyEqual(TraitScale, 1.f))
@@ -2576,6 +2632,18 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 			Roll.Notes.Add(TEXT("shattered"));
 		}
 		ApplyOnHitStatuses(Attacker, Attack);
+	}
+
+	if (bSpellLanded && Attack.SpellElement != 0)
+	{
+		ApplySpellAftermath(Attacker, Attack, SpellReaction, Result.Final, Outcome == EBabelHitOutcome::Killed);
+	}
+	else if (bSpellLanded && !Attack.bIsSkill && Outcome != EBabelHitOutcome::Killed && Attacker->Spellbook
+		&& Attacker->Spellbook->GetSpellbladeElement() != EBabelSpellElement::None)
+	{
+		// Spellblade: the weapon leaves the last word's residue, so the next word reacts.
+		SpellResidue = Attacker->Spellbook->GetSpellbladeElement();
+		SpellResidueUntil = GetWorld()->GetTimeSeconds() + Attacker->Spellbook->GetResidueDuration();
 	}
 
 	// Body language, Diablo style: the size of the hit against the size of the body picks the reaction, and the
@@ -2626,6 +2694,154 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 		Die(Attacker);
 	}
 	return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Magic
+
+bool ABabelCharacter::VoiceSyllable(EBabelSpellElement Syllable)
+{
+	return !bIsDead && Spellbook && Spellbook->VoiceSyllable(Syllable);
+}
+
+bool ABabelCharacter::IsSpellReady(int32 Page) const
+{
+	return Spellbook && Spellbook->IsReady(Page);
+}
+
+bool ABabelCharacter::TrySpell(int32 Page)
+{
+	if (bIsDead || !Spellbook || !Spellbook->HasMagic() || !WeaponArtAbility)
+	{
+		return false;
+	}
+	if (!Spellbook->IsReady(Page))
+	{
+		if (IsPlayerControlled() && Spellbook->Crafts() && Page < 0 && Spellbook->GetVoicedWord().IsNone())
+		{
+			Popup(TEXT("THREE SYLLABLES"), TEXT("voice Ash, Hush or Gale first"), FLinearColor(0.75f, 0.6f, 1.f));
+		}
+		return false;
+	}
+	PendingMoveSlot = SpellSlot;
+	PendingSpellPage = Page;
+	return StartPendingSpecialMove();
+}
+
+EBabelSpellElement ABabelCharacter::GetSpellResidue() const
+{
+	return GetWorld() && GetWorld()->GetTimeSeconds() < SpellResidueUntil ? SpellResidue : EBabelSpellElement::None;
+}
+
+float ABabelCharacter::GetSpellResidueTimeLeft() const
+{
+	return GetSpellResidue() == EBabelSpellElement::None ? 0.f : SpellResidueUntil - GetWorld()->GetTimeSeconds();
+}
+
+void ABabelCharacter::PayHealth(float Amount)
+{
+	if (bIsDead || Amount <= 0.f)
+	{
+		return;
+	}
+	const float NewHealth = FMath::Max(1.f, GetHealth() - Amount);
+	AbilitySystem->SetNumericAttributeBase(UBabelAttributeSet::GetHealthAttribute(), NewHealth);
+	FlashHit(FLinearColor(0.7f, 0.05f, 0.05f), 0.12f);
+}
+
+void ABabelCharacter::ApplySpellAftermath(ABabelCharacter* Attacker, const FBabelAttack& Attack, EBabelReaction Reaction, int32 Damage, bool bKilled)
+{
+	const EBabelSpellElement Incoming = static_cast<EBabelSpellElement>(Attack.SpellElement);
+	UBabelSpellbookComponent* Book = Attacker ? Attacker->Spellbook.Get() : nullptr;
+	const float Now = GetWorld()->GetTimeSeconds();
+	const FVector Here = GetActorLocation();
+
+	// Everyone on this body's side within a radius (the splash of a reaction).
+	auto ForEachNear = [this, Attacker, Here](float Radius, TFunctionRef<void(ABabelCharacter*)> Fn)
+	{
+		for (TActorIterator<ABabelCharacter> It(GetWorld()); It; ++It)
+		{
+			ABabelCharacter* Other = *It;
+			if (Other != this && !Other->IsDead() && Attacker && Other->GetTeam() != Attacker->GetTeam()
+				&& FVector::DistSquared2D(Other->GetActorLocation(), Here) <= FMath::Square(Radius))
+			{
+				Fn(Other);
+			}
+		}
+	};
+
+	if (Reaction != EBabelReaction::None)
+	{
+		const FBabelReactionDef& Def = BabelSpells::Reaction(Reaction);
+		Popup(Def.Name.ToString().ToUpper(), FString(), Def.Color);
+		EBabelSoundCue Cue = EBabelSoundCue::HitCrushing;
+		switch (Reaction)
+		{
+		case EBabelReaction::Shatter:
+			StatusEffects.Clear(EBabelStatus::Chill);
+			if (!bKilled) { BeginStagger(0.9f); }
+			break;
+		case EBabelReaction::Scald:
+			Cue = EBabelSoundCue::BuffCast;
+			StatusEffects.Apply(EBabelStatus::Sunder, 2);
+			StatusEffects.Apply(EBabelStatus::Chill, 1);
+			ForEachNear(Def.Radius, [](ABabelCharacter* O) { O->StatusEffects.Apply(EBabelStatus::Sunder, 2); O->StatusEffects.Apply(EBabelStatus::Chill, 1); });
+			break;
+		case EBabelReaction::Wildfire:
+			Cue = EBabelSoundCue::EmberIgnite;
+			StatusEffects.Apply(EBabelStatus::Burn, 1);
+			ForEachNear(Def.Radius, [](ABabelCharacter* O) { O->StatusEffects.Apply(EBabelStatus::Burn, 2); });
+			break;
+		case EBabelReaction::Updraft:
+			Cue = EBabelSoundCue::LeapWhoosh;
+			if (!bKilled)
+			{
+				LaunchCharacter(FVector(0.f, 0.f, 750.f), false, true);
+				BeginStagger(1.2f);
+			}
+			break;
+		case EBabelReaction::Stillwind:
+			Cue = EBabelSoundCue::RootsCreak;
+			if (!bKilled)
+			{
+				GetCharacterMovement()->StopMovementImmediately();
+				StatusEffects.Apply(EBabelStatus::Chill, 2);
+				BeginStagger(1.6f);
+			}
+			break;
+		case EBabelReaction::Undertow:
+			Cue = EBabelSoundCue::BlinkIn;
+			ForEachNear(Def.Radius, [Here](ABabelCharacter* O)
+			{
+				const FVector Pull = ((Here - O->GetActorLocation()) * FVector(1.f, 1.f, 0.f)).GetSafeNormal();
+				O->LaunchCharacter(Pull * 900.f + FVector(0.f, 0.f, 120.f), true, true);
+				O->StatusEffects.Apply(EBabelStatus::Chill, 1);
+			});
+			break;
+		default:
+			break;
+		}
+		UBabelAudioSubsystem::Play(this, Cue, Here, 1.2f);
+		if (ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>())
+		{
+			GM->ReportCombat(FString::Printf(TEXT("%s  %s"), *Def.Name.ToString().ToUpper(), *Def.Description.ToString()));
+		}
+	}
+
+	// The word's own residue stays (after a reaction too), so words chain: frost, fire, frost, fire...
+	if (!bKilled && Incoming != EBabelSpellElement::Unity && Incoming != EBabelSpellElement::None)
+	{
+		SpellResidue = Incoming;
+		SpellResidueUntil = Now + (Book ? Book->GetResidueDuration() : BabelSpells::ResidueSeconds);
+	}
+	else if (Incoming == EBabelSpellElement::Unity)
+	{
+		SpellResidue = EBabelSpellElement::None;
+	}
+	if (Book)
+	{
+		Book->OnSpellHit(Damage, bKilled, Reaction);
+	}
 }
 
 void ABabelCharacter::ReportToGameMode(ABabelCharacter* Attacker, const FBabelAttack& Attack, const FBabelRollResult& Roll, EBabelHitOutcome Outcome)
