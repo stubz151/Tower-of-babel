@@ -29,6 +29,10 @@ public:
 	void SetManualOpen(bool bOpen) { bShowManual = bOpen; }
 	void PageManual(int32 Delta);
 
+	/** Which book is open: 0 the monster manual (M), 1 the grimoire (B): every spell and skill, by school. */
+	int32 GetManualBook() const { return ManualBook; }
+	void SetManualBook(int32 Book) { ManualBook = FMath::Clamp(Book, 0, 1); }
+
 private:
 	void DrawOrb(float CX, float CY, float Radius, float Fraction, const FLinearColor& Fill, const FString& Label);
 	void DrawBossBar(ABabelCharacter* Rival, float SW);
@@ -51,6 +55,8 @@ private:
 	/** The mouth (voiced syllables and the word they make) or the book's pages, with cooldowns and Cadence. */
 	void DrawSpellBar(ABabelCharacter* Champion, float SW, float SH);
 	void DrawManual(float SW, float SH);
+	/** The grimoire: one page per school (circle, requirement, numbers, what it does, what you know) and the old words. */
+	void DrawGrimoire(float SW, float SH);
 	/** Breath, the Form, the Technique (block + light) and its cost, the Vow, and a Tolled mark's count. */
 	void DrawDiscipline(ABabelCharacter* Champion, float SW, float SH);
 	/** The heavy's coil: a meter under the champion with the two marks and the Perfect gleam. */
@@ -67,4 +73,6 @@ private:
 	bool bShowSheet = false;
 	bool bShowManual = false;
 	int32 ManualIndex = 0;
+	int32 ManualBook = 0;
+	int32 GrimoirePage = 0;
 };

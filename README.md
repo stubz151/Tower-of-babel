@@ -836,6 +836,21 @@ Eight new skills, two per school, each with two runes:
 
 Every skill's main requirement and its damage scaling stay on its school's stat (tested). Rules: `Combat/BabelAbilityKit` (unit tested).
 
+## Spell traditions and the grimoire
+
+Skills now come in seven schools. Might, Arcane, Shadow and Fortune are the original four. Three spell traditions join them, each tied to one of the Tower's forces, so its floors offer it more often:
+
+- **Draconic** (STR, spirit): become the dragon. Cinder Breath, Wyrmclaw, Scale Mantle, Wingbeat, Tail Lash, Ember Spit, Roar of the Old Kiln, Dragonfall.
+- **Faith** (LUCK, angelic): protect and punish. Mending Light, Judgement Lance, Aegis of Wings, Hallowed Ground, Halo of Dawn, Choir of Blades, Pillar of Dawn, Seraph's Descent.
+- **Infernal** (DEX, demonic): wound, then collect. Hellbrand, Brimstone Hex, Pact of Embers, Chain of Debt, Infernal Step, Soul Harvest, Imp Swarm, Hellmouth.
+- **Arcane** gains Lattice Bolts, Gravity Well, Prism Lance and Mirrorstep.
+
+Every spell has a **circle**. Circle I asks for 12 in its stat, circle II for 13 or 14, and circle III for 15 plus a second stat.
+
+**Attunement.** With 2 skills of a school on your bar, that school's skills gain a minor bonus. With 4, they gain a major one too. For example, two Draconic spells mean nothing staggers your casts, and four make them 30% bigger and 25% harder hitting. Skill cards say when a pick would attune. Rules: `Data/BabelAttunement` (unit tested).
+
+**The grimoire (B).** One page per school lists every spell by circle, with its requirement, numbers, role, what it does and whether you know it. It also shows the school's attunement, lit up when you have it. The last page covers the old words: every syllable word and every reaction. Pages turn with 1 and 3.
+
 ## Monster manual
 
 Press M (the fight pauses). There is one page per denizen, guardian and the Architect: health, poise, speed, resistances by damage type, the trait, what it is weak to and what it shrugs off, every attack with its telegraph time, damage and how to answer it, and a spell tip naming the reaction that works best. Everything is derived from the enemy catalog and trait table (Data/BabelBestiary), so the manual cannot drift from the game.
@@ -858,6 +873,7 @@ and they wait for you at the Summit one level stronger, until you win a climb an
 | `Combat/BabelCombo` | The combo chain: variety tiers and recipes (pure, unit tested) |
 | `Combat/BabelOmens` | Omens: seals, overwhelm, grudge, arc targets, exposure and the omen hits (pure, unit tested) |
 | `Progression/BabelCrossroads` | Champion talent forks: 42 roads, the tuning they bend, fork rules (pure, unit tested) |
+| `Data/BabelAttunement` | School attunement (2 and 4 on the bar), school colours, creeds and circles (pure, unit tested) |
 | `Combat/BabelTelegraphRead` | How telegraphs read: colours, lock moment, commit window, edge arrows (pure, unit tested) |
 | `Combat/BabelAbilityKit` | Charges, recasts, and stat-scaled stuns, shields and executes (pure, unit tested) |
 | `AI/BabelEnemyIntent` | Enemy strings and habit reading: what each attack answers, follow-up rules (pure, unit tested) |

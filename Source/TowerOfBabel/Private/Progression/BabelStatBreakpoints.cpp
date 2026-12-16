@@ -41,7 +41,7 @@ namespace
 		return S;
 	}
 
-	TArray<FBabelStatBreakpoint> BuildAll()
+	TArray<FBabelStatBreakpoint> BuildBreakpoints()
 	{
 		using S = EBabelStat;
 		const int32 T1 = BabelStatBreakpoints::TierOne;
@@ -103,7 +103,7 @@ namespace BabelStatBreakpoints
 {
 	const TArray<FBabelStatBreakpoint>& All()
 	{
-		static const TArray<FBabelStatBreakpoint> List = BuildAll();
+		static const TArray<FBabelStatBreakpoint> List = BuildBreakpoints();
 		return List;
 	}
 

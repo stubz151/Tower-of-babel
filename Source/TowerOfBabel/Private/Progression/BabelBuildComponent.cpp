@@ -1,6 +1,7 @@
 #include "Progression/BabelBuildComponent.h"
 
 #include "Data/BabelAugmentSlots.h"
+#include "Data/BabelAttunement.h"
 #include "Data/BabelMasteries.h"
 #include "Progression/BabelStatBreakpoints.h"
 #include "Progression/BabelCrossroads.h"
@@ -1421,6 +1422,11 @@ bool UBabelBuildComponent::BuildSkillMove(int32 Slot, FBabelWeaponArt& OutMove) 
 	{
 		OutMove = FBabelWeaponArt();
 		return false;
+	}
+	// Attunement: two or four of a school on the bar bend every skill of that school.
+	if (const FBabelSkillDef* Def = BabelSkillCatalog::FindSkill(Skills[Slot].Id))
+	{
+		BabelAttunement::Apply(Def->School, BabelAttunement::CountOnBar(Skills, Def->School), OutMove);
 	}
 	// Art Mastery shortens every special move, learned ones included.
 	const float Mastery = SumAugment(EBabelAugmentEffect::ArtMastery);

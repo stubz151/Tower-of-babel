@@ -64,7 +64,7 @@ void ABabelPlayerCharacter::BeginPlay()
 void ABabelPlayerCharacter::BuildDefaultInput()
 {
 	if (MappingContext && MoveAction && LightAttackAction && HeavyAttackAction && WeaponArtAction && DodgeAction && BlockAction && LockOnAction && SheetAction && RerollAction && UltimateAction && BorrowedAction && PauseAction && OptionActions.Num() == 4
-		&& SyllableActions.Num() == 3 && SpeakAction && ManualAction)
+		&& SyllableActions.Num() == 3 && SpeakAction && ManualAction && GrimoireAction)
 	{
 		return;
 	}
@@ -93,6 +93,8 @@ void ABabelPlayerCharacter::BuildDefaultInput()
 	SpeakAction = NewObject<UInputAction>(this, TEXT("IA_Speak"));
 	ManualAction = NewObject<UInputAction>(this, TEXT("IA_Manual"));
 	ManualAction->bTriggerWhenPaused = true;
+	GrimoireAction = NewObject<UInputAction>(this, TEXT("IA_Grimoire"));
+	GrimoireAction->bTriggerWhenPaused = true;
 	OptionActions.Reset();
 	for (int32 i = 0; i < 4; ++i)
 	{
@@ -175,6 +177,7 @@ void ABabelPlayerCharacter::BuildDefaultInput()
 	MappingContext->MapKey(SpeakAction, EKeys::G);
 	MappingContext->MapKey(SpeakAction, EKeys::Gamepad_RightStick_Down);
 	MappingContext->MapKey(ManualAction, EKeys::M);
+	MappingContext->MapKey(GrimoireAction, EKeys::B);
 }
 
 void ABabelPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -230,6 +233,7 @@ void ABabelPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInp
 	Input->BindAction(SpeakAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnSpeak);
 	Input->BindAction(SpeakAction, ETriggerEvent::Completed, this, &ABabelPlayerCharacter::OnSpeakReleased);
 	Input->BindAction(ManualAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnToggleManual);
+	Input->BindAction(GrimoireAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnToggleGrimoire);
 	if (OptionActions.Num() == 4)
 	{
 		Input->BindAction(OptionActions[0], ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnOption1);
@@ -509,7 +513,7 @@ void ABabelPlayerCharacter::ReleaseSpellKey(int32 Key)
 	}
 }
 
-void ABabelPlayerCharacter::OnToggleManual(const FInputActionValue& Value)
+void ABabelPlayerCharacter::ToggleBook(int32 Book)
 {
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	ABabelHUD* HUD = PC ? Cast<ABabelHUD>(PC->GetHUD()) : nullptr;
@@ -518,12 +522,19 @@ void ABabelPlayerCharacter::OnToggleManual(const FInputActionValue& Value)
 	{
 		return;
 	}
-	// The manual stops the fight while you read it, unless something else (a reward, the pause menu) already has.
+	// The other book is open: turn to this one.
+	if (HUD->IsManualOpen() && HUD->GetManualBook() != Book)
+	{
+		HUD->SetManualBook(Book);
+		return;
+	}
+	// A book stops the fight while you read it, unless something else (a reward, the pause menu) already has.
 	const bool bOpen = !HUD->IsManualOpen();
 	if (bOpen && (GetWorld()->IsPaused() || (GM->GetPhase() != EBabelRunPhase::Encounter && GM->GetPhase() != EBabelRunPhase::Duel)))
 	{
 		return;
 	}
+	HUD->SetManualBook(Book);
 	HUD->SetManualOpen(bOpen);
 	UGameplayStatics::SetGamePaused(this, bOpen);
 }

@@ -100,7 +100,10 @@ protected:
 	void OnSyllable3Released(const FInputActionValue& Value) { ReleaseSpellKey(2); }
 	void OnSpeakReleased(const FInputActionValue& Value) { ReleaseSpellKey(3); }
 	void ReleaseSpellKey(int32 Key);
-	void OnToggleManual(const FInputActionValue& Value);
+	void OnToggleManual(const FInputActionValue& Value) { ToggleBook(0); }
+	void OnToggleGrimoire(const FInputActionValue& Value) { ToggleBook(1); }
+	/** Open a book (0 manual, 1 grimoire), switch to it if the other is open, or close it. Pauses while open. */
+	void ToggleBook(int32 Book);
 
 	bool TryAction(EBabelBufferedAction Action);
 	void Buffer(EBabelBufferedAction Action);
@@ -207,6 +210,10 @@ protected:
 	/** M: the monster manual. Fires while paused. */
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> ManualAction;
+
+	/** B: the grimoire. Fires while paused. */
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> GrimoireAction;
 
 	/** Esc or P / Menu: pause. Fires while paused. */
 	UPROPERTY(EditAnywhere, Category = "Input")

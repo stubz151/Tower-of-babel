@@ -18,6 +18,8 @@
 #include "EngineUtils.h"
 #include "Data/BabelCatalog.h"
 #include "Data/BabelSkillCatalog.h"
+#include "Data/BabelAttunement.h"
+#include "Magic/BabelSpells.h"
 #include "Data/BabelEnemyCatalog.h"
 #include "Data/BabelEconomyCatalog.h"
 #include "Progression/BabelIntrinsics.h"
@@ -835,6 +837,12 @@ void ABabelHUD::DrawSpellBar(ABabelCharacter* Champion, float SW, float SH)
 
 void ABabelHUD::PageManual(int32 Delta)
 {
+	if (ManualBook == 1)
+	{
+		const int32 Pages = static_cast<int32>(EBabelSkillSchool::Count) + 1; // every school, then the old words
+		GrimoirePage = (GrimoirePage + Delta + Pages) % Pages;
+		return;
+	}
 	const int32 Num = BabelBestiary::AllIds().Num();
 	if (Num > 0)
 	{
@@ -844,6 +852,11 @@ void ABabelHUD::PageManual(int32 Delta)
 
 void ABabelHUD::DrawManual(float SW, float SH)
 {
+	if (ManualBook == 1)
+	{
+		DrawGrimoire(SW, SH);
+		return;
+	}
 	const TArray<FName> Ids = BabelBestiary::AllIds();
 	if (Ids.Num() == 0)
 	{
@@ -1510,7 +1523,16 @@ void ABabelHUD::DrawReward(ABabelCharacter* Champion, float SW, float SH)
 			const FString Role = FString::Printf(TEXT("[%s]  "), *BabelSkills::RoleName(BabelSkills::RoleOf(Preview)));
 			Names.Add(Role + (Known ? FString::Printf(TEXT("%s  %d > %d"), *Def->GetName().ToString(), Known->Rank, Next.Rank) : Def->GetName().ToString()));
 			Lines1.Add(Def->Move.Description.ToString());
-			FString Footer = FString::Printf(TEXT("%s  -  %s"), *BabelSkills::SchoolName(Def->School), *BabelSkills::Summarize(Preview));
+			FString Footer = FString::Printf(TEXT("%s %s  -  %s"), *BabelSkills::SchoolName(Def->School), *BabelAttunement::Circle(*Def), *BabelSkills::Summarize(Preview));
+			if (!Known)
+			{
+				// Say when learning this one attunes the school (2 or 4 of it on the bar).
+				const int32 After = BabelAttunement::CountOnBar(Build->GetSkills(), Def->School) + 1;
+				if (After == BabelAttunement::MinorAt || After == BabelAttunement::MajorAt)
+				{
+					Footer += FString::Printf(TEXT("  -  ATTUNES: %s"), *BabelAttunement::Describe(Def->School, BabelAttunement::TierFor(After)).ToString());
+				}
+			}
 			if (Known && Next.Rank == BabelSkills::RuneRank && Next.Rune == INDEX_NONE)
 			{
 				Footer += TEXT("  -  unlocks a rune");
@@ -1525,7 +1547,7 @@ void ABabelHUD::DrawReward(ABabelCharacter* Champion, float SW, float SH)
 				}
 			}
 			Lines2.Add(Known ? Footer : FString::Printf(TEXT("NEW  %s"), *Footer));
-			Colors.Add(Known ? Bone : ForceColor(Def->Force));
+			Colors.Add(Known ? Bone : BabelAttunement::Color(Def->School));
 		}
 		break;
 
@@ -2283,5 +2305,153 @@ void ABabelHUD::DrawBossBar(float SW, float SH)
 	if (!Attack.IsEmpty())
 	{
 		DrawCentered(Attack.ToString(), Bone, SW * 0.5f, Y + H + 14.f, GEngine->GetSmallFont());
+	}
+}
+
+// =====================================================================================================================
+// The grimoire (B): every school's spells and skills, clearly, and the old words
+
+void ABabelHUD::DrawGrimoire(float SW, float SH)
+{
+	const int32 NumSchools = static_cast<int32>(EBabelSkillSchool::Count);
+	const int32 Pages = NumSchools + 1;
+	GrimoirePage = FMath::Clamp(GrimoirePage, 0, Pages - 1);
+	const ABabelCharacter* Champion = Cast<ABabelCharacter>(GetOwningPawn());
+	const UBabelBuildComponent* Build = Champion ? Champion->GetBuild() : nullptr;
+	const FBabelStats Stats = Build ? Build->GetFinalStats() : FBabelStats();
+
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.75f), 0.f, 0.f, SW, SH);
+
+	// Left: the contents, with how many of each school you carry.
+	const float LX = 40.f;
+	float LY = 70.f;
+	DrawPanel(LX - 10.f, LY - 40.f, 250.f, SH - 100.f);
+	DrawText(TEXT("GRIMOIRE"), Gold, LX, LY - 30.f, GEngine->GetMediumFont());
+	for (int32 i = 0; i < Pages; ++i)
+	{
+		const bool bHere = i == GrimoirePage;
+		FString Label;
+		FLinearColor Color = bHere ? Gold : Dim;
+		if (i < NumSchools)
+		{
+			const EBabelSkillSchool School = static_cast<EBabelSkillSchool>(i);
+			const int32 OnBar = Build ? BabelAttunement::CountOnBar(Build->GetSkills(), School) : 0;
+			Label = FString::Printf(TEXT("%s%s%s"), bHere ? TEXT("> ") : TEXT("  "), *BabelSkills::SchoolName(School),
+				OnBar > 0 ? *FString::Printf(TEXT("  (%d on bar)"), OnBar) : TEXT(""));
+			if (!bHere)
+			{
+				Color = BabelAttunement::Color(School) * 0.8f;
+				Color.A = 1.f;
+			}
+		}
+		else
+		{
+			Label = FString::Printf(TEXT("%sThe Old Words"), bHere ? TEXT("> ") : TEXT("  "));
+		}
+		DrawText(Label, Color, LX, LY, GEngine->GetSmallFont());
+		LY += 18.f;
+	}
+	LY += 12.f;
+	DrawText(TEXT("1 / 3  turn the page"), Dim, LX, LY, GEngine->GetSmallFont());
+	DrawText(TEXT("2 / 4 or B  close"), Dim, LX, LY + 15.f, GEngine->GetSmallFont());
+
+	// Right: the page.
+	const float X = 320.f;
+	const float W = FMath::Min(820.f, SW - X - 40.f);
+	float Y = 40.f;
+	DrawPanel(X - 14.f, Y - 10.f, W + 28.f, SH - 70.f);
+
+	if (GrimoirePage < NumSchools)
+	{
+		const EBabelSkillSchool School = static_cast<EBabelSkillSchool>(GrimoirePage);
+		const FLinearColor SchoolColor = BabelAttunement::Color(School);
+		const EBabelStat Stat = BabelSkills::SchoolStat(School);
+		Y = DrawLine(BabelSkills::SchoolName(School).ToUpper(), SchoolColor, X, Y, GEngine->GetLargeFont());
+		for (const FString& L : Wrap(BabelAttunement::Creed(School).ToString(), W)) { Y = DrawLine(L, Bone, X, Y); }
+		Y = DrawLine(FString::Printf(TEXT("Scales with %s (yours: %d)."), *BabelText::StatShort(Stat), Stats.Get(Stat)), Dim, X, Y);
+
+		// Attunement: what committing to this school earns, lit when you have it.
+		const int32 OnBar = Build ? BabelAttunement::CountOnBar(Build->GetSkills(), School) : 0;
+		const int32 Tier = BabelAttunement::TierFor(OnBar);
+		Y += 4.f;
+		Y = DrawLine(FString::Printf(TEXT("ATTUNEMENT  (%d on your bar)"), OnBar), Gold, X, Y);
+		Y = DrawLine(FString::Printf(TEXT("  %d on bar: %s"), BabelAttunement::MinorAt, *BabelAttunement::Describe(School, 1).ToString()), Tier >= 1 ? Good : Dim, X, Y);
+		Y = DrawLine(FString::Printf(TEXT("  %d on bar: %s"), BabelAttunement::MajorAt, *BabelAttunement::Describe(School, 2).ToString()), Tier >= 2 ? Good : Dim, X, Y);
+		Y += 6.f;
+
+		// Every skill of the school, circle by circle.
+		for (const TCHAR* Circle : { TEXT("I"), TEXT("II"), TEXT("III") })
+		{
+			bool bHeader = false;
+			for (const FBabelSkillDef& Def : BabelSkillCatalog::Skills())
+			{
+				if (Def.School != School || BabelAttunement::Circle(Def) != Circle)
+				{
+					continue;
+				}
+				if (!bHeader)
+				{
+					Y = DrawLine(FString::Printf(TEXT("CIRCLE %s"), Circle), SchoolColor, X, Y);
+					bHeader = true;
+				}
+				const FBabelLearnedSkill* Known = Build ? Build->FindLearnedSkill(Def.Id) : nullptr;
+				FBabelWeaponArt Move;
+				FBabelLearnedSkill AsKnown;
+				AsKnown.Id = Def.Id;
+				if (Known)
+				{
+					AsKnown = *Known;
+				}
+				BabelSkills::BuildMove(AsKnown, Move);
+				const bool bCanLearn = Def.Requirement.IsMetBy(Stats);
+				const FString Req = Def.Requirement.Describe();
+				FString Status;
+				FLinearColor NameColor = Bone;
+				if (Known)
+				{
+					const FString Rune = Def.Runes.IsValidIndex(Known->Rune) ? FString::Printf(TEXT(", %s"), *Def.Runes[Known->Rune].Name.ToString()) : FString();
+					Status = FString::Printf(TEXT("  KNOWN rank %d%s"), Known->Rank, *Rune);
+					NameColor = Good;
+				}
+				else if (!bCanLearn)
+				{
+					Status = TEXT("  (stats too low)");
+					NameColor = Dim;
+				}
+				Y = DrawLine(FString::Printf(TEXT("  %s  [%s]  needs %s%s"), *Def.GetName().ToString(), *BabelSkills::RoleName(BabelSkills::RoleOf(Move)), *Req, *Status), NameColor, X, Y);
+				Y = DrawLine(FString::Printf(TEXT("     %s"), *BabelSkills::Summarize(Move)), Gold * 0.9f, X, Y);
+				for (const FString& L : Wrap(Def.Move.Description.ToString(), W - 30.f)) { Y = DrawLine(TEXT("     ") + L, Dim, X, Y); }
+				if (Y > SH - 50.f)
+				{
+					break;
+				}
+			}
+		}
+		return;
+	}
+
+	// The old words: syllables, what each word does, and the reactions between them.
+	Y = DrawLine(TEXT("THE OLD WORDS"), Gold, X, Y, GEngine->GetLargeFont());
+	for (const FString& L : Wrap(TEXT("Three syllables: Ash (Z), Hush (X), Gale (V). Voice three and speak (G): every mix is a word. Words leave residue; the next word of a different element reacts with it. The order you speak in matters more than any one word."), W))
+	{
+		Y = DrawLine(L, Bone, X, Y);
+	}
+	Y += 6.f;
+	for (const FBabelSpellWord& Word : BabelSpells::Words())
+	{
+		Y = DrawLine(FString::Printf(TEXT("  %s  (%s)  %s"), *Word.Name.ToString(), *BabelSpells::Spelling(Word), *BabelSpells::ElementName(Word.Element)),
+			BabelSpells::ElementColor(Word.Element), X, Y);
+		for (const FString& L : Wrap(Word.Description.ToString(), W - 30.f)) { Y = DrawLine(TEXT("     ") + L, Dim, X, Y); }
+	}
+	Y += 6.f;
+	Y = DrawLine(TEXT("REACTIONS  (residue on the target + the word that hits it)"), Gold, X, Y);
+	for (int32 r = 1; r < static_cast<int32>(EBabelReaction::Count); ++r)
+	{
+		const FBabelReactionDef& R = BabelSpells::Reaction(static_cast<EBabelReaction>(r));
+		Y = DrawLine(FString::Printf(TEXT("  %s: %s"), *R.Name.ToString(), *R.Description.ToString()), R.Color, X, Y);
+		if (Y > SH - 40.f)
+		{
+			break;
+		}
 	}
 }

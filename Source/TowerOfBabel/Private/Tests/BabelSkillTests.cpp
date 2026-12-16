@@ -14,7 +14,7 @@ bool FBabelSkillCatalogTest::RunTest(const FString& Parameters)
 {
 	TSet<FName> Ids;
 	TSet<FName> RuneIds;
-	int32 PerSchool[4] = { 0, 0, 0, 0 };
+	int32 PerSchool[static_cast<int32>(EBabelSkillSchool::Count)] = {};
 	for (const FBabelSkillDef& Def : BabelSkillCatalog::Skills())
 	{
 		const FString Name = Def.Id.ToString();
@@ -52,7 +52,7 @@ bool FBabelSkillCatalogTest::RunTest(const FString& Parameters)
 		}
 		++PerSchool[static_cast<int32>(Def.School)];
 	}
-	for (int32 i = 0; i < 4; ++i)
+	for (int32 i = 0; i < static_cast<int32>(EBabelSkillSchool::Count); ++i)
 	{
 		TestTrue(FString::Printf(TEXT("school %d has at least 8 skills"), i), PerSchool[i] >= 8);
 	}

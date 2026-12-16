@@ -6,16 +6,21 @@
 #include "BabelSkillTypes.generated.h"
 
 /**
- * The four schools of learned skills, one per core stat. A skill's school decides which stat its damage
- * scales with and which stat it asks for. Cross-school skills ask for two.
+ * The schools of learned skills. A skill's school decides which stat its damage scales with and which stat it
+ * asks for most. The first four are the martial-and-trick schools; the last three are spell traditions, each
+ * answering to one of the Tower's forces. Higher-circle spells ask for a second stat too.
  */
 UENUM(BlueprintType)
 enum class EBabelSkillSchool : uint8
 {
-	Might,   // STR: slams, leaps, war cries, hooks
-	Arcane,  // INT: bolts, novas, glyphs, blinks
-	Shadow,  // DEX: knives, smoke, caltrops, marks
-	Fortune  // LUCK: dice, wheels, wild cards
+	Might,    // STR: slams, leaps, war cries, hooks
+	Arcane,   // INT: bolts, novas, glyphs, blinks, gravity
+	Shadow,   // DEX: knives, smoke, caltrops, marks
+	Fortune,  // LUCK: dice, wheels, wild cards
+	Draconic, // STR (spirit): breath, claws, scales, wings. Big, close, armored casts
+	Faith,    // LUCK (angelic): light, judgement, wards and mending. Protect and punish
+	Infernal, // DEX (demonic): hellfire, curses, chains and pacts. Wound, then collect
+	Count UMETA(Hidden)
 };
 
 /**

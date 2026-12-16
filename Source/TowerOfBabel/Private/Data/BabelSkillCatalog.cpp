@@ -721,8 +721,8 @@ namespace
 			D.Runes = { A, B };
 		}
 		{
-			FBabelSkillDef& D = Begin(L, "Starfall", S::Arcane, LOCTEXT("Starfall", "Starfall Charges"),
-				LOCTEXT("StarfallD", "Three banked stars. Each cast throws one homing star (2 + 1d8 mystical); each charge comes back in 5s, one at a time."),
+			FBabelSkillDef& D = Begin(L, "Starfall", S::Arcane, LOCTEXT("StarfallCharges", "Starfall Charges"),
+				LOCTEXT("StarfallChargesD", "Three banked stars. Each cast throws one homing star (2 + 1d8 mystical); each charge comes back in 5s, one at a time."),
 				K::Volley, FBabelStatRequirement::Make(0, 0, 13));
 			D.Move.Count = 1;
 			D.Move.ProjectileSpeed = 1700.f;
@@ -751,7 +751,7 @@ namespace
 			D.Move.RecastWindow = 3.f;
 			D.Move.FinalRecastScale = 1.25f;
 			Timing(D, 0.1f, 0.25f, 8.f, 16.f);
-			FBabelSkillRune A = MakeRune("Venom", LOCTEXT("Venom", "Venom Fang"), LOCTEXT("VenomD", "Both dashes bleed."));
+			FBabelSkillRune A = MakeRune("VenomFang", LOCTEXT("VenomFang", "Venom Fang"), LOCTEXT("VenomFangD", "Both dashes bleed."));
 			A.Status = FBabelStatusApplication::Make(EBabelStatus::Bleed, 1.f, 2);
 			FBabelSkillRune B = MakeRune("LongFang", LOCTEXT("LongFang", "Long Fang"), LOCTEXT("LongFangD", "Each dash goes 150 further."));
 			B.TravelBonus = 150.f;
@@ -784,7 +784,7 @@ namespace
 			D.Move.Charges = 4;
 			D.Move.Hit = MakeHit(D.GetName(), 1, 1, 10, DT::Physical, StatLck, 10.f, 100.f);
 			Timing(D, 0.1f, 0.15f, 4.f, 8.f);
-			FBabelSkillRune A = MakeRune("Ricochet", LOCTEXT("Ricochet", "Spread Shot"), LOCTEXT("RicochetD", "Each shot is a fan of three coins."));
+			FBabelSkillRune A = MakeRune("SpreadShot", LOCTEXT("SpreadShot", "Spread Shot"), LOCTEXT("SpreadShotD", "Each shot is a fan of three coins."));
 			A.CountBonus = 2;
 			A.SpreadBonus = 20.f;
 			FBabelSkillRune B = MakeRune("HeavyCoin", LOCTEXT("HeavyCoin", "Heavy Coin"), LOCTEXT("HeavyCoinD", "Coins roll a d20 instead."));
@@ -808,6 +808,531 @@ namespace
 			B.AreaScale = 1.35f;
 			D.Runes = { A, B };
 		}
+
+		// ================================================================ SPELL TRADITIONS
+		// Spells are skills with a tradition: they ride the same bar, ranks, runes and Masteries. Circle I asks for
+		// one stat at 12, circle II at 13-14, circle III at 15 plus a second stat. Each tradition answers a force,
+		// so its floors offer it more often, and two or four of a tradition on your bar attune (Data/BabelAttunement).
+
+		// ---- ARCANE (INT): precise, far, clever ----
+		{
+			FBabelSkillDef& D = Begin(L, "LatticeBolts", S::Arcane, LOCTEXT("LatticeBolts", "Lattice Bolts"),
+				LOCTEXT("LatticeBoltsD", "Three seeking bolts of pure geometry that never miss what they're thrown at. Two charges."),
+				K::Volley, FBabelStatRequirement::Make(0, 0, 12));
+			D.Move.Count = 3;
+			D.Move.Spread = 24.f;
+			D.Move.ProjectileSpeed = 1700.f;
+			D.Move.HomingRate = 6.f;
+			D.Move.Charges = 2;
+			D.Move.Hit = MakeHit(D.GetName(), 2, 1, 4, DT::Mystical, StatInt, 6.f, 60.f);
+			D.Move.CastStyle = EBabelCastStyle::Point;
+			Timing(D, 0.2f, 0.2f, 6.f, 12.f);
+			FBabelSkillRune A = MakeRune("FiveFold", LOCTEXT("FiveFold", "Fivefold"), LOCTEXT("FiveFoldD", "Five bolts instead of three."));
+			A.CountBonus = 2;
+			FBabelSkillRune B = MakeRune("Splinter", LOCTEXT("Splinter", "Splinter"), LOCTEXT("SplinterD", "Bolts roll a d8 and sunder."));
+			B.DiceSides = 8;
+			B.Status = FBabelStatusApplication::Make(EBabelStatus::Sunder, 0.5f);
+			D.Runes = { A, B };
+		}
+		{
+			FBabelSkillDef& D = Begin(L, "GravityWell", S::Arcane, LOCTEXT("GravityWell", "Gravity Well"),
+				LOCTEXT("GravityWellD", "Fold the floor at your target: for 2s everything near it is dragged into the middle. Gather them, then hit them all."),
+				K::Zone, FBabelStatRequirement::Make(0, 0, 13));
+			D.Move.Shape = Circle(320.f);
+			D.Move.bPlaceAtTarget = true;
+			D.Move.TravelDistance = 700.f;
+			D.Move.LingerSeconds = 2.f;
+			D.Move.Hit = MakeHit(D.GetName(), 2, 1, 4, DT::Mystical, StatInt, 8.f, -420.f);
+			D.Move.Hit.bNoHitStop = true;
+			D.Move.CastStyle = EBabelCastStyle::Point;
+			Timing(D, 0.35f, 0.3f, 13.f, 20.f);
+			FBabelSkillRune A = MakeRune("EventHorizon", LOCTEXT("EventHorizon", "Event Horizon"), LOCTEXT("EventHorizonD", "Pulls 40% wider."));
+			A.AreaScale = 1.4f;
+			FBabelSkillRune B = MakeRune("Crush", LOCTEXT("Crush", "Crush Depth"), LOCTEXT("CrushD", "+4 damage per pulse and chills."));
+			B.BonusDamage = 4;
+			B.Status = FBabelStatusApplication::Make(EBabelStatus::Chill, 0.6f);
+			D.Runes = { A, B };
+		}
+		{
+			FBabelSkillDef& D = Begin(L, "PrismLance", S::Arcane, LOCTEXT("PrismLance", "Prism Lance"),
+				LOCTEXT("PrismLanceD", "Hold still and split light into one long lance across the room. Slow to cast, hits everything on the line very hard."),
+				K::Wave, FBabelStatRequirement::Make(0, 0, 14));
+			D.Move.Shape = Lane(1100.f, 80.f);
+			D.Move.Hit = MakeHit(D.GetName(), 10, 2, 8, DT::Mystical, StatInt, 30.f, 200.f);
+			D.Move.CastStyle = EBabelCastStyle::Channel;
+			Timing(D, 0.75f, 0.45f, 12.f, 26.f);
+			FBabelSkillRune A = MakeRune("Refraction", LOCTEXT("Refraction", "Refraction"), LOCTEXT("RefractionD", "Twice as wide and gives 3s back per enemy hit."));
+			A.AreaScale = 2.f;
+			A.CooldownRefundPerHit = 3.f;
+			FBabelSkillRune B = MakeRune("Afterimage", LOCTEXT("Afterimage", "Afterimage"), LOCTEXT("AfterimageD", "The lance fires again a moment later at half strength."));
+			B.bEcho = true;
+			D.Runes = { A, B };
+		}
+		{
+			FBabelSkillDef& D = Begin(L, "Mirrorstep", S::Arcane, LOCTEXT("Mirrorstep", "Mirrorstep"),
+				LOCTEXT("MirrorstepD", "Step through a mirror and out beside your target in a burst of glass that shatters again a moment later. One recast within 3s."),
+				K::Blink, FBabelStatRequirement::Make(0, 11, 15));
+			D.Move.Shape = Circle(200.f);
+			D.Move.TravelDistance = 600.f;
+			D.Move.bPlaceAtTarget = true;
+			D.Move.Recasts = 1;
+			D.Move.RecastWindow = 3.f;
+			D.Move.Hit = MakeHit(D.GetName(), 6, 1, 8, DT::Mystical, StatInt, 18.f, 160.f);
+			D.Move.bEcho = true;
+			Timing(D, 0.15f, 0.25f, 11.f, 18.f);
+			FBabelSkillRune A = MakeRune("SilverHall", LOCTEXT("SilverHall", "Silver Hall"), LOCTEXT("SilverHallD", "Steps 200 further and hits +2 harder."));
+			A.TravelBonus = 200.f;
+			A.BonusDamage = 2;
+			FBabelSkillRune B = MakeRune("Shardstorm", LOCTEXT("Shardstorm", "Shardstorm"), LOCTEXT("ShardstormD", "The broken glass bleeds whatever it hits."));
+			B.Status = FBabelStatusApplication::Make(EBabelStatus::Bleed, 1.f, 2);
+			D.Runes = { A, B };
+		}
+
+		// ---- DRACONIC (STR, spirit): you become the dragon ----
+		{
+			FBabelSkillDef& D = Begin(L, "CinderBreath", S::Draconic, LOCTEXT("CinderBreath", "Cinder Breath"),
+				LOCTEXT("CinderBreathD", "Breathe a cone of kiln-fire in front of you. Burns everything in it. Circle I."),
+				K::Burst, FBabelStatRequirement::Make(12));
+			D.Move.Shape = Circle(460.f);
+			D.Move.Shape.Shape = EBabelTelegraphShape::Cone;
+			D.Move.Shape.ConeHalfAngle = 32.f;
+			D.Move.Hit = MakeHit(D.GetName(), 5, 2, 6, DT::Mystical, StatStr, 15.f, 180.f);
+			D.Move.Hit.Status = FBabelStatusApplication::Make(EBabelStatus::Burn, 1.f, 2);
+			D.Move.CastStyle = EBabelCastStyle::Roar;
+			D.Force = EBabelForce::Spirit;
+			Timing(D, 0.35f, 0.4f, 9.f, 18.f);
+			FBabelSkillRune A = MakeRune("WideMaw", LOCTEXT("WideMaw", "Wide Maw"), LOCTEXT("WideMawD", "The cone is half again as big."));
+			A.AreaScale = 1.5f;
+			FBabelSkillRune B = MakeRune("FrostBreath", LOCTEXT("FrostBreath", "Rime Breath"), LOCTEXT("FrostBreathD", "Breathe frost instead: chills hard, +2 damage."));
+			B.Status = FBabelStatusApplication::Make(EBabelStatus::Chill, 1.f, 2);
+			B.BonusDamage = 2;
+			D.Runes = { A, B };
+		}
+		{
+			FBabelSkillDef& D = Begin(L, "Wyrmclaw", S::Draconic, LOCTEXT("Wyrmclaw", "Wyrmclaw"),
+				LOCTEXT("WyrmclawD", "Your hand becomes a claw for one lunging rake. Tears armor and opens wounds. Circle I."),
+				K::Thrust, FBabelStatRequirement::Make(12));
+			D.Move.Shape = Lane(260.f, 180.f);
+			D.Move.TravelDistance = 220.f;
+			D.Move.Hit = MakeHit(D.GetName(), 6, 1, 8, DT::Physical, StatStr, 22.f, 200.f);
+			D.Move.Hit.Status = FBabelStatusApplication::Make(EBabelStatus::Bleed, 1.f, 2);
+			D.Force = EBabelForce::Spirit;
+			Timing(D, 0.25f, 0.3f, 7.f, 14.f);
+			FBabelSkillRune A = MakeRune("DeepRake", LOCTEXT("DeepRake", "Deep Rake"), LOCTEXT("DeepRakeD", "+3 damage and the claw reaches 60 further."));
+			A.BonusDamage = 3;
+			A.TravelBonus = 60.f;
+			FBabelSkillRune B = MakeRune("Gouge", LOCTEXT("Gouge", "Gouge"), LOCTEXT("GougeD", "Sunders and hits 6 harder on poise."));
+			B.Status = FBabelStatusApplication::Make(EBabelStatus::Sunder, 1.f, 2);
+			B.PoiseDamageBonus = 6.f;
+			D.Runes = { A, B };
+		}
+		{
+			FBabelSkillDef& D = Begin(L, "ScaleMantle", S::Draconic, LOCTEXT("ScaleMantle", "Scale Mantle"),
+				LOCTEXT("ScaleMantleD", "Grow scales for 5s: a 25 point shield (more with STR), +15 armor, and nothing staggers you. Circle II."),
+				K::Warcry, FBabelStatRequirement::Make(13));
+			D.Move.Buff.Label = D.GetName();
+			D.Move.Buff.Duration = 5.f;
+			D.Move.Buff.Shield = 25.f;
+			D.Move.Buff.DefenseBonus = 15.f;
+			D.Move.Buff.bHyperArmor = true;
+			D.Move.CastStyle = EBabelCastStyle::Roar;
+			D.Force = EBabelForce::Spirit;
+			Timing(D, 0.2f, 0.25f, 18.f, 16.f);
+			FBabelSkillRune A = MakeRune("Molten", LOCTEXT("Molten", "Molten Scales"), LOCTEXT("MoltenD", "Your hits deal +3 while the scales last."));
+			A.BuffFlatDamage = 3;
+			FBabelSkillRune B = MakeRune("ElderHide", LOCTEXT("ElderHide", "Elder Hide"), LOCTEXT("ElderHideD", "Lasts 3s longer and +10 armor more."));
+			B.BuffDurationBonus = 3.f;
+			B.BuffDefense = 10.f;
+			D.Runes = { A, B };
+		}
+		{
+			FBabelSkillDef& D = Begin(L, "Wingbeat", S::Draconic, LOCTEXT("Wingbeat", "Wingbeat"),
+				LOCTEXT("WingbeatD", "Two wingbeats lift you over the fight and you come down on your target with a gust that throws everything back. Circle II."),
+				K::Leap, FBabelStatRequirement::Make(14, 0, 10));
+			D.Move.Shape = Circle(280.f);
+			D.Move.TravelDistance = 520.f;
+			D.Move.bPlaceAtTarget = true;
+			D.Move.AirTime = 0.55f;
+			D.Move.Hit = MakeHit(D.GetName(), 7, 1, 10, DT::Crushing, StatStr, 28.f, 480.f);
+			D.Force = EBabelForce::Spirit;
+			Timing(D, 0.25f, 0.35f, 11.f, 20.f);
+			FBabelSkillRune A = MakeRune("Downdraft", LOCTEXT("Downdraft", "Downdraft"), LOCTEXT("DowndraftD", "The landing pulls them in instead of throwing them out."));
+			A.KnockbackOverride = -350.f;
+			FBabelSkillRune B = MakeRune("SkyFire", LOCTEXT("SkyFire", "Sky Fire"), LOCTEXT("SkyFireD", "You land in fire: burning ground for 2s."));
+			B.LingerSeconds = 2.f;
+			B.Status = FBabelStatusApplication::Make(EBabelStatus::Burn, 0.8f);
+			D.Runes = { A, B };
+		}
+		{
+			FBabelSkillDef& D = Begin(L, "TailLash", S::Draconic, LOCTEXT("TailLash", "Tail Lash"),
+				LOCTEXT("TailLashD", "A spectral tail sweeps the ring around you. Huggers in the middle are safe: it hits what's at arm's length and beyond. Circle II."),
+				K::Nova, FBabelStatRequirement::Make(13));
+			D.Move.Shape = Ring(110.f, 360.f);
+			D.Move.Hit = MakeHit(D.GetName(), 6, 1, 8, DT::Crushing, StatStr, 30.f, 380.f);
+			D.Force = EBabelForce::Spirit;
+			Timing(D, 0.3f, 0.3f, 8.f, 16.f);
+			FBabelSkillRune A = MakeRune("BarbedTail", LOCTEXT("BarbedTail", "Barbed Tail"), LOCTEXT("BarbedTailD", "Bleeds everything it hits."));
+			A.Status = FBabelStatusApplication::Make(EBabelStatus::Bleed, 1.f, 2);
+			FBabelSkillRune B = MakeRune("Reach", LOCTEXT("TailReach", "Long Tail"), LOCTEXT("TailReachD", "Reaches 30% further."));
+			B.AreaScale = 1.3f;
+			D.Runes = { A, B };
+		}
+		{
+			FBabelSkillDef& D = Begin(L, "EmberSpit", S::Draconic, LOCTEXT("EmberSpit", "Ember Spit"),
+				LOCTEXT("EmberSpitD", "Spit a glob of burning tar. Three charges, each back in 4s. Circle I."),
+				K::Volley, FBabelStatRequirement::Make(12, 0, 10));
+			D.Move.Count = 1;
+			D.Move.ProjectileSpeed = 1500.f;
+			D.Move.Charges = 3;
+			D.Move.Hit = MakeHit(D.GetName(), 4, 1, 6, DT::Mystical, StatStr, 12.f, 140.f);
+			D.Move.Hit.Status = FBabelStatusApplication::Make(EBabelStatus::Burn, 1.f);
+			D.Move.CastStyle = EBabelCastStyle::Roar;
+			D.Force = EBabelForce::Spirit;
+			Timing(D, 0.15f, 0.2f, 4.f, 10.f);
+			FBabelSkillRune A = MakeRune("Tarpit", LOCTEXT("Tarpit", "Tarpit"), LOCTEXT("TarpitD", "Globs leave burning tar for 1.5s."));
+			A.LingerSeconds = 1.5f;
+			FBabelSkillRune B = MakeRune("Scatter", LOCTEXT("ScatterSpit", "Scatter"), LOCTEXT("ScatterSpitD", "Each spit is a spray of three."));
+			B.CountBonus = 2;
+			B.SpreadBonus = 25.f;
+			D.Runes = { A, B };
+		}
+		{
+			FBabelSkillDef& D = Begin(L, "OldKilnRoar", S::Draconic, LOCTEXT("OldKilnRoar", "Roar of the Old Kiln"),
+				LOCTEXT("OldKilnRoarD", "A roar that shakes mortar loose: stuns everything close for 0.8s (longer with STR) and you hit +3 harder for 5s. Circle II."),
+				K::Warcry, FBabelStatRequirement::Make(14));
+			D.Move.Shape = Circle(340.f);
+			D.Move.Hit = MakeHit(D.GetName(), 3, 1, 6, DT::Crushing, StatStr, 35.f, 300.f);
+			D.Move.Hit.StunSeconds = 0.8f;
+			D.Move.Buff.Label = D.GetName();
+			D.Move.Buff.Duration = 5.f;
+			D.Move.Buff.FlatDamage = 3;
+			D.Move.CastStyle = EBabelCastStyle::Roar;
+			D.Force = EBabelForce::Spirit;
+			Timing(D, 0.3f, 0.3f, 16.f, 18.f);
+			FBabelSkillRune A = MakeRune("Dread", LOCTEXT("Dread", "Dread"), LOCTEXT("DreadD", "Twice as wide."));
+			A.AreaScale = 2.f;
+			FBabelSkillRune B = MakeRune("Bloodroar", LOCTEXT("Bloodroar", "Blood Roar"), LOCTEXT("BloodroarD", "Heals you 6 for every enemy it stuns."));
+			B.HealPerHit = 6.f;
+			D.Runes = { A, B };
+		}
+		{
+			FBabelSkillDef& D = Begin(L, "Dragonfall", S::Draconic, LOCTEXT("Dragonfall", "Dragonfall"),
+				LOCTEXT("DragonfallD", "Call down the memory of a dragon on your target: a huge circle, 1s to get out, then fire and ruin that burns for 2s. Circle III."),
+				K::Zone, FBabelStatRequirement::Make(15, 0, 12));
+			D.Move.Shape = Circle(360.f);
+			D.Move.bPlaceAtTarget = true;
+			D.Move.TravelDistance = 800.f;
+			D.Move.ArmSeconds = 1.f;
+			D.Move.LingerSeconds = 2.f;
+			D.Move.Hit = MakeHit(D.GetName(), 16, 3, 8, DT::Mystical, StatStr, 60.f, 500.f);
+			D.Move.Hit.Status = FBabelStatusApplication::Make(EBabelStatus::Burn, 1.f, 3);
+			D.Move.bHyperArmor = true;
+			D.Move.CastStyle = EBabelCastStyle::Channel;
+			D.Force = EBabelForce::Spirit;
+			Timing(D, 0.6f, 0.5f, 24.f, 34.f);
+			FBabelSkillRune A = MakeRune("Cataclysm", LOCTEXT("Cataclysm", "Cataclysm"), LOCTEXT("CataclysmD", "+6 damage and a 30% bigger circle."));
+			A.BonusDamage = 6;
+			A.AreaScale = 1.3f;
+			FBabelSkillRune B = MakeRune("Ancestor", LOCTEXT("Ancestor", "Ancestor's Wrath"), LOCTEXT("AncestorD", "Comes back for 6s of its cooldown per enemy caught."));
+			B.CooldownRefundPerHit = 6.f;
+			D.Runes = { A, B };
+		}
+
+		// ---- FAITH (LUCK, angelic): protect and punish ----
+		{
+			FBabelSkillDef& D = Begin(L, "MendingLight", S::Faith, LOCTEXT("MendingLight", "Mending Light"),
+				LOCTEXT("MendingLightD", "A short prayer: heal 22 at once and 15% lifesteal for 5s. Circle I."),
+				K::Warcry, FBabelStatRequirement::Make(0, 0, 0, 12));
+			D.Move.Buff.Label = D.GetName();
+			D.Move.Buff.Duration = 5.f;
+			D.Move.Buff.HealOnCast = 22.f;
+			D.Move.Buff.LifestealPct = 15.f;
+			D.Move.CastStyle = EBabelCastStyle::Channel;
+			D.Force = EBabelForce::Angelic;
+			Timing(D, 0.35f, 0.25f, 16.f, 14.f);
+			FBabelSkillRune A = MakeRune("Psalm", LOCTEXT("Psalm", "Psalm"), LOCTEXT("PsalmD", "Heals 14 more."));
+			A.HealOnCast = 14.f;
+			FBabelSkillRune B = MakeRune("Vigil", LOCTEXT("Vigil", "Vigil"), LOCTEXT("VigilD", "Lasts 4s longer and +10 armor."));
+			B.BuffDurationBonus = 4.f;
+			B.BuffDefense = 10.f;
+			D.Runes = { A, B };
+		}
+		{
+			FBabelSkillDef& D = Begin(L, "JudgementLance", S::Faith, LOCTEXT("JudgementLance", "Judgement Lance"),
+				LOCTEXT("JudgementLanceD", "Hurl a spear of lightning down a long lane. Everything on it is stunned for 0.4s (longer with LUCK). Circle I."),
+				K::Wave, FBabelStatRequirement::Make(0, 0, 0, 12));
+			D.Move.Shape = Lane(900.f, 90.f);
+			D.Move.Hit = MakeHit(D.GetName(), 6, 1, 10, DT::Mystical, StatLck, 18.f, 160.f);
+			D.Move.Hit.StunSeconds = 0.4f;
+			D.Move.CastStyle = EBabelCastStyle::Throw;
+			D.Force = EBabelForce::Angelic;
+			Timing(D, 0.3f, 0.35f, 8.f, 16.f);
+			FBabelSkillRune A = MakeRune("Verdict", LOCTEXT("Verdict", "Verdict"), LOCTEXT("VerdictD", "Rolls a d20 instead."));
+			A.DiceSides = 20;
+			FBabelSkillRune B = MakeRune("Forked", LOCTEXT("Forked", "Forked Bolt"), LOCTEXT("ForkedD", "Twice as wide."));
+			B.AreaScale = 2.f;
+			D.Runes = { A, B };
+		}
+		{
+			FBabelSkillDef& D = Begin(L, "AegisOfWings", S::Faith, LOCTEXT("AegisOfWings", "Aegis of Wings"),
+				LOCTEXT("AegisOfWingsD", "Fold bright wings around yourself: a 40 point shield (more with LUCK) for 5s. Circle II."),
+				K::Warcry, FBabelStatRequirement::Make(0, 0, 0, 13));
+			D.Move.Buff.Label = D.GetName();
+			D.Move.Buff.Duration = 5.f;
+			D.Move.Buff.Shield = 40.f;
+			D.Move.CastStyle = EBabelCastStyle::Channel;
+			D.Force = EBabelForce::Angelic;
+			Timing(D, 0.15f, 0.2f, 18.f, 14.f);
+			FBabelSkillRune A = MakeRune("SwiftWings", LOCTEXT("SwiftWings", "Swift Wings"), LOCTEXT("SwiftWingsD", "You also move 25% faster while it lasts."));
+			A.BuffMoveSpeed = 0.25f;
+			FBabelSkillRune B = MakeRune("Unbowed", LOCTEXT("Unbowed", "Unbowed"), LOCTEXT("UnbowedD", "Nothing staggers you while it lasts."));
+			B.bBuffHyperArmor = true;
+			D.Runes = { A, B };
+		}
+		{
+			FBabelSkillDef& D = Begin(L, "HallowedGround", S::Faith, LOCTEXT("HallowedGround", "Hallowed Ground"),
+				LOCTEXT("HallowedGroundD", "Consecrate the floor around you for 4s: it burns your enemies and every enemy it touches heals you 2. Circle II."),
+				K::Zone, FBabelStatRequirement::Make(0, 0, 0, 13));
+			D.Move.Shape = Circle(300.f);
+			D.Move.LingerSeconds = 4.f;
+			D.Move.HealPerHit = 2.f;
+			D.Move.Hit = MakeHit(D.GetName(), 3, 1, 4, DT::Mystical, StatLck, 5.f, 40.f);
+			D.Move.Hit.bNoHitStop = true;
+			D.Move.CastStyle = EBabelCastStyle::Slam;
+			D.Force = EBabelForce::Angelic;
+			Timing(D, 0.3f, 0.3f, 14.f, 20.f);
+			FBabelSkillRune A = MakeRune("Sanctum", LOCTEXT("Sanctum", "Sanctum"), LOCTEXT("SanctumD", "30% wider and lasts 2s longer."));
+			A.AreaScale = 1.3f;
+			A.LingerSeconds = 2.f;
+			FBabelSkillRune B = MakeRune("Smite", LOCTEXT("Smite", "Smiting Ground"), LOCTEXT("SmiteD", "+3 damage a pulse and sunders."));
+			B.BonusDamage = 3;
+			B.Status = FBabelStatusApplication::Make(EBabelStatus::Sunder, 0.5f);
+			D.Runes = { A, B };
+		}
+		{
+			FBabelSkillDef& D = Begin(L, "HaloOfDawn", S::Faith, LOCTEXT("HaloOfDawn", "Halo of Dawn"),
+				LOCTEXT("HaloOfDawnD", "A ring of blinding light flares out from you. Everything in the ring is stunned for 0.9s (longer with LUCK); the middle stays safe. Circle II."),
+				K::Nova, FBabelStatRequirement::Make(0, 0, 0, 14));
+			D.Move.Shape = Ring(140.f, 340.f);
+			D.Move.Hit = MakeHit(D.GetName(), 4, 1, 8, DT::Mystical, StatLck, 20.f, 200.f);
+			D.Move.Hit.StunSeconds = 0.9f;
+			D.Force = EBabelForce::Angelic;
+			Timing(D, 0.3f, 0.3f, 14.f, 18.f);
+			FBabelSkillRune A = MakeRune("Corona", LOCTEXT("Corona", "Corona"), LOCTEXT("CoronaD", "40% bigger ring."));
+			A.AreaScale = 1.4f;
+			FBabelSkillRune B = MakeRune("Absolution", LOCTEXT("Absolution", "Absolution"), LOCTEXT("AbsolutionD", "Heals you 5 for every enemy it stuns."));
+			B.HealPerHit = 5.f;
+			D.Runes = { A, B };
+		}
+		{
+			FBabelSkillDef& D = Begin(L, "ChoirOfBlades", S::Faith, LOCTEXT("ChoirOfBlades", "Choir of Blades"),
+				LOCTEXT("ChoirOfBladesD", "Five singing blades of light that seek the nearest foes. Circle I."),
+				K::Volley, FBabelStatRequirement::Make(0, 0, 0, 13));
+			D.Move.Count = 5;
+			D.Move.Spread = 40.f;
+			D.Move.ProjectileSpeed = 1400.f;
+			D.Move.HomingRate = 4.f;
+			D.Move.Hit = MakeHit(D.GetName(), 2, 1, 6, DT::Mystical, StatLck, 6.f, 60.f);
+			D.Move.CastStyle = EBabelCastStyle::Point;
+			D.Force = EBabelForce::Angelic;
+			Timing(D, 0.25f, 0.25f, 9.f, 16.f);
+			FBabelSkillRune A = MakeRune("Chorus", LOCTEXT("Chorus", "Full Chorus"), LOCTEXT("ChorusD", "Eight blades."));
+			A.CountBonus = 3;
+			FBabelSkillRune B = MakeRune("Hymn", LOCTEXT("Hymn", "Battle Hymn"), LOCTEXT("HymnD", "Each blade that hits gives 1s back."));
+			B.CooldownRefundPerHit = 1.f;
+			D.Runes = { A, B };
+		}
+		{
+			FBabelSkillDef& D = Begin(L, "PillarOfDawn", S::Faith, LOCTEXT("PillarOfDawn", "Pillar of Dawn"),
+				LOCTEXT("PillarOfDawnD", "Mark your target and the sky answers 0.8s later: a column of light that stuns for 1s (longer with LUCK). Circle III."),
+				K::Zone, FBabelStatRequirement::Make(0, 0, 11, 15));
+			D.Move.Shape = Circle(240.f);
+			D.Move.bPlaceAtTarget = true;
+			D.Move.TravelDistance = 800.f;
+			D.Move.ArmSeconds = 0.8f;
+			D.Move.LingerSeconds = 0.5f;
+			D.Move.Hit = MakeHit(D.GetName(), 14, 2, 10, DT::Mystical, StatLck, 45.f, 120.f);
+			D.Move.Hit.StunSeconds = 1.f;
+			D.Move.CastStyle = EBabelCastStyle::Point;
+			D.Force = EBabelForce::Angelic;
+			Timing(D, 0.35f, 0.35f, 18.f, 26.f);
+			FBabelSkillRune A = MakeRune("Twinned", LOCTEXT("TwinnedPillar", "Twin Pillars"), LOCTEXT("TwinnedPillarD", "A second pillar falls a moment later."));
+			A.bEcho = true;
+			FBabelSkillRune B = MakeRune("Radiance", LOCTEXT("Radiance", "Radiance"), LOCTEXT("RadianceD", "40% wider."));
+			B.AreaScale = 1.4f;
+			D.Runes = { A, B };
+		}
+		{
+			FBabelSkillDef& D = Begin(L, "SeraphDescent", S::Faith, LOCTEXT("SeraphDescent", "Seraph's Descent"),
+				LOCTEXT("SeraphDescentD", "Rise on wings of light and land on your target. Untouchable in the air; the landing heals you 4 per enemy caught. Circle III."),
+				K::Leap, FBabelStatRequirement::Make(11, 0, 0, 15));
+			D.Move.Shape = Circle(260.f);
+			D.Move.TravelDistance = 560.f;
+			D.Move.bPlaceAtTarget = true;
+			D.Move.AirTime = 0.6f;
+			D.Move.HealPerHit = 4.f;
+			D.Move.Hit = MakeHit(D.GetName(), 10, 2, 8, DT::Mystical, StatLck, 35.f, 320.f);
+			D.Force = EBabelForce::Angelic;
+			Timing(D, 0.3f, 0.35f, 15.f, 24.f);
+			FBabelSkillRune A = MakeRune("Herald", LOCTEXT("Herald", "Herald"), LOCTEXT("HeraldD", "+2 damage and +20 poise damage on landing."));
+			A.BonusDamage = 2;
+			A.PoiseDamageBonus = 20.f;
+			FBabelSkillRune B = MakeRune("Featherfall", LOCTEXT("Featherfall", "Featherfall"), LOCTEXT("FeatherfallD", "Flies 200 further and comes back 3s sooner."));
+			B.TravelBonus = 200.f;
+			B.CooldownDelta = -3.f;
+			D.Runes = { A, B };
+		}
+
+		// ---- INFERNAL (DEX, demonic): wound, then collect ----
+		{
+			FBabelSkillDef& D = Begin(L, "Hellbrand", S::Infernal, LOCTEXT("Hellbrand", "Hellbrand"),
+				LOCTEXT("HellbrandD", "A quick lunge with a hand of hellfire: burns and sunders. Circle I."),
+				K::Thrust, FBabelStatRequirement::Make(0, 12));
+			D.Move.Shape = Lane(240.f, 120.f);
+			D.Move.TravelDistance = 180.f;
+			D.Move.Hit = MakeHit(D.GetName(), 5, 1, 6, DT::Mystical, StatDex, 15.f, 140.f);
+			D.Move.Hit.Status = FBabelStatusApplication::Make(EBabelStatus::Burn, 1.f);
+			D.Force = EBabelForce::Demonic;
+			Timing(D, 0.15f, 0.25f, 5.f, 12.f);
+			FBabelSkillRune A = MakeRune("Searing", LOCTEXT("Searing", "Searing Mark"), LOCTEXT("SearingD", "Sunders too."));
+			A.Status = FBabelStatusApplication::Make(EBabelStatus::Sunder, 1.f, 2);
+			FBabelSkillRune B = MakeRune("Quickfire", LOCTEXT("Quickfire", "Quickfire"), LOCTEXT("QuickfireD", "Comes back 2s sooner."));
+			B.CooldownDelta = -2.f;
+			D.Runes = { A, B };
+		}
+		{
+			FBabelSkillDef& D = Begin(L, "BrimstoneHex", S::Infernal, LOCTEXT("BrimstoneHex", "Brimstone Hex"),
+				LOCTEXT("BrimstoneHexD", "Curse the ground under your target for 3s: anything standing in it is sundered and burned. Circle I."),
+				K::Zone, FBabelStatRequirement::Make(0, 12));
+			D.Move.Shape = Circle(260.f);
+			D.Move.bPlaceAtTarget = true;
+			D.Move.TravelDistance = 700.f;
+			D.Move.LingerSeconds = 3.f;
+			D.Move.Hit = MakeHit(D.GetName(), 2, 1, 4, DT::Mystical, StatDex, 6.f, 30.f);
+			D.Move.Hit.Status = FBabelStatusApplication::Make(EBabelStatus::Sunder, 0.6f);
+			D.Move.Hit.bNoHitStop = true;
+			D.Move.CastStyle = EBabelCastStyle::Point;
+			D.Force = EBabelForce::Demonic;
+			Timing(D, 0.25f, 0.25f, 10.f, 14.f);
+			FBabelSkillRune A = MakeRune("Plague", LOCTEXT("PlagueHex", "Plague Hex"), LOCTEXT("PlagueHexD", "Bleeds instead, and lasts 2s longer."));
+			A.Status = FBabelStatusApplication::Make(EBabelStatus::Bleed, 0.6f);
+			A.LingerSeconds = 2.f;
+			FBabelSkillRune B = MakeRune("Wide", LOCTEXT("WideHex", "Wide Hex"), LOCTEXT("WideHexD", "40% wider."));
+			B.AreaScale = 1.4f;
+			D.Runes = { A, B };
+		}
+		{
+			FBabelSkillDef& D = Begin(L, "PactOfEmbers", S::Infernal, LOCTEXT("PactOfEmbers", "Pact of Embers"),
+				LOCTEXT("PactOfEmbersD", "Sign with your own blood: for 6s your hits deal +3, crit one step easier and heal you 10% of the damage. Circle II."),
+				K::Warcry, FBabelStatRequirement::Make(0, 13));
+			D.Move.Buff.Label = D.GetName();
+			D.Move.Buff.Duration = 6.f;
+			D.Move.Buff.FlatDamage = 3;
+			D.Move.Buff.CritThresholdDrop = 1;
+			D.Move.Buff.LifestealPct = 10.f;
+			D.Move.CastStyle = EBabelCastStyle::Roar;
+			D.Force = EBabelForce::Demonic;
+			Timing(D, 0.2f, 0.2f, 18.f, 16.f);
+			FBabelSkillRune A = MakeRune("Covenant", LOCTEXT("Covenant", "Dark Covenant"), LOCTEXT("CovenantD", "+3 more damage per hit."));
+			A.BuffFlatDamage = 3;
+			FBabelSkillRune B = MakeRune("Fine", LOCTEXT("FinePrint", "Fine Print"), LOCTEXT("FinePrintD", "Crit two steps easier."));
+			B.BuffCritDrop = 1;
+			D.Runes = { A, B };
+		}
+		{
+			FBabelSkillDef& D = Begin(L, "ChainOfDebt", S::Infernal, LOCTEXT("ChainOfDebt", "Chain of Debt"),
+				LOCTEXT("ChainOfDebtD", "Throw a burning chain down a lane and haul whatever it catches back to your feet. Circle II."),
+				K::Wave, FBabelStatRequirement::Make(0, 13));
+			D.Move.Shape = Lane(760.f, 100.f);
+			D.Move.Hit = MakeHit(D.GetName(), 4, 1, 6, DT::Physical, StatDex, 20.f, -520.f);
+			D.Move.CastStyle = EBabelCastStyle::Throw;
+			D.Force = EBabelForce::Demonic;
+			Timing(D, 0.25f, 0.3f, 10.f, 16.f);
+			FBabelSkillRune A = MakeRune("Collector", LOCTEXT("Collector", "Debt Collector"), LOCTEXT("CollectorD", "Pulled enemies are bled."));
+			A.Status = FBabelStatusApplication::Make(EBabelStatus::Bleed, 1.f, 2);
+			FBabelSkillRune B = MakeRune("Interest", LOCTEXT("ChainInterest", "Compound Interest"), LOCTEXT("ChainInterestD", "Twice as wide and 3s back per enemy hauled."));
+			B.AreaScale = 2.f;
+			B.CooldownRefundPerHit = 3.f;
+			D.Runes = { A, B };
+		}
+		{
+			FBabelSkillDef& D = Begin(L, "InfernalStep", S::Infernal, LOCTEXT("InfernalStep", "Infernal Step"),
+				LOCTEXT("InfernalStepD", "Drop through the floor and climb out behind your target in a burst of hellfire. Circle II."),
+				K::Blink, FBabelStatRequirement::Make(0, 14));
+			D.Move.Shape = Circle(220.f);
+			D.Move.TravelDistance = 650.f;
+			D.Move.bPlaceAtTarget = true;
+			D.Move.Hit = MakeHit(D.GetName(), 6, 1, 8, DT::Mystical, StatDex, 20.f, 200.f);
+			D.Move.Hit.Status = FBabelStatusApplication::Make(EBabelStatus::Burn, 1.f, 2);
+			D.Force = EBabelForce::Demonic;
+			Timing(D, 0.12f, 0.25f, 10.f, 16.f);
+			FBabelSkillRune A = MakeRune("Return", LOCTEXT("ReturnTrip", "Return Trip"), LOCTEXT("ReturnTripD", "The burst happens twice: once where you leave, once where you land."));
+			A.bEcho = true;
+			FBabelSkillRune B = MakeRune("Ashen", LOCTEXT("AshenPath", "Ashen Path"), LOCTEXT("AshenPathD", "Comes back 3s sooner."));
+			B.CooldownDelta = -3.f;
+			D.Runes = { A, B };
+		}
+		{
+			FBabelSkillDef& D = Begin(L, "SoulHarvest", S::Infernal, LOCTEXT("SoulHarvest", "Soul Harvest"),
+				LOCTEXT("SoulHarvestD", "Reap the circle around you: adds 15% of each target's missing health and heals you 5 per enemy caught. Circle III."),
+				K::Burst, FBabelStatRequirement::Make(0, 15, 0, 12));
+			D.Move.Shape = Circle(320.f);
+			D.Move.Hit = MakeHit(D.GetName(), 6, 1, 10, DT::Mystical, StatDex, 25.f, 160.f);
+			D.Move.Hit.MissingHealthPct = 15.f;
+			D.Move.HealPerHit = 5.f;
+			D.Move.bHyperArmor = true;
+			D.Move.CastStyle = EBabelCastStyle::Sweep;
+			D.Force = EBabelForce::Demonic;
+			Timing(D, 0.4f, 0.4f, 16.f, 24.f);
+			FBabelSkillRune A = MakeRune("Glut", LOCTEXT("Glut", "Glut"), LOCTEXT("GlutD", "Heals 5 more per enemy."));
+			A.HealPerHit = 5.f;
+			FBabelSkillRune B = MakeRune("HarvestTithe", LOCTEXT("TitheHarvest", "The Tithe"), LOCTEXT("TitheHarvestD", "4s back per enemy caught."));
+			B.CooldownRefundPerHit = 4.f;
+			D.Runes = { A, B };
+		}
+		{
+			FBabelSkillDef& D = Begin(L, "ImpSwarm", S::Infernal, LOCTEXT("ImpSwarm", "Imp Swarm"),
+				LOCTEXT("ImpSwarmD", "Loose three cackling imps that hunt the nearest foes and bite. Two charges. Circle I."),
+				K::Volley, FBabelStatRequirement::Make(0, 13));
+			D.Move.Count = 3;
+			D.Move.Spread = 50.f;
+			D.Move.ProjectileSpeed = 1100.f;
+			D.Move.HomingRate = 5.f;
+			D.Move.Charges = 2;
+			D.Move.Hit = MakeHit(D.GetName(), 3, 1, 4, DT::Physical, StatDex, 6.f, 60.f);
+			D.Move.Hit.Status = FBabelStatusApplication::Make(EBabelStatus::Bleed, 0.5f);
+			D.Force = EBabelForce::Demonic;
+			Timing(D, 0.2f, 0.2f, 8.f, 12.f);
+			FBabelSkillRune A = MakeRune("Brood", LOCTEXT("Brood", "Brood"), LOCTEXT("BroodD", "Five imps."));
+			A.CountBonus = 2;
+			FBabelSkillRune B = MakeRune("Firebrats", LOCTEXT("Firebrats", "Firebrats"), LOCTEXT("FirebratsD", "Imps burn instead of bite: +2 damage."));
+			B.Status = FBabelStatusApplication::Make(EBabelStatus::Burn, 1.f);
+			B.BonusDamage = 2;
+			D.Runes = { A, B };
+		}
+		{
+			FBabelSkillDef& D = Begin(L, "Hellmouth", S::Infernal, LOCTEXT("Hellmouth", "Hellmouth"),
+				LOCTEXT("HellmouthD", "Tear open the floor at your target. 0.9s later it bites shut: unblockable, huge damage, and the pit burns for 2s. Circle III."),
+				K::Zone, FBabelStatRequirement::Make(0, 15, 0, 12));
+			D.Move.Shape = Circle(300.f);
+			D.Move.bPlaceAtTarget = true;
+			D.Move.TravelDistance = 750.f;
+			D.Move.ArmSeconds = 0.9f;
+			D.Move.LingerSeconds = 2.f;
+			D.Move.Hit = MakeHit(D.GetName(), 14, 3, 8, DT::Mystical, StatDex, 50.f, 260.f);
+			D.Move.Hit.bUnblockable = true;
+			D.Move.Hit.Status = FBabelStatusApplication::Make(EBabelStatus::Burn, 1.f, 2);
+			D.Move.CastStyle = EBabelCastStyle::Slam;
+			D.Force = EBabelForce::Demonic;
+			Timing(D, 0.4f, 0.4f, 22.f, 30.f);
+			FBabelSkillRune A = MakeRune("Maw", LOCTEXT("Maw", "Gaping Maw"), LOCTEXT("MawD", "30% wider and pulls them in."));
+			A.AreaScale = 1.3f;
+			A.KnockbackOverride = -300.f;
+			FBabelSkillRune B = MakeRune("Toll", LOCTEXT("Toll", "The Toll"), LOCTEXT("TollD", "+8 damage."));
+			B.BonusDamage = 8;
+			D.Runes = { A, B };
+		}
+
 		return L;
 	}
 }
@@ -838,6 +1363,10 @@ namespace BabelSkills
 		case EBabelSkillSchool::Arcane:  return EBabelStat::Intelligence;
 		case EBabelSkillSchool::Shadow:  return EBabelStat::Dexterity;
 		case EBabelSkillSchool::Fortune: return EBabelStat::Luck;
+		case EBabelSkillSchool::Draconic: return EBabelStat::Strength;
+		case EBabelSkillSchool::Faith:    return EBabelStat::Luck;
+		case EBabelSkillSchool::Infernal: return EBabelStat::Dexterity;
+		default: break;
 		}
 		return EBabelStat::Strength;
 	}
@@ -850,6 +1379,10 @@ namespace BabelSkills
 		case EBabelSkillSchool::Arcane:  return TEXT("Arcane");
 		case EBabelSkillSchool::Shadow:  return TEXT("Shadow");
 		case EBabelSkillSchool::Fortune: return TEXT("Fortune");
+		case EBabelSkillSchool::Draconic: return TEXT("Draconic");
+		case EBabelSkillSchool::Faith:    return TEXT("Faith");
+		case EBabelSkillSchool::Infernal: return TEXT("Infernal");
+		default: break;
 		}
 		return FString();
 	}
