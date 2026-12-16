@@ -1,4 +1,5 @@
 #include "Movement/BabelMovementComponent.h"
+#include "Engine/World.h"
 
 #include "Characters/BabelCharacter.h"
 #include "Animation/BabelProceduralAnimComponent.h"

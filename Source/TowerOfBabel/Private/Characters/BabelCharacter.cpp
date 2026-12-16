@@ -1,4 +1,5 @@
 #include "Characters/BabelCharacter.h"
+#include "Engine/World.h"
 
 #include "Core/BabelPerf.h"
 #include "Combat/BabelImpactFeedback.h"

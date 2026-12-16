@@ -1,4 +1,5 @@
 #include "Characters/BabelEnemyCharacter.h"
+#include "Engine/World.h"
 #include "Core/BabelPerf.h"
 #include "AI/BabelEnemyTactics.h"
 #include "Audio/BabelAudioSubsystem.h"

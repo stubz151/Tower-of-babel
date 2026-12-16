@@ -1,4 +1,5 @@
 #include "Progression/BabelIntrinsics.h"
+#include "Engine/World.h"
 
 #include "Characters/BabelCharacter.h"
 #include "Combat/BabelDice.h"

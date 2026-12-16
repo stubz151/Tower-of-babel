@@ -1,4 +1,5 @@
 #include "Characters/BabelPlayerCharacter.h"
+#include "Engine/World.h"
 
 #include "Core/BabelFeel.h"
 #include "Movement/BabelMoveFeel.h"

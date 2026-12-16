@@ -1,4 +1,5 @@
 #include "UI/BabelHUD.h"
+#include "Engine/World.h"
 
 #include "Core/BabelPerf.h"
 #include "Core/BabelFeel.h"

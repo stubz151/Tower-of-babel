@@ -1,4 +1,5 @@
 #include "Game/BabelGameMode.h"
+#include "Engine/World.h"
 #include "Core/BabelPerf.h"
 #include "Magic/BabelSpellbookComponent.h"
 

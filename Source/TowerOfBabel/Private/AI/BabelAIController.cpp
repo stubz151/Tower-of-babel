@@ -1,4 +1,5 @@
 #include "AI/BabelAIController.h"
+#include "Engine/World.h"
 
 #include "Characters/BabelCharacter.h"
 #include "Core/BabelTags.h"

@@ -1,6 +1,7 @@
 // Floor rules: what makes each floor of the Tower fight differently. Part of ABabelGameMode.
 
 #include "Game/BabelGameMode.h"
+#include "Engine/World.h"
 
 #include "Audio/BabelAudioSubsystem.h"
 #include "Characters/BabelCharacter.h"

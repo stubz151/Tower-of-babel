@@ -1,4 +1,5 @@
 #include "Magic/BabelSpellbookComponent.h"
+#include "Engine/World.h"
 
 #include "Audio/BabelAudioSubsystem.h"
 #include "Characters/BabelCharacter.h"
