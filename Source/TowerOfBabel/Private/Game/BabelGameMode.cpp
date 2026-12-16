@@ -17,6 +17,7 @@
 #include "Audio/BabelAudioSubsystem.h"
 #include "Characters/BabelRivalCharacter.h"
 #include "Data/BabelCatalog.h"
+#include "UI/BabelPopupStyle.h"
 #include "Data/BabelSkillCatalog.h"
 #include "Data/BabelMasteries.h"
 #include "EngineUtils.h"
@@ -748,6 +749,7 @@ void ABabelGameMode::OnEnemyDied(ABabelEnemyCharacter* Enemy)
 		{
 			++RunStats.Kills;
 			RunStats.EliteKills += Enemy->IsElite() ? 1 : 0;
+			NoteKillForCallout(Enemy->GetActorLocation());
 			if (!Enemy->IsBoss())
 			{
 				Bark(Enemy->IsElite() ? EBabelBark::EliteKill : EBabelBark::Kill);
@@ -2011,9 +2013,13 @@ void ABabelGameMode::ReportCombat(const FString& Line)
 	}
 }
 
-void ABabelGameMode::ReportHit(const FVector& WorldLocation, const FString& Headline, const FString& Breakdown, const FLinearColor& Color)
+void ABabelGameMode::ReportHit(const FVector& WorldLocation, const FString& Headline, const FString& Breakdown, const FLinearColor& Color,
+	float Magnitude, uint8 Style)
 {
 	FBabelHitPopup Popup;
+	Popup.Magnitude = Magnitude;
+	Popup.Style = Style;
+	Popup.Seed = ++PopupSeed;
 	Popup.WorldLocation = WorldLocation;
 	Popup.Headline = Headline;
 	Popup.Breakdown = Breakdown;
@@ -2022,7 +2028,35 @@ void ABabelGameMode::ReportHit(const FVector& WorldLocation, const FString& Head
 	HitPopups.Add(Popup);
 
 	const float Now = Popup.Time;
-	HitPopups.RemoveAll([this, Now](const FBabelHitPopup& P) { return Now - P.Time > PopupLifetime; });
+	HitPopups.RemoveAll([this, Now](const FBabelHitPopup& P) { return Now - P.Time > FMath::Max(PopupLifetime, 1.4f); });
+}
+
+void ABabelGameMode::NoteKillForCallout(const FVector& Where)
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	RecentKills.RemoveAll([Now](float T) { return Now - T > BabelPopups::MultikillWindow; });
+	RecentKills.Add(Now);
+	const int32 Count = RecentKills.Num();
+	const FString Name = BabelPopups::MultikillName(Count);
+	if (Name.IsEmpty())
+	{
+		return;
+	}
+	CalloutText = Name;
+	CalloutTime = Now;
+	CalloutCount = Count;
+	// The chain pays: only the new step's share, so a TRIPLE after a DOUBLE pays the difference.
+	const int32 Gold = BabelPopups::MultikillGold(Count) - BabelPopups::MultikillGold(Count - 1);
+	if (Gold > 0)
+	{
+		PayPlayer(Gold, FString(), false);
+		ReportHit(Where + FVector(0.f, 0.f, 210.f), FString::Printf(TEXT("%s  +%d"), *Name, Gold), FString(), FLinearColor(1.f, 0.75f, 0.2f));
+	}
+	UBabelAudioSubsystem::Play(this, Count >= 3 ? EBabelSoundCue::CritSting : EBabelSoundCue::RewardPick, Where, FMath::Min(1.4f, 0.8f + 0.15f * Count));
+	if (Count >= 3 && !IsMomentActive())
+	{
+		TriggerSlowMo(0.35f, 0.25f); // a breath, so you see what you did
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

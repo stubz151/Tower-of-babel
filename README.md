@@ -47,6 +47,12 @@ A few beats are staged like a film, then hand straight back to the fight:
 
 Input is held only for the first beat of the intro and the entrance. Everything runs on real time, so slow motion never stretches its own moment. Turn them off with **Babel | Feedback → Moments** on the game mode. The curves are in `Game/BabelMoments` (unit tested).
 
+## Damage numbers and multikills
+
+Numbers are knocked off the target. They pop in oversized, snap back and fly up and out on an arc, each thrown its own way so a flurry fans out. Bigger hits get bigger numbers. Crits are gold, larger and shiver. Killing blows read red. Damage you take falls instead of rising, so the two never read the same. The dice stack fades in under each number a beat after it lands.
+
+Kills within 1.1 s of each other chain into a callout: **DOUBLE**, **TRIPLE**, **FOURFOLD**, **KILN-BREAKER**. Each step pays a little gold (10, 20, 35, 55 in total). From TRIPLE up, time also breathes for a moment so you see what you did. The rules are in `UI/BabelPopupStyle` (unit tested).
+
 ## Feel and debug tools
 
 All of these are console commands (`~`). They change the game live, so tuning needs no rebuild.
@@ -1120,6 +1126,7 @@ and they wait for you at the Summit one level stronger, until you win a climb an
 | `Animation/BabelProceduralAnimComponent` | Spring-driven lean, bob, anticipation, strike stretch, flinch, stagger wobble, topple |
 | `Animation/BabelAnimNotifyState_GrantTag` | Montage window that grants a tag: hyper armor, i-frames, parry frames on exact frames |
 | `Game/BabelArena` | Kilns arena: greybox shapes (worn tiles, glowing kiln mouths, rubble), optional real materials, meshes and Niagara fire, smoke and embers, flickering fire lights, fog |
+| `UI/BabelPopupStyle` | Damage-number motion (pop, arc, shiver, fall) and multikill callouts (pure, unit tested) |
 | `Game/BabelMoments` | Cinematic beats: intro, wave clear, rival entrance, finishing blow, death, victory (pure curves, unit tested) |
 | `Game/BabelSlice` | The vertical slice: one champion, one floor, an enemy pool, a rival and feature switches (unit tested) |
 | `Core/BabelFeel` | Feel console variables and presets: hit-stop, buffer, shake, camera, cancel windows, enemy wind-ups (unit tested) |

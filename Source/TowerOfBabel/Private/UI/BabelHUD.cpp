@@ -35,6 +35,7 @@
 #include "Progression/BabelIntrinsics.h"
 #include "Progression/BabelCrossroads.h"
 #include "Game/BabelGameMode.h"
+#include "UI/BabelPopupStyle.h"
 #include "Combat/BabelDisciplineComponent.h"
 #include "Combat/BabelAttackControls.h"
 #include "Progression/BabelBuildComponent.h"
@@ -127,8 +128,9 @@ void ABabelHUD::DrawPopups()
 	const float Now = GetWorld()->GetTimeSeconds();
 	for (const FBabelHitPopup& Popup : GM->GetHitPopups())
 	{
+		const EBabelPopupStyle Style = static_cast<EBabelPopupStyle>(Popup.Style);
 		const float Age = Now - Popup.Time;
-		if (Age > 1.4f)
+		if (Age < 0.f || Age > BabelPopups::Lifetime(Style))
 		{
 			continue;
 		}
@@ -137,16 +139,39 @@ void ABabelHUD::DrawPopups()
 		{
 			continue;
 		}
-		// Pop in large, settle, drift up and fade.
-		const float Pop = Age < 0.08f ? 1.6f : 1.2f;
-		const float Alpha = FMath::Clamp(1.f - (Age - 0.9f) / 0.5f, 0.f, 1.f);
-		const float Rise = Age * 40.f;
+		// Knocked off the target: pop in oversized, snap back, fly up and out on an arc, fade.
+		const float Alpha = BabelPopups::Alpha(Style, Age);
+		const float Scale = BabelPopups::Scale(Style, Popup.Magnitude, Age);
+		const FVector2D At = Screen + BabelPopups::Offset(Style, Popup.Seed, Age) + BabelPopups::Shiver(Style, Popup.Seed, Age);
 		FLinearColor Head = Popup.Color;
 		Head.A = Alpha;
-		FLinearColor Sub = Bone;
-		Sub.A = Alpha;
-		DrawCentered(Popup.Headline, Head, Screen.X + 60.f, Screen.Y - Rise, GEngine->GetLargeFont(), Pop);
-		DrawCentered(Popup.Breakdown, Sub, Screen.X + 60.f, Screen.Y - Rise + 34.f, GEngine->GetMediumFont());
+		// A dark copy under the number so it reads on fire and on stone alike.
+		const FLinearColor Under(0.f, 0.f, 0.f, 0.7f * Alpha);
+		UFont* Font = Style == EBabelPopupStyle::Text ? GEngine->GetMediumFont() : GEngine->GetLargeFont();
+		DrawCentered(Popup.Headline, Under, At.X + 2.f, At.Y + 2.f, Font, Scale);
+		DrawCentered(Popup.Headline, Head, At.X, At.Y, Font, Scale);
+		if (!Popup.Breakdown.IsEmpty())
+		{
+			// The dice stack sits under the number and fades in a beat later, once the pop has landed.
+			FLinearColor Sub = Bone;
+			Sub.A = Alpha * FMath::Clamp((Age - 0.12f) / 0.15f, 0.f, 1.f);
+			float W = 0.f, H = 0.f;
+			GetTextSize(Popup.Headline, W, H, Font, Scale);
+			DrawCentered(Popup.Breakdown, Sub, At.X, At.Y + H + 2.f, GEngine->GetSmallFont(), 1.1f);
+		}
+	}
+
+	// Multikill callout: a stamp under the top banner that pops with each kill in the chain.
+	const float CalloutAge = Now - GM->GetCalloutTime();
+	if (!GM->GetCalloutText().IsEmpty() && CalloutAge >= 0.f && CalloutAge < 1.6f)
+	{
+		const float A = FMath::Clamp(1.f - (CalloutAge - 1.1f) / 0.5f, 0.f, 1.f);
+		const float Scale = (1.1f + 0.12f * FMath::Min(GM->GetCalloutCount(), 5)) * BabelMoments::StampScale(CalloutAge);
+		const float CX = Canvas ? Canvas->ClipX * 0.5f : 960.f;
+		const float CY = Canvas ? Canvas->ClipY * 0.17f : 180.f;
+		const FLinearColor Col(1.f, FMath::Lerp(0.85f, 0.45f, FMath::Clamp((GM->GetCalloutCount() - 2) / 3.f, 0.f, 1.f)), 0.2f, A);
+		DrawCentered(GM->GetCalloutText(), FLinearColor(0.f, 0.f, 0.f, 0.7f * A), CX + 3.f, CY + 3.f, GEngine->GetLargeFont(), Scale);
+		DrawCentered(GM->GetCalloutText(), Col, CX, CY, GEngine->GetLargeFont(), Scale);
 	}
 }
 

@@ -1,5 +1,6 @@
 #include "Misc/AutomationTest.h"
 #include "Game/BabelMoments.h"
+#include "UI/BabelPopupStyle.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -52,6 +53,48 @@ bool FBabelMomentCurvesTest::RunTest(const FString& Parameters)
 	S.StartReal = 10.f;
 	TestTrue(TEXT("active inside"), S.IsActive(10.5f));
 	TestFalse(TEXT("inactive after"), S.IsActive(20.f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBabelPopupStyleTest, "Babel.Polish.Popups", BabelMomentTestFlags)
+bool FBabelPopupStyleTest::RunTest(const FString& Parameters)
+{
+	using EP = EBabelPopupStyle;
+	// Bigger hits are bigger numbers; crits bigger again; everything pops in and settles.
+	TestTrue(TEXT("big hit is bigger"), BabelPopups::Scale(EP::Damage, 40.f, 1.f) > BabelPopups::Scale(EP::Damage, 5.f, 1.f));
+	TestTrue(TEXT("crit is bigger"), BabelPopups::Scale(EP::Crit, 20.f, 1.f) > BabelPopups::Scale(EP::Damage, 20.f, 1.f));
+	TestTrue(TEXT("pops in"), BabelPopups::Scale(EP::Damage, 20.f, 0.f) > 1.5f * BabelPopups::Scale(EP::Damage, 20.f, 1.f) * 0.9f);
+	TestTrue(TEXT("scale capped"), BabelPopups::Scale(EP::Crit, 9999.f, 1.f) < 2.2f);
+	// Dealt numbers rise, taken numbers fall.
+	TestTrue(TEXT("dealt rises"), BabelPopups::Offset(EP::Damage, 3, 0.5f).Y < -30.f);
+	TestTrue(TEXT("taken falls"), BabelPopups::Offset(EP::Taken, 3, 0.5f).Y > 0.f);
+	// A flurry fans out both ways.
+	bool bLeft = false, bRight = false;
+	for (int32 Seed = 0; Seed < 32; ++Seed)
+	{
+		const float X = BabelPopups::Offset(EP::Damage, Seed, 0.6f).X;
+		bLeft |= X < -10.f;
+		bRight |= X > 10.f;
+	}
+	TestTrue(TEXT("fans out both ways"), bLeft && bRight);
+	// Fades out by the end, full at the start; crits shiver only briefly.
+	for (const EP S : { EP::Text, EP::Damage, EP::Crit, EP::Kill, EP::Taken })
+	{
+		TestTrue(TEXT("full at start"), FMath::IsNearlyEqual(BabelPopups::Alpha(S, 0.f), 1.f));
+		TestTrue(TEXT("gone at end"), BabelPopups::Alpha(S, BabelPopups::Lifetime(S)) <= 0.01f);
+	}
+	TestTrue(TEXT("crit shivers"), !BabelPopups::Shiver(EP::Crit, 1, 0.05f).IsNearlyZero() || !BabelPopups::Shiver(EP::Crit, 2, 0.07f).IsNearlyZero());
+	TestTrue(TEXT("shiver stops"), BabelPopups::Shiver(EP::Crit, 1, 0.5f).IsNearlyZero());
+	TestTrue(TEXT("no shiver on plain hits"), BabelPopups::Shiver(EP::Damage, 1, 0.05f).IsNearlyZero());
+	// Multikills.
+	TestTrue(TEXT("single kill has no callout"), BabelPopups::MultikillName(1).IsEmpty());
+	TestTrue(TEXT("double"), BabelPopups::MultikillName(2) == TEXT("DOUBLE"));
+	TestTrue(TEXT("big chains have a name"), !BabelPopups::MultikillName(9).IsEmpty());
+	TestTrue(TEXT("single kill pays nothing extra"), BabelPopups::MultikillGold(1) == 0);
+	for (int32 C = 2; C < 8; ++C)
+	{
+		TestTrue(TEXT("each step pays more"), BabelPopups::MultikillGold(C) > BabelPopups::MultikillGold(C - 1));
+	}
 	return true;
 }
 

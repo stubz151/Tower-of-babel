@@ -3,6 +3,7 @@
 
 #include "Core/BabelPerf.h"
 #include "Combat/BabelImpactFeedback.h"
+#include "UI/BabelPopupStyle.h"
 #include "TowerOfBabel.h"
 #include "AbilitySystemComponent.h"
 #include "Abilities/GameplayAbility.h"
@@ -3921,8 +3922,28 @@ void ABabelCharacter::ReportToGameMode(ABabelCharacter* Attacker, const FBabelAt
 	if (GM)
 	{
 		GM->ReportCombat(Line);
+		// Numbers you deal fly up and out; numbers you take fall. Crits shiver gold, killing blows read red.
+		EBabelPopupStyle Style = EBabelPopupStyle::Damage;
+		if (Outcome == EBabelHitOutcome::Parried || Outcome == EBabelHitOutcome::Blocked)
+		{
+			Style = EBabelPopupStyle::Text;
+		}
+		else if (IsPlayerControlled())
+		{
+			Style = EBabelPopupStyle::Taken;
+		}
+		else if (Outcome == EBabelHitOutcome::Killed)
+		{
+			Style = EBabelPopupStyle::Kill;
+			Color = FLinearColor(1.f, 0.28f, 0.18f);
+		}
+		else if (Roll.bCrit)
+		{
+			Style = EBabelPopupStyle::Crit;
+		}
 		GM->ReportHit(GetActorLocation() + FVector(0.f, 0.f, 110.f), Headline,
-			Outcome == EBabelHitOutcome::Parried ? FString() : Roll.Breakdown(), Color);
+			Outcome == EBabelHitOutcome::Parried || IsPlayerControlled() ? FString() : Roll.Breakdown(), Color,
+			static_cast<float>(Result.Final), static_cast<uint8>(Style));
 	}
 }
 

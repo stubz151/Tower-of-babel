@@ -38,6 +38,12 @@ struct FBabelHitPopup
 	FString Breakdown;
 	FLinearColor Color = FLinearColor::White;
 	float Time = 0.f;
+	/** Damage dealt (sizes the number). 0 for words. */
+	float Magnitude = 0.f;
+	/** EBabelPopupStyle (UI/BabelPopupStyle): how it moves and what colour it reads. */
+	uint8 Style = 0;
+	/** Per-popup throw, so a flurry fans out. */
+	int32 Seed = 0;
 };
 
 /** Each floor's rule: the thing that makes fighting there different. */
@@ -188,7 +194,13 @@ public:
 
 	// ---- Combat reporting (HUD reads these) ----
 	void ReportCombat(const FString& Line);
-	void ReportHit(const FVector& WorldLocation, const FString& Headline, const FString& Breakdown, const FLinearColor& Color);
+	void ReportHit(const FVector& WorldLocation, const FString& Headline, const FString& Breakdown, const FLinearColor& Color,
+		float Magnitude = 0.f, uint8 Style = 0);
+
+	/** The current multikill callout ("TRIPLE"), when it began (game time) and its kill count. */
+	const FString& GetCalloutText() const { return CalloutText; }
+	float GetCalloutTime() const { return CalloutTime; }
+	int32 GetCalloutCount() const { return CalloutCount; }
 	void OnChampionDied(ABabelCharacter* Victim, ABabelCharacter* Killer);
 
 	const TArray<FBabelCombatLogLine>& GetCombatLog() const { return CombatLog; }
@@ -510,6 +522,13 @@ private:
 
 	TArray<FBabelCombatLogLine> CombatLog;
 	TArray<FBabelHitPopup> HitPopups;
+	int32 PopupSeed = 0;
+	/** Game times of recent kills, for multikill callouts. */
+	TArray<float> RecentKills;
+	FString CalloutText;
+	float CalloutTime = -100.f;
+	int32 CalloutCount = 0;
+	void NoteKillForCallout(const FVector& Where);
 	FString Banner;
 
 	EBabelRunPhase Phase = EBabelRunPhase::Duel;
