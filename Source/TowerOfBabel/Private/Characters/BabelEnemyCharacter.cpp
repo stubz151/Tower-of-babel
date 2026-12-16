@@ -400,6 +400,8 @@ void ABabelEnemyCharacter::Tick(float DeltaSeconds)
 		{
 			AbilitySystem->SetLooseGameplayTagCount(BabelTags::State_Invulnerable, 0);
 			ProceduralAnim->Land(1.f);
+			// It breaks the surface: a burst of grit and a flash, bigger for elites and bosses.
+			PlayEnemySlamImpact(this, IsBoss() ? 2.2f : (IsElite() ? 1.3f : 0.7f));
 			State = EBabelEnemyState::Reposition;
 			NextDecisionTime = GetWorld()->GetTimeSeconds() + Rng.FRandRange(0.2f, 0.8f);
 		}
