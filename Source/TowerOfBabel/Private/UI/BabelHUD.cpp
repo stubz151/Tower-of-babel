@@ -159,6 +159,7 @@ void ABabelHUD::DrawCombatLog(float SW, float SH)
 	DrawText(GM->GetFloorTitle(), Bone, SW - 380.f, 18.f, GEngine->GetMediumFont());
 	const FString Sub = GM->GetPhase() == EBabelRunPhase::Encounter && GM->GetNumWaves() > 0
 		? FString::Printf(TEXT("Wave %d of %d  -  %d left  -  then the rival"), GM->GetWaveIndex() + 1, GM->GetNumWaves(), GM->GetEnemiesRemaining())
+		: GM->IsSlice() ? FString(TEXT("The duel"))
 		: FString::Printf(TEXT("Rival %d of %d"), GM->GetFloorIndex() + 1, GM->GetNumFloors());
 	DrawText(Sub, Dim, SW - 380.f, 40.f, GEngine->GetSmallFont());
 
@@ -2109,8 +2110,9 @@ void ABabelHUD::DrawRunEnd(float SW, float SH)
 			Dim, SW * 0.5f, LY + 14.f, GEngine->GetSmallFont());
 	}
 
-	DrawCentered(FString::Printf(TEXT("[1] Climb again as %s     [2] Choose another champion"),
-		Player ? *Player->GetChampionName().ToString() : TEXT("this champion")), Gold, SW * 0.5f, PY + 330.f, GEngine->GetMediumFont());
+	DrawCentered(FString::Printf(TEXT("[1] %s as %s     [2] %s"), GM->IsSlice() ? TEXT("Fight again") : TEXT("Climb again"),
+		Player ? *Player->GetChampionName().ToString() : TEXT("this champion"),
+		GM->IsSlice() ? TEXT("Climb the whole tower") : TEXT("Choose another champion")), Gold, SW * 0.5f, PY + 330.f, GEngine->GetMediumFont());
 }
 
 void ABabelHUD::DrawChampionSelect(float SW, float SH)

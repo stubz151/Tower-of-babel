@@ -9,7 +9,7 @@ enum class EBabelRewardKind : uint8;
 
 /**
  * The vertical slice: the demo you show people. One champion (Brawn), one floor (the Kilns, with its fire pools),
- * four enemies that teach the combat (a brawler, a thrower, a heavy, a bomber), two waves, a shrine, and the Bard as
+ * four enemies that teach the combat (a brawler, a thrower, a heavy, a bomber), three hand-built waves, a shrine, and the Bard as
  * the rival duel. Everything else in the codebase still exists and still runs its tests, but is switched off here
  * so the slice is small enough to polish until it shines.
  *
@@ -27,7 +27,16 @@ struct TOWEROFBABEL_API FBabelSliceConfig
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slice") FName Rival = TEXT("Bard");
 	/** Index into the full climb's floors (1 = the Kilns). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slice") int32 FloorIndex = 1;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slice", meta = (ClampMin = "1", ClampMax = "4")) int32 Waves = 2;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slice", meta = (ClampMin = "1", ClampMax = "4")) int32 Waves = 3;
+	/** Hand-built waves that teach one thing each (see AuthoredWave). Off: random waves from the pool. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slice") bool bAuthoredWaves = true;
+	/** The rival is the slice's climax: it climbs this many extra levels, and takes this many skill picks and
+	 *  augments, so it fights with a build of its own instead of the bare starting kit. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slice", meta = (ClampMin = "0", ClampMax = "4")) int32 RivalLevels = 1;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slice", meta = (ClampMin = "0", ClampMax = "4")) int32 RivalSkills = 1;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slice", meta = (ClampMin = "0", ClampMax = "4")) int32 RivalAugments = 1;
+	/** The rival AI's difficulty, 0-1 (the full climb ramps from 0 on the first floor to 1 at the Summit). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slice", meta = (ClampMin = "0", ClampMax = "1")) float RivalDifficulty = 0.35f;
 	/** Only these enemies appear. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slice") TArray<FName> Enemies;
 
@@ -58,4 +67,13 @@ struct TOWEROFBABEL_API FBabelSliceConfig
 
 	/** Swap anything outside the pool for a pool enemy, keeping the wave's size. */
 	void FilterWave(TArray<FName>& Wave, FRandomStream& Rng) const;
+
+	/**
+	 * The demo's hand-built waves, one lesson each:
+	 *   1. three Kiln Thralls: learn the swing, the dodge and the parry on enemies that forgive mistakes;
+	 *   2. Thralls with two Brick Hurlers behind them: learn to close distance and read a lob;
+	 *   3. a Kiln Brute, a Sapper, a Thrall and a Hurler: hyper armor, a bomb on the floor, and everything at once.
+	 * Waves past the third repeat the third. Ids outside the pool are dropped. Empty when authored waves are off.
+	 */
+	TArray<FName> AuthoredWave(int32 WaveIndex) const;
 };

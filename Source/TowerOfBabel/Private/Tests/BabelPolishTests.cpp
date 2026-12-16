@@ -6,6 +6,7 @@
 #include "Game/BabelArena.h"
 #include "Game/BabelGameMode.h"
 #include "Game/BabelSlice.h"
+#include "Data/BabelEnemyCatalog.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -53,7 +54,21 @@ bool FBabelSliceRulesTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("pool enemies stay put"), Wave[1] == FName(TEXT("KilnBrute")));
 
+	// Authored waves: three lessons, all from the pool, the last one the hardest.
+	for (int32 W = 0; W < 4; ++W)
+	{
+		const TArray<FName> Lesson = Slice.AuthoredWave(W);
+		TestTrue(*FString::Printf(TEXT("wave %d has enemies"), W + 1), Lesson.Num() >= 3);
+		for (const FName& Id : Lesson)
+		{
+			TestTrue(*FString::Printf(TEXT("wave %d: %s is real"), W + 1, *Id.ToString()), BabelEnemyCatalog::FindEnemy(Id) != nullptr);
+		}
+	}
+	TestTrue(TEXT("first wave is thralls only"), !Slice.AuthoredWave(0).Contains(FName(TEXT("KilnBrute"))));
+	TestTrue(TEXT("the brute comes last"), Slice.AuthoredWave(2).Contains(FName(TEXT("KilnBrute"))));
+
 	Slice.bEnabled = false;
+	TestTrue(TEXT("full game has no authored waves"), Slice.AuthoredWave(0).Num() == 0);
 	TestTrue(TEXT("full game allows stairs"), Slice.Allows(EBabelRewardKind::Path));
 	TestTrue(TEXT("full game allows any enemy"), Slice.AllowsEnemy(TEXT("EchoWraith")));
 	TArray<FName> Untouched = { TEXT("EchoWraith") };

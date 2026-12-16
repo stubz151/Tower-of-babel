@@ -29,7 +29,7 @@ Run the tests (damage, dice augments, defense curve, catalog integrity, builds a
 
 ## The vertical slice (default)
 
-By default the game plays a **vertical slice**: Brawn, one floor (the Kilns), two waves drawn from four enemies (Kiln Thrall, Brick Hurler, Kiln Brute, Kiln Sapper), then the Bard rival duel. Skills, augments, the floor rule and the coach tips are on. Magic, Disciplines, Spellcraft, Crossroads, the Broker and the stairs are off. Win the duel and the run ends.
+By default the game plays a **vertical slice**: Brawn, one floor (the Kilns), three hand-built waves that teach one thing each, a shrine (a skill and an augment), then the Bard rival duel. Wave 1 is three Kiln Thralls (learn the swing, dodge and parry). Wave 2 adds two Brick Hurlers (learn to close distance and read a lob). Wave 3 brings a Kiln Brute and a Kiln Sapper (hyper armor and a bomb on the floor). The Bard climbs one level and takes a skill and an augment of its own, so the duel is the climax. Skills, augments, the floor rule and the coach tips are on. Magic, Disciplines, Spellcraft, Crossroads, the Broker and the stairs are off. Win the duel and the run ends.
 
 - Every switch is on the game mode under **Babel | Slice** (`bShop`, `bMagic`, `bBoss` and so on).
 - Run the whole tower with `?Full` on the map URL (`open Duel?Full`), or untick **Slice → Enabled**. `?Slice` forces it back on.

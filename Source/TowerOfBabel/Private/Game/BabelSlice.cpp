@@ -63,3 +63,26 @@ void FBabelSliceConfig::FilterWave(TArray<FName>& Wave, FRandomStream& Rng) cons
 		}
 	}
 }
+
+TArray<FName> FBabelSliceConfig::AuthoredWave(int32 WaveIndex) const
+{
+	TArray<FName> Wave;
+	if (!bEnabled || !bAuthoredWaves)
+	{
+		return Wave;
+	}
+	switch (FMath::Clamp(WaveIndex, 0, 2))
+	{
+	case 0:
+		Wave = { TEXT("KilnThrall"), TEXT("KilnThrall"), TEXT("KilnThrall") };
+		break;
+	case 1:
+		Wave = { TEXT("KilnThrall"), TEXT("KilnThrall"), TEXT("BrickHurler"), TEXT("BrickHurler") };
+		break;
+	default:
+		Wave = { TEXT("KilnBrute"), TEXT("KilnThrall"), TEXT("KilnSapper"), TEXT("BrickHurler") };
+		break;
+	}
+	Wave.RemoveAll([this](const FName& Id) { return !AllowsEnemy(Id); });
+	return Wave;
+}

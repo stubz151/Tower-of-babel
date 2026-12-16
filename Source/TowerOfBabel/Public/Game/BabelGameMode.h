@@ -203,10 +203,12 @@ public:
 	const TArray<FBabelFloorDef>& GetFloors() const { return Floors; }
 	bool IsSlice() const { return Slice.bEnabled; }
 	const FBabelSliceConfig& GetSlice() const { return Slice; }
-	/** The last floor of the full climb (the Summit: no waves, the rival, then the Architect). Never in the slice. */
 	/** Drop reward screens the slice has switched off. */
 	void FilterRewardsForSlice();
+	/** The last floor of the full climb (the Summit: no waves, the rival, then the Architect). Never in the slice. */
 	bool IsSummitFloor() const { return !Slice.bEnabled && FloorIndex >= Floors.Num() - 1; }
+	/** Impact art for BabelImpact::Play (may be null: the flash fallback still plays). */
+	const class UBabelImpactSet* GetImpactSet() const { return ImpactSet.Get(); }
 	const FBabelFloorDef& GetFloor() const;
 	FString GetFloorTitle() const;
 
@@ -453,8 +455,9 @@ private:
 	TArray<FName> OfferedForgedIds() const;
 	void FinishRewards();
 	void SetPaused(bool bPaused);
-	/** Reload the level for a fresh climb, as Champion (None: back to champion select). */
-	void OpenClimb(FName Champion);
+	/** Reload the level for a fresh climb, as Champion (None: back to champion select). Keeps slice or full mode,
+	 *  unless bFullTower asks for the whole climb. */
+	void OpenClimb(FName Champion, bool bFullTower = false);
 	void BeginClimb();
 	/** Four times a second while a floor's fight runs: the floor rule's hazards and bookkeeping. */
 	void TickFloorRule();

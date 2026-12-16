@@ -216,12 +216,21 @@ void ABabelGameMode::BeginClimb()
 	GetWorldTimerManager().SetTimer(PhaseTimer, this, &ABabelGameMode::StartFloor, 0.3f, false);
 }
 
-void ABabelGameMode::OpenClimb(FName Champion)
+void ABabelGameMode::OpenClimb(FName Champion, bool bFullTower)
 {
 	SetPaused(false);
 	bPauseMenuOpen = false;
 	UGameplayStatics::SetGlobalTimeDilation(this, 1.f);
-	const FString Options = Champion.IsNone() ? FString() : FString::Printf(TEXT("Champion=%s"), *Champion.ToString());
+	TArray<FString> Parts;
+	if (!Champion.IsNone())
+	{
+		Parts.Add(FString::Printf(TEXT("Champion=%s"), *Champion.ToString()));
+	}
+	if (bFullTower || !Slice.bEnabled)
+	{
+		Parts.Add(TEXT("Full")); // stay in (or move up to) the whole climb across the reload
+	}
+	const FString Options = FString::Join(Parts, TEXT("?"));
 	UGameplayStatics::OpenLevel(this, FName(*UGameplayStatics::GetCurrentLevelName(this)), true, Options);
 }
 
@@ -434,8 +443,13 @@ void ABabelGameMode::SpawnWave()
 		return;
 	}
 	const int32 Budget = BaseWaveThreat + FloorIndex + WaveIndex;
-	WaveReserve = BabelEncounter::PlanWave(GetFloor().Force, Budget, RunRng);
-	Slice.FilterWave(WaveReserve, RunRng);
+	// The slice plays its hand-built lessons; everything else plans by threat budget.
+	WaveReserve = Slice.AuthoredWave(WaveIndex);
+	if (WaveReserve.Num() == 0)
+	{
+		WaveReserve = BabelEncounter::PlanWave(GetFloor().Force, Budget, RunRng);
+		Slice.FilterWave(WaveReserve, RunRng);
+	}
 
 	Banner = FString::Printf(TEXT("WAVE %d / %d"), WaveIndex + 1, NumWaves);
 	UBabelAudioSubsystem::Play(this, EBabelSoundCue::WaveStart, FVector::ZeroVector, 1.f);
@@ -995,7 +1009,7 @@ void ABabelGameMode::SpawnRival()
 	// Scale the rival: a level per floor (+2 at the summit), augments from the floor's force, extra gear.
 	if (UBabelBuildComponent* Build = Rival->GetBuild())
 	{
-		const int32 Levels = FloorIndex + (bSummit ? 2 : 0) + (bConquerorRival ? 1 : 0) + CurrentFloorMods.RivalLevels;
+		const int32 Levels = FloorIndex + (bSummit ? 2 : 0) + (bConquerorRival ? 1 : 0) + CurrentFloorMods.RivalLevels + (Slice.bEnabled ? Slice.RivalLevels : 0);
 		for (int32 i = 0; i < Levels; ++i)
 		{
 			Build->GainLevel();
@@ -1004,10 +1018,10 @@ void ABabelGameMode::SpawnRival()
 		Build->AutoTakeCrossroads(RunRng);
 
 		// Rivals climbed too: one skill pick per floor behind them, like the player.
-		Build->AutoAdvanceSkills(FloorIndex + (bSummit ? 1 : 0), GetFloor().Force, RunRng);
+		Build->AutoAdvanceSkills(FloorIndex + (bSummit ? 1 : 0) + (Slice.bEnabled ? Slice.RivalSkills : 0), GetFloor().Force, RunRng);
 		Build->AutoSpellcraft(FloorIndex, RunRng);
 
-		const int32 NumAugments = FMath::Min(FloorIndex + (bSummit ? 2 : 0), 8);
+		const int32 NumAugments = FMath::Min(FloorIndex + (bSummit ? 2 : 0) + (Slice.bEnabled ? Slice.RivalAugments : 0), 8);
 		for (int32 i = 0; i < NumAugments; ++i)
 		{
 			const TArray<FName> Choices = Build->RollAugmentChoices(1, GetFloor().Force, RunRng, FloorIndex);
@@ -1043,7 +1057,8 @@ void ABabelGameMode::SpawnRival()
 
 	if (ABabelAIController* AI = Cast<ABabelAIController>(Rival->GetController()))
 	{
-		AI->SetDifficulty(FMath::Clamp(FloorIndex / float(FMath::Max(1, Floors.Num() - 1)), 0.f, 1.f));
+		const float Ramp = FloorIndex / float(FMath::Max(1, Floors.Num() - 1));
+		AI->SetDifficulty(FMath::Clamp(Slice.bEnabled ? Slice.RivalDifficulty : Ramp, 0.f, 1.f));
 	}
 
 	CurrentRival = Rival;
@@ -1091,6 +1106,10 @@ void ABabelGameMode::RecordRunEnd(bool bWon, ABabelCharacter* Killer)
 		return;
 	}
 	bRunRecorded = true;
+	if (Slice.bEnabled)
+	{
+		return; // the demo slice never touches the real climb's records or the conqueror
+	}
 	const ABabelCharacter* Player = GetPlayerChampion();
 	const FName PlayerId = Player ? Player->GetChampionId() : SelectedChampion;
 	// Only a rival champion can take your hall; waves and hazards just end the climb.
@@ -1373,7 +1392,8 @@ void ABabelGameMode::ChooseOption(int32 Index)
 		}
 		else if (Index == 1)
 		{
-			OpenClimb(NAME_None); // back to champion select
+			// From the slice, the second choice is the whole tower; otherwise back to champion select.
+			OpenClimb(NAME_None, Slice.bEnabled);
 		}
 		return;
 	}

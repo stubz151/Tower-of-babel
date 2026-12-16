@@ -57,6 +57,13 @@ void ABabelPlayerCharacter::BeginPlay()
 	OnHitTaken.AddDynamic(this, &ABabelPlayerCharacter::HandleHitTaken);
 	OnHitLanded.AddDynamic(this, &ABabelPlayerCharacter::HandleHitLanded);
 	OnPerfectDodge.AddDynamic(this, &ABabelPlayerCharacter::HandlePerfectDodge);
+	if (CameraBoom)
+	{
+		// Whatever the Blueprint set is the baseline the speed zoom and the feel cvars work from.
+		BaseArmLength = CameraBoom->TargetArmLength;
+		BaseBoomPitch = CameraBoom->GetRelativeRotation().Pitch;
+		BaseLagSpeed = CameraBoom->CameraLagSpeed;
+	}
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -795,9 +802,9 @@ void ABabelPlayerCharacter::UpdateCamera(float DeltaSeconds)
 	// Live feel tuning (Core/BabelFeel): distance, pitch and lag can be changed from the console while playing.
 	const float ArmBase = BabelFeel::CameraDistance(BaseArmLength);
 	CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, ArmBase * BabelMoveFeel::ArmScale(SpeedFrac), DeltaSeconds, 1.5f);
-	CameraBoom->CameraLagSpeed = BabelFeel::CameraLag(8.f);
+	CameraBoom->CameraLagSpeed = BabelFeel::CameraLag(BaseLagSpeed);
 	const FRotator BoomRot = CameraBoom->GetRelativeRotation();
-	const float WantPitch = BabelFeel::CameraPitch(-45.f);
+	const float WantPitch = BabelFeel::CameraPitch(BaseBoomPitch);
 	if (!FMath::IsNearlyEqual(BoomRot.Pitch, WantPitch, 0.01f))
 	{
 		CameraBoom->SetRelativeRotation(FRotator(FMath::FInterpTo(BoomRot.Pitch, WantPitch, DeltaSeconds, 4.f), BoomRot.Yaw, BoomRot.Roll));

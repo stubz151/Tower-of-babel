@@ -262,6 +262,9 @@ private:
 	/** Camera feel: look-ahead along the run, arm length at rest, last dodge we punched for. */
 	FVector LookAheadOffset = FVector::ZeroVector;
 	float BaseArmLength = 1600.f;
+	/** The boom's own pitch and lag (constructor or Blueprint), so the feel cvars fall back to what was authored. */
+	float BaseBoomPitch = -45.f;
+	float BaseLagSpeed = 8.f;
 	float PunchedDodgeTime = -100.f;
 	/** The stick, or the last held direction if it was let go within the grace window. */
 	FVector2D GetDodgeStick() const;

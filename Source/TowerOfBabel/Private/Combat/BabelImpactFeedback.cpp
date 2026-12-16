@@ -174,7 +174,7 @@ namespace BabelImpact
 		const UBabelImpactSet* FindImpactSet(const UWorld* World)
 		{
 			const ABabelGameMode* GM = World ? Cast<ABabelGameMode>(World->GetAuthGameMode()) : nullptr;
-			return GM ? GM->ImpactSet.Get() : nullptr;
+			return GM ? GM->GetImpactSet() : nullptr;
 		}
 
 		FVector ImpactFloorPoint(UWorld* World, const FVector& From)

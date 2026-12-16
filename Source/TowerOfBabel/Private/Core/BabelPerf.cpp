@@ -67,7 +67,7 @@ TArray<FString> BabelPerf::PresetCommands(const FString& Name)
 	{
 		return { TEXT("sg.ResolutionQuality 100"), TEXT("sg.ViewDistanceQuality 2"), TEXT("sg.ShadowQuality 2"), TEXT("sg.GlobalIlluminationQuality 3"),
 			TEXT("sg.ReflectionQuality 2"), TEXT("sg.PostProcessQuality 3"), TEXT("sg.EffectsQuality 3"), TEXT("sg.TextureQuality 3"),
-			TEXT("r.AntiAliasingMethod 4"), TEXT("r.ScreenPercentage 75"), TEXT("r.TSR.History.ScreenPercentage 100"),
+			TEXT("r.AntiAliasingMethod 4"), TEXT("r.TSR.History.ScreenPercentage 100"),
 			TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor 16"), TEXT("r.Lumen.Reflections.MaxRoughnessToTrace 0.4"),
 			TEXT("r.Shadow.Virtual.ResolutionLodBiasLocal 1"), TEXT("r.VolumetricFog.GridPixelSize 12"), TEXT("r.MotionBlurQuality 0"),
 			TEXT("t.MaxFPS 0") };
