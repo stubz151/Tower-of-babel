@@ -1119,7 +1119,7 @@ and they wait for you at the Summit one level stronger, until you win a climb an
 | `Characters/BabelEnemyCharacter` | Enemy brain (spacing, kiting, attack tokens, wind-up, charge, leap, blink, spokes, pulls, summons, recovery), affixes and their death effects, greybox silhouettes |
 | `Animation/BabelProceduralAnimComponent` | Spring-driven lean, bob, anticipation, strike stretch, flinch, stagger wobble, topple |
 | `Animation/BabelAnimNotifyState_GrantTag` | Montage window that grants a tag: hyper armor, i-frames, parry frames on exact frames |
-| `Game/BabelArena` | Kilns arena: greybox shapes, optional real materials, meshes and Niagara fire, smoke and embers, flickering fire lights, fog |
+| `Game/BabelArena` | Kilns arena: greybox shapes (worn tiles, glowing kiln mouths, rubble), optional real materials, meshes and Niagara fire, smoke and embers, flickering fire lights, fog |
 | `Game/BabelMoments` | Cinematic beats: intro, wave clear, rival entrance, finishing blow, death, victory (pure curves, unit tested) |
 | `Game/BabelSlice` | The vertical slice: one champion, one floor, an enemy pool, a rival and feature switches (unit tested) |
 | `Core/BabelFeel` | Feel console variables and presets: hit-stop, buffer, shake, camera, cancel windows, enemy wind-ups (unit tested) |

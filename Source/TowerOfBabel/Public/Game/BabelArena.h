@@ -23,8 +23,13 @@ namespace BabelArenaLook
 
 	/** World-space texture tiling for a stretched basic-shape mesh: repeats per metre along its longest side. */
 	TOWEROFBABEL_API float TilingFor(const FVector& Scale, float RepeatsPerMetre);
-}
 
+	/** Deterministic 0-1 noise per index and salt, so the greybox looks worn the same way every run. */
+	TOWEROFBABEL_API float Hash01(int32 Index, int32 Salt);
+
+	/** Tile tint: the base colour darkened or lightened a little, with soot toward the walls. EdgeFrac 0 centre, 1 wall. */
+	TOWEROFBABEL_API FLinearColor TileTint(const FLinearColor& Base, int32 Index, float EdgeFrac);
+}
 /**
  * Greybox duel floor in the mood of "Floor 2: The Kilns": a stone platform, low brick walls,
  * pillars, kiln-glow braziers, dim cool moonlight and warm fog. Built only from engine basic shapes,
@@ -115,6 +120,21 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category = "Arena")
 	TArray<TObjectPtr<UPointLightComponent>> FireLights;
 
+	/** Worn floor tiles laid over the slab (visual only; the slab keeps the collision). */
+	UPROPERTY(VisibleAnywhere, Category = "Arena")
+	TArray<TObjectPtr<UStaticMeshComponent>> FloorTiles;
+
+	/** Kiln mouths glowing in the walls, each with a soft unshadowed light. */
+	UPROPERTY(VisibleAnywhere, Category = "Arena")
+	TArray<TObjectPtr<UStaticMeshComponent>> KilnMouths;
+
+	UPROPERTY(VisibleAnywhere, Category = "Arena")
+	TArray<TObjectPtr<UPointLightComponent>> KilnLights;
+
+	/** Fallen brick and broken stone at the edges, never on the fight floor. */
+	UPROPERTY(VisibleAnywhere, Category = "Arena")
+	TArray<TObjectPtr<UStaticMeshComponent>> Rubble;
+
 	UPROPERTY(VisibleAnywhere, Category = "Arena")
 	TObjectPtr<UDirectionalLightComponent> Moon;
 
@@ -149,6 +169,9 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UNiagaraComponent>> Effects;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UPointLightComponent>> FlickerLights;
 
 	TArray<float> FireBaseIntensity;
 	TArray<float> FirePhase;

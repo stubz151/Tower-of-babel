@@ -30,6 +30,23 @@ namespace BabelArenaLook
 		// Basic shapes are 1 m at scale 1.
 		return FMath::Max(0.01f, Scale.GetMax() * RepeatsPerMetre);
 	}
+
+	float Hash01(int32 Index, int32 Salt)
+	{
+		uint32 X = static_cast<uint32>(Index) * 0x9E3779B1u ^ static_cast<uint32>(Salt) * 0x85EBCA77u;
+		X ^= X >> 15; X *= 0x2C1B3C6Du; X ^= X >> 12; X *= 0x297A2D39u; X ^= X >> 15;
+		return static_cast<float>(X & 0xFFFFFFu) / static_cast<float>(0xFFFFFF);
+	}
+
+	FLinearColor TileTint(const FLinearColor& Base, int32 Index, float EdgeFrac)
+	{
+		const float Wear = FMath::Lerp(0.78f, 1.18f, Hash01(Index, 7));
+		const float Soot = FMath::Lerp(1.f, 0.7f, FMath::Clamp(EdgeFrac, 0.f, 1.f));
+		// A few tiles are fired brick instead of stone: warmer, redder.
+		const bool bBrick = Hash01(Index, 13) > 0.82f;
+		const FLinearColor Tone = bBrick ? FLinearColor(Base.R * 1.5f, Base.G * 0.95f, Base.B * 0.8f) : Base;
+		return FLinearColor(Tone.R * Wear * Soot, Tone.G * Wear * Soot, Tone.B * Wear * Soot, 1.f);
+	}
 }
 
 ABabelArena::ABabelArena()
@@ -102,6 +119,78 @@ ABabelArena::ABabelArena()
 		Light->SetLightColor(EmberColor);
 		Light->SetCastShadows(true);
 		FireLights.Add(Light);
+	}
+
+	// Worn floor: an 8 x 8 lay of slightly uneven stone tiles with dark grout between them (the slab shows through).
+	{
+		constexpr int32 TilesPerSide = 8;
+		const float Tile = H * 2.f / TilesPerSide;
+		for (int32 ty = 0; ty < TilesPerSide; ++ty)
+		{
+			for (int32 tx = 0; tx < TilesPerSide; ++tx)
+			{
+				const int32 Index = ty * TilesPerSide + tx;
+				const FVector Centre(-H + Tile * (tx + 0.5f), -H + Tile * (ty + 0.5f), 0.6f + 1.2f * BabelArenaLook::Hash01(Index, 3));
+				UStaticMeshComponent* T = MakeShape(*FString::Printf(TEXT("Tile%d"), Index), Cube, Centre,
+					FVector((Tile - 9.f) / 100.f, (Tile - 9.f) / 100.f, 0.03f));
+				T->SetRelativeRotation(FRotator(0.f, FMath::Lerp(-1.5f, 1.5f, BabelArenaLook::Hash01(Index, 5)), 0.f));
+				T->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				T->SetCastShadow(false);
+				FloorTiles.Add(T);
+			}
+		}
+	}
+
+	// Kiln mouths: a glowing slot in the inner face of every wall segment, each with a soft light that paints the floor.
+	{
+		int32 MouthIndex = 0;
+		for (int32 Side = 0; Side < 4; ++Side)
+		{
+			const FVector Normal = FRotator(0.f, 90.f * Side, 0.f).RotateVector(FVector::ForwardVector);
+			const FVector Along = FVector::CrossProduct(FVector::UpVector, Normal);
+			const bool bAlongX = FMath::Abs(Along.X) > 0.5f;
+			for (const float Offset : { -H * 0.55f, H * 0.55f })
+			{
+				const FVector Face = Normal * (H - 30.f - 32.f) + Along * Offset;
+				const FVector Scale = bAlongX ? FVector(1.4f, 0.08f, 0.5f) : FVector(0.08f, 1.4f, 0.5f);
+				UStaticMeshComponent* Mouth = MakeShape(*FString::Printf(TEXT("KilnMouth%d"), MouthIndex), Cube, Face + FVector(0.f, 0.f, 38.f), Scale);
+				Mouth->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				Mouth->SetCastShadow(false);
+				KilnMouths.Add(Mouth);
+
+				UPointLightComponent* Glow = CreateDefaultSubobject<UPointLightComponent>(*FString::Printf(TEXT("KilnLight%d"), MouthIndex));
+				Glow->SetupAttachment(Root);
+				Glow->SetRelativeLocation(Face - Normal * 70.f + FVector(0.f, 0.f, 40.f));
+				Glow->SetIntensityUnits(ELightUnits::Candelas);
+				Glow->SetIntensity(14.f);
+				Glow->SetAttenuationRadius(650.f);
+				Glow->SetLightColor(FLinearColor(1.f, 0.36f, 0.1f));
+				Glow->SetCastShadows(false); // cheap fill: only the braziers cast shadows
+				KilnLights.Add(Glow);
+				++MouthIndex;
+			}
+		}
+	}
+
+	// Rubble along the walls: fallen brick and broken stone, kept out of the 26 m fight floor.
+	{
+		constexpr int32 NumRubble = 16;
+		for (int32 i = 0; i < NumRubble; ++i)
+		{
+			const int32 Side = i % 4;
+			const FVector Normal = FRotator(0.f, 90.f * Side, 0.f).RotateVector(FVector::ForwardVector);
+			const FVector Along = FVector::CrossProduct(FVector::UpVector, Normal);
+			const float Inset = FMath::Lerp(80.f, 150.f, BabelArenaLook::Hash01(i, 21));
+			const float Run = FMath::Lerp(-H * 0.9f, H * 0.9f, BabelArenaLook::Hash01(i, 23));
+			const float Size = FMath::Lerp(0.18f, 0.5f, BabelArenaLook::Hash01(i, 27));
+			const FVector At = Normal * (H - Inset) + Along * Run + FVector(0.f, 0.f, Size * 40.f);
+			UStaticMeshComponent* Piece = MakeShape(*FString::Printf(TEXT("Rubble%d"), i), Cube, At,
+				FVector(Size * FMath::Lerp(0.8f, 1.6f, BabelArenaLook::Hash01(i, 29)), Size, Size * 0.8f));
+			Piece->SetRelativeRotation(FRotator(FMath::Lerp(-18.f, 18.f, BabelArenaLook::Hash01(i, 31)),
+				360.f * BabelArenaLook::Hash01(i, 33), FMath::Lerp(-12.f, 12.f, BabelArenaLook::Hash01(i, 35))));
+			Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Rubble.Add(Piece);
+		}
 	}
 
 	// Dim cool key light so the fires carry the warmth, like the reference shots.
@@ -224,19 +313,68 @@ void ABabelArena::BeginPlay()
 	// With a real fire effect the brazier body stops glowing: the flames and the light carry it.
 	for (UStaticMeshComponent* Brazier : Braziers) { Dress(Brazier, BrazierMaterial, BrazierMesh, EmberColor, BrazierFire ? 0.f : 2.f); }
 
+	// Greybox wear: per-tile tints, glowing kiln mouths, brick rubble. A real floor material replaces the tiles.
+	const float Half = FMath::Max(1.f, HalfSize);
+	for (int32 i = 0; i < FloorTiles.Num(); ++i)
+	{
+		UStaticMeshComponent* TileComp = FloorTiles[i];
+		if (!TileComp)
+		{
+			continue;
+		}
+		if (bHideGreybox || FloorMaterial)
+		{
+			TileComp->SetVisibility(false);
+			continue;
+		}
+		const FVector P = TileComp->GetRelativeLocation();
+		const float Edge = FMath::Clamp((FMath::Max(FMath::Abs(P.X), FMath::Abs(P.Y)) / Half - 0.55f) / 0.45f, 0.f, 1.f);
+		Tint(TileComp, BabelArenaLook::TileTint(StoneColor * 1.25f, i, Edge));
+	}
+	for (UStaticMeshComponent* Mouth : KilnMouths)
+	{
+		if (bHideGreybox)
+		{
+			Mouth->SetVisibility(false);
+			continue;
+		}
+		Tint(Mouth, EmberColor, 4.f);
+	}
+	for (int32 i = 0; i < Rubble.Num(); ++i)
+	{
+		if (bHideGreybox)
+		{
+			Rubble[i]->SetVisibility(false);
+			continue;
+		}
+		Tint(Rubble[i], BabelArenaLook::Hash01(i, 41) > 0.5f ? BrickColor * 0.9f : StoneColor * 1.3f);
+	}
+	// Every flame breathes out of step: the braziers (shadowed), then the kiln mouths (unshadowed fill).
+	FlickerLights.Reset();
 	FireBaseIntensity.Reset();
 	FirePhase.Reset();
 	for (int32 i = 0; i < FireLights.Num(); ++i)
 	{
-		UPointLightComponent* Light = FireLights[i];
-		FireBaseIntensity.Add(Light ? Light->Intensity : 0.f);
-		FirePhase.Add(1.37f * i + 0.6f); // out of step, so the four fires never pulse together
-		if (Light)
+		if (UPointLightComponent* Light = FireLights[i])
 		{
 			Light->SetCastShadows(bFireShadows);
+			FlickerLights.Add(Light);
 		}
 	}
-	SetActorTickEnabled(FlickerAmount > 0.f && FireLights.Num() > 0);
+	for (UPointLightComponent* Light : KilnLights)
+	{
+		if (Light)
+		{
+			Light->SetVisibility(!bHideGreybox);
+			FlickerLights.Add(Light);
+		}
+	}
+	for (int32 i = 0; i < FlickerLights.Num(); ++i)
+	{
+		FireBaseIntensity.Add(FlickerLights[i]->Intensity);
+		FirePhase.Add(1.37f * i + 0.6f);
+	}
+	SetActorTickEnabled(FlickerAmount > 0.f && FlickerLights.Num() > 0);
 
 	SpawnEffects();
 	if (Sky)
@@ -249,9 +387,9 @@ void ABabelArena::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	FireTime += DeltaSeconds;
-	for (int32 i = 0; i < FireLights.Num(); ++i)
+	for (int32 i = 0; i < FlickerLights.Num() && i < FireBaseIntensity.Num(); ++i)
 	{
-		if (UPointLightComponent* Light = FireLights[i])
+		if (UPointLightComponent* Light = FlickerLights[i])
 		{
 			Light->SetIntensity(FireBaseIntensity[i] * BabelArenaLook::Flicker(FireTime, FirePhase[i], FlickerAmount));
 		}

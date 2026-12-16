@@ -166,6 +166,20 @@ bool FBabelArenaLookTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("flicker stays in band"), Lo >= 0.8f - KINDA_SMALL_NUMBER && Hi <= 1.2f + KINDA_SMALL_NUMBER);
 	TestTrue(TEXT("flicker actually moves"), Hi - Lo > 0.1f);
 	TestTrue(TEXT("zero amount is steady"), FMath::IsNearlyEqual(BabelArenaLook::Flicker(3.3f, 1.f, 0.f), 1.f));
+	// Greybox wear is deterministic and stays near the base colour.
+	TestTrue(TEXT("hash is stable"), BabelArenaLook::Hash01(5, 3) == BabelArenaLook::Hash01(5, 3));
+	TestTrue(TEXT("hash varies"), BabelArenaLook::Hash01(5, 3) != BabelArenaLook::Hash01(6, 3));
+	float HLo = 1.f, HHi = 0.f;
+	for (int32 i = 0; i < 256; ++i)
+	{
+		const float V = BabelArenaLook::Hash01(i, 11);
+		HLo = FMath::Min(HLo, V);
+		HHi = FMath::Max(HHi, V);
+	}
+	TestTrue(TEXT("hash in [0,1] and spread"), HLo >= 0.f && HHi <= 1.f && HHi - HLo > 0.8f);
+	const FLinearColor Base(0.2f, 0.16f, 0.13f);
+	TestTrue(TEXT("walls are sootier"), BabelArenaLook::TileTint(Base, 3, 1.f).G < BabelArenaLook::TileTint(Base, 3, 0.f).G);
+	TestTrue(TEXT("tints stay dark"), BabelArenaLook::TileTint(Base, 9, 0.f).R < 0.5f);
 	TestTrue(TEXT("tiling grows with size"), BabelArenaLook::TilingFor(FVector(30.f, 30.f, 0.5f), 0.5f) > BabelArenaLook::TilingFor(FVector(2.f, 2.f, 1.f), 0.5f));
 	return true;
 }
