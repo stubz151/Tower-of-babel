@@ -8,6 +8,7 @@
 #include "Data/BabelItemTypes.h"
 #include "Data/BabelSkillTypes.h"
 #include "Data/BabelEconomyTypes.h"
+#include "Data/BabelLootTypes.h"
 #include "BabelBuildComponent.generated.h"
 
 /** One line of the modifier stack: where a number came from. "Ziggurat Bronze (2)  +1 STR". */
@@ -88,9 +89,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Build")
 	bool Equip(FName ItemId);
 
-	/** Adds to the bag and equips it if the slot is empty or it's an upgrade the champion can use. */
+	/**
+	 * Take an item: equips it if you can (what it replaces goes to the backpack), else packs it. With no room
+	 * in the backpack the Broker's runner sells it for you (GetLastOverflowNote says so) and this returns false.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Build")
-	void GiveItem(FName ItemId, bool bAutoEquip = true);
+	bool GiveItem(FName ItemId, bool bAutoEquip = true);
 
 	const TMap<EBabelGearSlot, FName>& GetEquipped() const { return Equipped; }
 	const TArray<FName>& GetBag() const { return Bag; }
@@ -99,6 +103,66 @@ public:
 	const FBabelWeaponProfile* GetWeapon() const;
 
 	int32 CountSetPieces(EBabelSetId Set) const;
+
+	// ---- Loot (Data/BabelLoot): forged items and the backpack ----
+	/** The catalog item behind an id: a catalog id itself, or a forged item's base. */
+	const FBabelItemDef* ResolveItem(FName ItemId) const;
+	const FBabelForgedItem* FindForged(FName ItemId) const { return Forged.Find(ItemId); }
+	/** Keep a forged item (it may only be on offer for now) and give it a Uid. Returns the Uid. */
+	FName RegisterForged(FBabelForgedItem Item);
+	/** Roll a drop for this champion: a base that suits it, a rarity for the floor, registered. Returns the Uid. */
+	FName ForgeDrop(int32 FloorIndex, float RarityBias, FRandomStream& Rng, int32 SetChancePct = 15);
+	/** Forget forged items that aren't equipped, packed or in Keep (old shelves and reward cards). */
+	void PruneForged(const TArray<FName>& Keep);
+	/** Clear the unidentified flag (the blind lot, once paid for), or set it with bKnown false. */
+	void Identify(FName ItemId, bool bKnown = true);
+	FString GetItemName(FName ItemId) const;
+	/** Base requirement, raised by the item's affixes and power. */
+	FBabelStatRequirement GetItemRequirement(FName ItemId) const;
+	EBabelRarity GetItemRarity(FName ItemId) const;
+	/** "+1 STR, 12% burn" and a legendary's power. Empty for a plain catalog item. */
+	FString DescribeItemRolls(FName ItemId) const;
+	int32 GetItemSellPrice(FName ItemId) const;
+	/** The item now worn in the slot this one would take, or None. */
+	FName GetEquippedFor(FName ItemId) const;
+
+	/** Backpack room: 4, +1 per STR modifier point. Strong champions carry more spares. */
+	int32 GetBackpackCapacity() const;
+	bool HasBackpackRoom() const { return Bag.Num() < GetBackpackCapacity(); }
+	/** Sell a packed item to the Broker. Returns the gold paid. */
+	int32 SellBagItem(int32 BagIndex);
+	/** Wear a packed item; what it replaces takes its place in the pack. */
+	bool EquipFromBag(int32 BagIndex);
+	const FString& GetLastOverflowNote() const { return LastOverflowNote; }
+
+	// ---- Belt (Data/BabelConsumables) ----
+	const TArray<FBabelBeltSlot>& GetBelt() const { return Belt; }
+	/** 3 slots, 4 at DEX 15. */
+	int32 GetBeltCapacity() const;
+	/** True if one more fits (a stack with room, or a free slot). */
+	bool CanCarry(FName ConsumableId) const;
+	bool AddConsumable(FName ConsumableId, int32 Count = 1);
+	/** Take one out (it was used). False if there is none. */
+	bool TakeConsumable(FName ConsumableId);
+	int32 CountConsumable(FName ConsumableId) const;
+	/** The belt slot T uses. R / X in a fight moves it along. */
+	int32 GetSelectedBeltSlot() const { return Belt.Num() ? FMath::Clamp(SelectedBeltSlot, 0, Belt.Num() - 1) : INDEX_NONE; }
+	void CycleBelt() { SelectedBeltSlot = Belt.Num() ? (GetSelectedBeltSlot() + 1) % Belt.Num() : 0; OnBuildChanged.Broadcast(); }
+	/** The best healing draught on the belt (biggest heal), or None. */
+	FName GetBestDraught() const;
+	int32 GetDraughtsBought() const { return DraughtsBought; }
+	void NotifyDraughtBought() { ++DraughtsBought; }
+
+	// ---- Vault relics (Data/BabelVault) ----
+	const TArray<FName>& GetRelics() const { return Relics; }
+	bool QualifiesForRelic(FName RelicId) const;
+	/** Pay and keep. Fails without the gold, the stats, or if owned. */
+	bool BuyRelic(FName RelicId, int32 Price);
+
+	/** Interest stops growing at this much (8, raised by relics and Usurer's Finery). */
+	int32 GetInterestCap() const;
+	/** Broker prices are multiplied by this (relic discounts, never below 0.7). */
+	float GetShopPriceScale() const;
 	bool HasSetBonus(EBabelSetId Set, int32 Pieces) const { return CountSetPieces(Set) >= Pieces; }
 
 	// ---- Training ----
@@ -318,12 +382,30 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category = "Build")
 	int32 TomesBought = 0;
 
+	/** Forged items by Uid: everything worn or packed that isn't a plain catalog item, and what's on offer. */
+	UPROPERTY(VisibleAnywhere, Category = "Build")
+	TMap<FName, FBabelForgedItem> Forged;
+	int32 NextForgedUid = 1;
+	FString LastOverflowNote;
+
+	UPROPERTY(VisibleAnywhere, Category = "Build")
+	TArray<FBabelBeltSlot> Belt;
+	int32 SelectedBeltSlot = 0;
+	int32 DraughtsBought = 0;
+
+	UPROPERTY(VisibleAnywhere, Category = "Build")
+	TArray<FName> Relics;
+
 	int32 KillStreak = 0;
 
 private:
 	void AddStatModifier(const FString& Source, EBabelStat Stat, int32 Amount);
 	void AddLine(const FString& Source, const FString& What, float Value);
 	bool SlotFor(const FBabelItemDef& Item, EBabelGearSlot& OutSlot) const;
+	/** Affixes, legendary powers, data-driven set bonuses and vault relics: the passives gear brings. */
+	void GatherGearPassives(TArray<TPair<FString, FBabelPassive>>& Out) const;
+	/** Sell an item the pack can't hold and say so. */
+	void OverflowSell(FName ItemId);
 
 	// Derived
 	FBabelStats FinalStats;

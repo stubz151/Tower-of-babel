@@ -253,6 +253,16 @@ public:
 	float GetWrath() const { return Wrath; }
 	bool IsUltimateReady() const { return HasUltimate() && Wrath >= BabelEconomy::MaxWrath; }
 	void AddWrath(float Amount);
+
+	// ---- Belt (Data/BabelConsumables) ----
+	/** H / gamepad A: drink the best healing draught on the belt. Draughts share a short cooldown. */
+	bool DrinkDraught();
+	/** T, or block + H / A: use the belt slot the selection rests on (R / X in a fight moves it). */
+	bool UseBeltItem();
+	/** Use one of a consumable: heal, buff, burst or wrath. The plume can't be used by hand. */
+	bool UseConsumable(FName ConsumableId);
+	/** Seconds until the next draught, 0 when ready. */
+	float GetDraughtReadyIn() const;
 	float GetBuffLifesteal() const;
 	/** The ability asks: is the move that was just requested off cooldown? */
 	bool IsPendingMoveReady() const;
@@ -871,6 +881,8 @@ private:
 	bool bPerfectReadReady = false;
 	bool bTowersFavorUsed = false;
 	bool bDeathSaveUsed = false;
+	/** World time the next draught can be drunk. */
+	float NextDraughtTime = 0.f;
 	int32 LightAttackCounter = 0;
 	int32 LandedHitCounter = 0;
 	float BuildStaminaRegenScale = 1.f;

@@ -290,6 +290,18 @@ public:
 	/** Gold the player earned this floor (kills, waves, rival, interest), for the shop header. */
 	int32 GetFloorEarnings() const { return FloorEarnings; }
 	int32 GetLastInterest() const { return LastInterest; }
+	/**
+	 * The Broker's screen has a cursor: shelves first, then your pack (backpack items, then talismans).
+	 * 1 / 3 (D-pad left / right) move it, 2 (up) buys or equips, 4 (down) leaves, H (gamepad A) sells, R restocks.
+	 */
+	int32 GetShopCursor() const { return ShopCursor; }
+	/** Shelves + pack entries the cursor can rest on. */
+	int32 GetShopCursorStops() const;
+	void MoveShopCursor(int32 Delta);
+	/** Sell what the cursor is on in your pack. False if it isn't on your pack. */
+	bool ShopSellCurrent();
+	/** True while the Broker's screen is up. */
+	bool IsShopOpen() const;
 	/** Pay the player and show it. Applies their gold find. */
 	void PayPlayer(int32 BaseAmount, const FString& Reason, bool bApplyGoldFind);
 	bool CanRerollCurrent() const;
@@ -408,6 +420,10 @@ private:
 	void RollShopOffers(UBabelBuildComponent* Build);
 	/** Buy offer Index. False if it can't be afforded or is gone. */
 	bool BuyShopOffer(int32 Index, UBabelBuildComponent* Build, ABabelCharacter* Player);
+	/** Shelf price with the player's relic discount. */
+	int32 ShopPrice(int32 BasePrice, const UBabelBuildComponent* Build) const;
+	/** Forged items the shelves and the current reward card still show (kept when the registry is pruned). */
+	TArray<FName> OfferedForgedIds() const;
 	void FinishRewards();
 	void SetPaused(bool bPaused);
 	/** Reload the level for a fresh climb, as Champion (None: back to champion select). */
@@ -497,6 +513,7 @@ private:
 	TArray<FName> WaveReserve;
 	TArray<FBabelShopOffer> ShopOffers;
 	int32 ShopRerolls = 0;
+	int32 ShopCursor = 0;
 	int32 FloorEarnings = 0;
 	int32 LastInterest = 0;
 	/** Ids of spawns that are still rising (counted by the director). */

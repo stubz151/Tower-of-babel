@@ -23,6 +23,9 @@
 #include "Magic/BabelSpells.h"
 #include "Data/BabelEnemyCatalog.h"
 #include "Data/BabelEconomyCatalog.h"
+#include "Data/BabelLoot.h"
+#include "Data/BabelConsumables.h"
+#include "Data/BabelVault.h"
 #include "Progression/BabelIntrinsics.h"
 #include "Progression/BabelCrossroads.h"
 #include "Game/BabelGameMode.h"
@@ -434,6 +437,7 @@ void ABabelHUD::DrawHUD()
 	if (PlayerChar && !bShowManual)
 	{
 		DrawSpellBar(PlayerChar, SW, SH);
+		DrawBelt(PlayerChar, SW, SH);
 		DrawDiscipline(PlayerChar, SW, SH);
 		DrawChargeMeter(PlayerChar);
 		DrawCombo(PlayerChar, SW, SH);
@@ -1224,13 +1228,20 @@ void ABabelHUD::DrawSheet(ABabelCharacter* Champion, float SW, float SH)
 	TSet<EBabelSetId> Sets;
 	for (const TPair<EBabelGearSlot, FName>& Pair : Build->GetEquipped())
 	{
-		const FBabelItemDef* Item = BabelCatalog::FindItem(Pair.Value);
+		const FBabelItemDef* Item = Build->ResolveItem(Pair.Value);
 		if (!Item)
 		{
 			continue;
 		}
 		const FString SetText = Item->Set != EBabelSetId::None ? FString::Printf(TEXT("  [%s]"), *BabelText::SetName(Item->Set)) : FString();
-		Y = DrawLine(FString::Printf(TEXT("%-9s %s%s"), *BabelText::SlotName(Pair.Key), *Item->Name.ToString(), *SetText), ForceColor(Item->Force), X, Y);
+		const EBabelRarity Rarity = Build->GetItemRarity(Pair.Value);
+		Y = DrawLine(FString::Printf(TEXT("%-9s %s%s"), *BabelText::SlotName(Pair.Key), *Build->GetItemName(Pair.Value), *SetText),
+			Rarity == EBabelRarity::Common ? ForceColor(Item->Force) : BabelLoot::RarityColor(Rarity), X, Y);
+		const FString Rolls = Build->DescribeItemRolls(Pair.Value);
+		if (!Rolls.IsEmpty())
+		{
+			Y = DrawLine(FString::Printf(TEXT("          %s"), *Rolls), Dim, X, Y);
+		}
 		if (Item->Set != EBabelSetId::None)
 		{
 			Sets.Add(Item->Set);
@@ -1245,16 +1256,33 @@ void ABabelHUD::DrawSheet(ABabelCharacter* Champion, float SW, float SH)
 				Pieces >= Need ? Good : Dim, X, Y);
 		}
 	}
+	Y = DrawLine(FString::Printf(TEXT("BACKPACK %d/%d  (STR carries more)"), Build->GetBag().Num(), Build->GetBackpackCapacity()), Gold, X, Y);
 	for (const FName& Id : Build->GetBag())
 	{
-		const FBabelItemDef* Item = BabelCatalog::FindItem(Id);
-		if (!Item)
+		if (!Build->ResolveItem(Id))
 		{
 			continue;
 		}
 		FString Reason;
 		const bool bCan = Build->CanEquip(Id, Reason);
-		Y = DrawLine(FString::Printf(TEXT("bag       %s  %s"), *Item->Name.ToString(), bCan ? TEXT("") : *Reason), bCan ? Dim : Bad, X, Y);
+		Y = DrawLine(FString::Printf(TEXT("  %s  %s"), *Build->GetItemName(Id), bCan ? TEXT("") : *Reason),
+			bCan ? BabelLoot::RarityColor(Build->GetItemRarity(Id)) : Bad, X, Y);
+	}
+	{
+		TArray<FString> BeltText;
+		for (const FBabelBeltSlot& Slot : Build->GetBelt())
+		{
+			const FBabelConsumableDef* Def = BabelConsumables::Find(Slot.Id);
+			BeltText.Add(FString::Printf(TEXT("%s x%d"), Def ? *Def->Name.ToString() : *Slot.Id.ToString(), Slot.Count));
+		}
+		Y = DrawLine(FString::Printf(TEXT("BELT %d/%d  %s"), Build->GetBelt().Num(), Build->GetBeltCapacity(), *FString::Join(BeltText, TEXT(", "))), Gold, X, Y);
+	}
+	for (const FName& Id : Build->GetRelics())
+	{
+		if (const FBabelRelicDef* Relic = BabelVault::Find(Id))
+		{
+			Y = DrawLine(FString::Printf(TEXT("RELIC  %s: %s"), *Relic->Name.ToString(), *Relic->Description.ToString()), ForceColor(Relic->Force), X, Y);
+		}
 	}
 	Y += 6.f;
 
@@ -1403,6 +1431,11 @@ void ABabelHUD::DrawReward(ABabelCharacter* Champion, float SW, float SH)
 	}
 
 	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), 0.f, 0.f, SW, SH);
+	if (Step->Kind == EBabelRewardKind::Shop)
+	{
+		DrawShop(Champion, SW, SH);
+		return;
+	}
 	const FBabelStats Stats = Build->GetFinalStats();
 
 	FString Title;
@@ -1475,15 +1508,16 @@ void ABabelHUD::DrawReward(ABabelCharacter* Champion, float SW, float SH)
 		Title = TEXT("THE RIVAL'S SPOILS  -  TAKE ONE");
 		for (const FName& Id : Step->Options)
 		{
-			const FBabelItemDef* Item = BabelCatalog::FindItem(Id);
+			const FBabelItemDef* Item = Build->ResolveItem(Id);
 			if (!Item)
 			{
 				continue;
 			}
 			FString Reason;
 			const bool bCan = Build->CanEquip(Id, Reason);
-			Names.Add(Item->Name.ToString());
-			FString Summary = BabelText::SlotName(Item->Slot);
+			const EBabelRarity Rarity = Build->GetItemRarity(Id);
+			Names.Add(Build->GetItemName(Id));
+			FString Summary = FString::Printf(TEXT("%s %s"), *BabelLoot::RarityName(Rarity).ToUpper(), *BabelText::SlotName(Item->Slot));
 			if (Item->bIsWeapon)
 			{
 				Summary += FString::Printf(TEXT("  %d + %dd%d %s"), Item->Weapon.BaseDamage, Item->Weapon.DiceCount, Item->Weapon.DiceSides,
@@ -1493,10 +1527,18 @@ void ABabelHUD::DrawReward(ABabelCharacter* Champion, float SW, float SH)
 			if (Item->PoiseRating) Summary += FString::Printf(TEXT("  Poise %d"), Item->PoiseRating);
 			if (Item->Ward) Summary += FString::Printf(TEXT("  Ward %d"), Item->Ward);
 			for (const FBabelStatBonus& B : Item->StatBonuses) Summary += FString::Printf(TEXT("  %+d %s"), B.Amount, *BabelText::StatShort(B.Stat));
-			if (Item->Set != EBabelSetId::None) Summary += FString::Printf(TEXT("  [%s]"), *BabelText::SetName(Item->Set));
+			if (Item->Set != EBabelSetId::None) Summary += FString::Printf(TEXT("  [%s %d/4]"), *BabelText::SetName(Item->Set), Build->CountSetPieces(Item->Set));
+			const FString Rolls = Build->DescribeItemRolls(Id);
+			if (!Rolls.IsEmpty()) Summary += FString::Printf(TEXT(".  %s"), *Rolls);
 			Lines1.Add(Summary);
-			Lines2.Add(bCan ? TEXT("equips now") : FString::Printf(TEXT("%s: goes to your bag"), *Reason));
-			Colors.Add(bCan ? ForceColor(Item->Force) : Bad);
+			const FName Worn = Build->GetEquippedFor(Id);
+			const FString Req = Build->GetItemRequirement(Id).Describe();
+			FString Footer = Req.IsEmpty() ? FString() : FString::Printf(TEXT("needs %s  -  "), *Req);
+			Footer += bCan
+				? (Worn.IsNone() ? FString(TEXT("equips now")) : FString::Printf(TEXT("replaces %s"), *Build->GetItemName(Worn)))
+				: FString::Printf(TEXT("%s: to your pack (%d/%d)"), *Reason, Build->GetBag().Num(), Build->GetBackpackCapacity());
+			Lines2.Add(Footer);
+			Colors.Add(bCan ? BabelLoot::RarityColor(Rarity) : Bad);
 		}
 		Names.Add(TEXT("Leave it"));
 		Lines1.Add(TEXT("Travel light."));
@@ -1883,112 +1925,6 @@ void ABabelHUD::DrawReward(ABabelCharacter* Champion, float SW, float SH)
 		break;
 	}
 
-	case EBabelRewardKind::Shop:
-	{
-		Title = FString::Printf(TEXT("THE BROKER  -  %d GOLD  (+%d this floor, +%d interest)"), Build->GetGold(), GM->GetFloorEarnings(), GM->GetLastInterest());
-		const TArray<FBabelShopOffer>& Offers = GM->GetShopOffers();
-		for (int32 i = 0; i < 3; ++i)
-		{
-			if (!Offers.IsValidIndex(i))
-			{
-				// Keep "Leave" on key 4 even when the Broker's table is short.
-				Names.Add(TEXT("Empty shelf"));
-				Lines1.Add(TEXT("The Broker shrugs."));
-				Lines2.Add(FString());
-				Colors.Add(Dim);
-				continue;
-			}
-			const FBabelShopOffer& Offer = Offers[i];
-			const bool bAfford = Build->GetGold() >= Offer.Price;
-			FString Name, Desc, Footer;
-			FLinearColor Color = Bone;
-			switch (Offer.Kind)
-			{
-			case EBabelShopKind::Talisman:
-			{
-				const FBabelTalismanDef* Def = BabelEconomyCatalog::FindTalisman(Offer.Id);
-				Name = Def ? Def->Name.ToString() : Offer.Id.ToString();
-				Desc = Def ? FString::Printf(TEXT("%s  %s"), *BabelEconomyCatalog::DescribePassives(Def->Passives), *Def->Description.ToString()) : FString();
-				if (Def && Def->Tier == EBabelTalismanTier::Finished)
-				{
-					TArray<FString> Parts;
-					for (const FName& C : Def->Components)
-					{
-						const FBabelTalismanDef* CDef = BabelEconomyCatalog::FindTalisman(C);
-						const bool bHave = Build->GetTalismans().Contains(C);
-						Parts.Add(FString::Printf(TEXT("%s%s"), CDef ? *CDef->Name.ToString() : *C.ToString(), bHave ? TEXT(" (have)") : TEXT("")));
-					}
-					Footer = FString::Join(Parts, TEXT(" + "));
-				}
-				else
-				{
-					const TArray<FName> Into = BabelEconomyCatalog::BuildsInto(Offer.Id);
-					Footer = FString::Printf(TEXT("component  -  builds into %d"), Into.Num());
-				}
-				if (!Build->HasTalismanRoom() && !(Def && Def->Tier == EBabelTalismanTier::Finished))
-				{
-					Footer = FString::Printf(TEXT("pouch full (%d/%d)"), Build->GetTalismans().Num(), BabelEconomy::MaxTalismans);
-				}
-				Color = Def ? ForceColor(Def->Force) : Bone;
-				break;
-			}
-			case EBabelShopKind::Draught:
-				Name = TEXT("Kiln Draught");
-				Desc = TEXT("Drink now: restore half your health.");
-				Color = Blood;
-				break;
-			case EBabelShopKind::Tome:
-				Name = TEXT("Tome of the Tongue");
-				Desc = TEXT("Study: gain a stat point. Each tome costs more than the last.");
-				Footer = FString::Printf(TEXT("%d bought this climb"), Build->GetTomesBought());
-				break;
-			case EBabelShopKind::Lesson:
-			{
-				const FBabelSkillDef* Def = BabelSkillCatalog::FindSkill(Offer.Id);
-				const FBabelLearnedSkill* Known = Build->FindLearnedSkill(Offer.Id);
-				Name = FString::Printf(TEXT("Lesson: %s"), Def ? *Def->GetName().ToString() : *Offer.Id.ToString());
-				Desc = TEXT("A drill-master's hour: the skill gains a rank.");
-				Footer = Known ? FString::Printf(TEXT("rank %d > %d"), Known->Rank, Known->Rank + 1) : FString();
-				Color = Def ? ForceColor(Def->Force) : Bone;
-				break;
-			}
-			case EBabelShopKind::Blessing:
-			{
-				const FBabelAugmentDef* Aug = BabelCatalog::FindAugment(Offer.Id);
-				Name = FString::Printf(TEXT("Blessing: %s"), Aug ? *Aug->Name.ToString() : *Offer.Id.ToString());
-				Desc = Aug ? Aug->Description.ToString() : FString();
-				Color = Aug ? ForceColor(Aug->Force) : Bone;
-				break;
-			}
-			case EBabelShopKind::Ultimate:
-			{
-				const FBabelUltimateDef* Def = BabelEconomyCatalog::FindUltimate(Offer.Id);
-				Name = FString::Printf(TEXT("Swap ultimate: %s"), Def ? *Def->GetName().ToString() : *Offer.Id.ToString());
-				Desc = Def ? Def->Move.Description.ToString() : FString();
-				Color = Gold;
-				break;
-			}
-			}
-			if (Offer.bSold)
-			{
-				Names.Add(FString::Printf(TEXT("%s  SOLD"), *Name));
-				Colors.Add(Dim);
-			}
-			else
-			{
-				Names.Add(Name);
-				Colors.Add(bAfford ? Color : Bad);
-			}
-			Lines1.Add(Desc);
-			const FString Price = Offer.bSold ? FString(TEXT("sold")) : FString::Printf(TEXT("%d gold%s"), Offer.Price, bAfford ? TEXT("") : TEXT(" - can't afford"));
-			Lines2.Add(Footer.IsEmpty() ? Price : FString::Printf(TEXT("%s  -  %s"), *Price, *Footer));
-		}
-		Names.Add(TEXT("Leave"));
-		Lines1.Add(TEXT("Climb on. Gold you keep earns interest: 1 per 10, up to 8."));
-		Lines2.Add(FString());
-		Colors.Add(Dim);
-		break;
-	}
 	}
 
 	DrawCentered(Title, Gold, SW * 0.5f, SH * 0.2f, GEngine->GetLargeFont());
@@ -2522,5 +2458,368 @@ void ABabelHUD::DrawGrimoire(float SW, float SH)
 		{
 			break;
 		}
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The Broker's screen and the belt
+
+namespace
+{
+	/** Name, one line of what it does, a footer and a colour for one shelf offer. */
+	void ShopDescribeOffer(const FBabelShopOffer& Offer, const UBabelBuildComponent* Build, FString& Name, FString& Desc, FString& Footer, FLinearColor& Color)
+	{
+		Name.Reset();
+		Desc.Reset();
+		Footer.Reset();
+		Color = Bone;
+		switch (Offer.Kind)
+		{
+		case EBabelShopKind::Gear:
+		case EBabelShopKind::BlindLot:
+		{
+			const FBabelItemDef* Base = Build->ResolveItem(Offer.Id);
+			const FBabelForgedItem* Item = Build->FindForged(Offer.Id);
+			if (!Base || !Item)
+			{
+				Name = TEXT("Empty hook");
+				break;
+			}
+			Name = Build->GetItemName(Offer.Id);
+			if (Offer.Kind == EBabelShopKind::BlindLot)
+			{
+				Desc = TEXT("Wrapped in sackcloth. Rolled rarer than the rack. You see it once it's paid for.");
+				Footer = TEXT("the blind lot");
+				Color = Gold;
+				break;
+			}
+			Desc = FString::Printf(TEXT("%s %s"), *BabelLoot::RarityName(Item->Rarity), *BabelText::SlotName(Base->Slot).ToLower());
+			if (Base->bIsWeapon)
+			{
+				Desc += FString::Printf(TEXT("  %d + %dd%d %s"), Base->Weapon.BaseDamage, Base->Weapon.DiceCount, Base->Weapon.DiceSides,
+					*BabelDamage::TypeName(Base->Weapon.DamageType));
+			}
+			if (Base->Armor) Desc += FString::Printf(TEXT("  Armor %d"), Base->Armor);
+			if (Base->Ward) Desc += FString::Printf(TEXT("  Ward %d"), Base->Ward);
+			if (Base->Set != EBabelSetId::None) Desc += FString::Printf(TEXT("  [%s %d/4]"), *BabelText::SetName(Base->Set), Build->CountSetPieces(Base->Set));
+			const FString Rolls = BabelLoot::DescribeRolls(*Item);
+			if (!Rolls.IsEmpty()) Desc += FString::Printf(TEXT(".  %s"), *Rolls);
+			const FString Req = Item->Requirement.Describe();
+			FString Reason;
+			const bool bCan = Build->CanEquip(Offer.Id, Reason);
+			Footer = Req.IsEmpty() ? FString(TEXT("no requirement")) : FString::Printf(TEXT("needs %s"), *Req);
+			if (!bCan)
+			{
+				Footer += FString::Printf(TEXT(" (%s)"), *Reason);
+			}
+			Color = bCan ? BabelLoot::RarityColor(Item->Rarity) : Bad;
+			break;
+		}
+		case EBabelShopKind::Talisman:
+		{
+			const FBabelTalismanDef* Def = BabelEconomyCatalog::FindTalisman(Offer.Id);
+			Name = Def ? Def->Name.ToString() : Offer.Id.ToString();
+			Desc = Def ? FString::Printf(TEXT("%s.  %s"), *BabelEconomyCatalog::DescribePassives(Def->Passives), *Def->Description.ToString()) : FString();
+			if (Def && Def->Tier == EBabelTalismanTier::Finished)
+			{
+				TArray<FString> Parts;
+				for (const FName& C : Def->Components)
+				{
+					const FBabelTalismanDef* CDef = BabelEconomyCatalog::FindTalisman(C);
+					Parts.Add(FString::Printf(TEXT("%s%s"), CDef ? *CDef->Name.ToString() : *C.ToString(), Build->GetTalismans().Contains(C) ? TEXT(" (have)") : TEXT("")));
+				}
+				Footer = FString::Join(Parts, TEXT(" + "));
+			}
+			else
+			{
+				Footer = FString::Printf(TEXT("component, builds into %d"), BabelEconomyCatalog::BuildsInto(Offer.Id).Num());
+				if (!Build->HasTalismanRoom())
+				{
+					Footer = FString::Printf(TEXT("pouch full (%d/%d)"), Build->GetTalismans().Num(), BabelEconomy::MaxTalismans);
+				}
+			}
+			Color = Def ? ForceColor(Def->Force) : Bone;
+			break;
+		}
+		case EBabelShopKind::Supply:
+		{
+			const FBabelConsumableDef* Def = BabelConsumables::Find(Offer.Id);
+			Name = Def ? Def->Name.ToString() : Offer.Id.ToString();
+			Desc = Def ? Def->Description.ToString() : FString();
+			Footer = FString::Printf(TEXT("on your belt: %d  -  belt %d/%d"), Build->CountConsumable(Offer.Id), Build->GetBelt().Num(), Build->GetBeltCapacity());
+			Color = Def ? (Def->IsHealing() ? FLinearColor(0.95f, 0.35f, 0.3f) : BabelLoot::RarityColor(Def->Rarity)) : Bone;
+			break;
+		}
+		case EBabelShopKind::Relic:
+		{
+			const FBabelRelicDef* Def = BabelVault::Find(Offer.Id);
+			Name = Def ? Def->Name.ToString() : Offer.Id.ToString();
+			Desc = Def ? Def->Description.ToString() : FString();
+			const FString Req = Def ? Def->Requirement.Describe() : FString();
+			const bool bCan = Build->QualifiesForRelic(Offer.Id);
+			Footer = Req.IsEmpty() ? FString(TEXT("anyone may own it")) : FString::Printf(TEXT("needs %s%s"), *Req, bCan ? TEXT("") : TEXT(" (not yet)"));
+			Color = bCan ? FLinearColor(1.f, 0.72f, 0.3f) : Bad;
+			break;
+		}
+		case EBabelShopKind::Draught:
+			Name = TEXT("The Physician");
+			Desc = TEXT("Right now: half your health back.");
+			Color = Blood;
+			break;
+		case EBabelShopKind::Tome:
+			Name = TEXT("Tome of the Tongue");
+			Desc = TEXT("Study: gain a stat point. Each tome costs more than the last.");
+			Footer = FString::Printf(TEXT("%d bought this climb"), Build->GetTomesBought());
+			break;
+		case EBabelShopKind::Lesson:
+		{
+			const FBabelSkillDef* Def = BabelSkillCatalog::FindSkill(Offer.Id);
+			const FBabelLearnedSkill* Known = Build->FindLearnedSkill(Offer.Id);
+			Name = FString::Printf(TEXT("Lesson: %s"), Def ? *Def->GetName().ToString() : *Offer.Id.ToString());
+			Desc = TEXT("A drill-master's hour: the skill gains a rank.");
+			Footer = Known ? FString::Printf(TEXT("rank %d > %d"), Known->Rank, Known->Rank + 1) : FString();
+			Color = Def ? ForceColor(Def->Force) : Bone;
+			break;
+		}
+		case EBabelShopKind::Blessing:
+		{
+			const FBabelAugmentDef* Aug = BabelCatalog::FindAugment(Offer.Id);
+			Name = FString::Printf(TEXT("Blessing: %s"), Aug ? *Aug->Name.ToString() : *Offer.Id.ToString());
+			Desc = Aug ? Aug->Description.ToString() : FString();
+			Color = Aug ? ForceColor(Aug->Force) : Bone;
+			break;
+		}
+		case EBabelShopKind::Ultimate:
+		{
+			const FBabelUltimateDef* Def = BabelEconomyCatalog::FindUltimate(Offer.Id);
+			Name = FString::Printf(TEXT("Swap ultimate: %s"), Def ? *Def->GetName().ToString() : *Offer.Id.ToString());
+			Desc = Def ? Def->Move.Description.ToString() : FString();
+			Color = Gold;
+			break;
+		}
+		}
+	}
+
+	const TCHAR* ShopShelfName(EBabelShelf Shelf)
+	{
+		switch (Shelf)
+		{
+		case EBabelShelf::Arms:      return TEXT("ARMS");
+		case EBabelShelf::Talismans: return TEXT("TALISMANS");
+		case EBabelShelf::Supplies:  return TEXT("SUPPLIES");
+		case EBabelShelf::Services:  return TEXT("SERVICES");
+		case EBabelShelf::Vault:     return TEXT("THE VAULT");
+		}
+		return TEXT("");
+	}
+}
+
+void ABabelHUD::DrawShop(ABabelCharacter* Champion, float SW, float SH)
+{
+	const ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>();
+	UBabelBuildComponent* Build = Champion ? Champion->GetBuild() : nullptr;
+	if (!GM || !Build)
+	{
+		return;
+	}
+	const int32 Cursor = GM->GetShopCursor();
+	const TArray<FBabelShopOffer>& Offers = GM->GetShopOffers();
+	const int32 Gold0 = Build->GetGold();
+
+	DrawCentered(FString::Printf(TEXT("THE BROKER  -  %d GOLD"), Gold0), Gold, SW * 0.5f, SH * 0.05f, GEngine->GetLargeFont());
+	DrawCentered(FString::Printf(TEXT("+%d this floor  -  +%d interest (1 per 10 held, up to %d)%s"), GM->GetFloorEarnings(), GM->GetLastInterest(),
+		Build->GetInterestCap(), Build->GetShopPriceScale() < 1.f ? *FString::Printf(TEXT("  -  your discount: %d%%"), FMath::RoundToInt((1.f - Build->GetShopPriceScale()) * 100.f)) : TEXT("")),
+		Dim, SW * 0.5f, SH * 0.05f + 34.f, GEngine->GetSmallFont());
+
+	const float LabelW = 120.f;
+	const float CardW = FMath::Min(250.f, (SW - LabelW - 80.f) / 4.f - 12.f);
+	const float CardH = 74.f;
+	const float RowGap = 12.f;
+	float Y = SH * 0.05f + 64.f;
+	const float X0 = 40.f + LabelW;
+
+	// What the cursor rests on, for the detail panel.
+	FString DetailName, DetailDesc, DetailFooter, DetailPrice;
+	FLinearColor DetailColor = Bone;
+
+	auto DrawCard = [&](float CX, float CY, bool bSelected, const FString& Name, const FString& Sub, const FString& Price, const FLinearColor& Color, bool bDim)
+	{
+		DrawPanel(CX, CY, CardW, CardH);
+		DrawRect(bDim ? Dim * 0.6f : Color, CX, CY, CardW, 3.f);
+		if (bSelected)
+		{
+			const FLinearColor Edge = Gold;
+			DrawRect(Edge, CX - 3.f, CY - 3.f, CardW + 6.f, 2.f);
+			DrawRect(Edge, CX - 3.f, CY + CardH + 1.f, CardW + 6.f, 2.f);
+			DrawRect(Edge, CX - 3.f, CY - 3.f, 2.f, CardH + 6.f);
+			DrawRect(Edge, CX + CardW + 1.f, CY - 3.f, 2.f, CardH + 6.f);
+		}
+		const int32 Wrap = FMath::Max(16, int32(CardW / 7.2f));
+		DrawText(Name.Left(Wrap + 6), bDim ? Dim : Color, CX + 8.f, CY + 8.f, GEngine->GetSmallFont());
+		DrawText(Sub.Left(Wrap + 6), Dim, CX + 8.f, CY + 28.f, GEngine->GetSmallFont());
+		DrawText(Price, bDim ? Dim : Gold, CX + 8.f, CY + CardH - 22.f, GEngine->GetSmallFont());
+	};
+
+	// ---- The shelves, one row each ----
+	for (uint8 S = 0; S <= uint8(EBabelShelf::Vault); ++S)
+	{
+		const EBabelShelf Shelf = static_cast<EBabelShelf>(S);
+		bool bAny = false;
+		float CX = X0;
+		for (int32 i = 0; i < Offers.Num(); ++i)
+		{
+			if (Offers[i].Shelf != Shelf)
+			{
+				continue;
+			}
+			bAny = true;
+			FString Name, Desc, Footer;
+			FLinearColor Color;
+			ShopDescribeOffer(Offers[i], Build, Name, Desc, Footer, Color);
+			const bool bAfford = Gold0 >= Offers[i].Price;
+			const FString Price = Offers[i].bSold ? FString(TEXT("SOLD")) : FString::Printf(TEXT("%d gold%s"), Offers[i].Price, bAfford ? TEXT("") : TEXT("  (short)"));
+			DrawCard(CX, Y, Cursor == i, Name, Footer.IsEmpty() ? Desc : Footer, Price, bAfford ? Color : Bad, Offers[i].bSold);
+			if (Cursor == i)
+			{
+				DetailName = Name;
+				DetailDesc = Desc;
+				DetailFooter = Footer;
+				DetailPrice = Price;
+				DetailColor = Color;
+			}
+			CX += CardW + 12.f;
+		}
+		if (bAny)
+		{
+			DrawText(ShopShelfName(Shelf), Gold, 40.f, Y + 26.f, GEngine->GetSmallFont());
+			Y += CardH + RowGap;
+		}
+	}
+
+	// ---- Your pack: backpack items, then talismans (sell with H) ----
+	Y += 6.f;
+	DrawText(FString::Printf(TEXT("YOUR PACK %d/%d"), Build->GetBag().Num(), Build->GetBackpackCapacity()), Gold, 40.f, Y + 26.f, GEngine->GetSmallFont());
+	{
+		float CX = X0;
+		int32 Stop = Offers.Num();
+		const float MaxX = SW - 40.f - CardW;
+		for (const FName& Id : Build->GetBag())
+		{
+			if (CX <= MaxX)
+			{
+				FString Reason;
+				const bool bCan = Build->CanEquip(Id, Reason);
+				const FString Sell = FString::Printf(TEXT("sells for %d"), Build->GetItemSellPrice(Id));
+				DrawCard(CX, Y, Cursor == Stop, Build->GetItemName(Id), bCan ? FString(TEXT("2: wear it")) : Reason, Sell,
+					BabelLoot::RarityColor(Build->GetItemRarity(Id)), false);
+				CX += CardW + 12.f;
+			}
+			if (Cursor == Stop)
+			{
+				DetailName = Build->GetItemName(Id);
+				DetailDesc = Build->DescribeItemRolls(Id);
+				const FName Worn = Build->GetEquippedFor(Id);
+				DetailFooter = FString::Printf(TEXT("needs %s  -  %s"), *Build->GetItemRequirement(Id).Describe(),
+					Worn.IsNone() ? TEXT("slot empty") : *FString::Printf(TEXT("you wear %s"), *Build->GetItemName(Worn)));
+				DetailPrice = FString::Printf(TEXT("H sells it for %d gold"), Build->GetItemSellPrice(Id));
+				DetailColor = BabelLoot::RarityColor(Build->GetItemRarity(Id));
+			}
+			++Stop;
+		}
+		for (const FName& Id : Build->GetTalismans())
+		{
+			const FBabelTalismanDef* Def = BabelEconomyCatalog::FindTalisman(Id);
+			const FString Name = Def ? Def->Name.ToString() : Id.ToString();
+			const FString Sell = FString::Printf(TEXT("sells for %d"), BabelEconomy::SellPrice(Id));
+			if (CX <= MaxX)
+			{
+				DrawCard(CX, Y, Cursor == Stop, Name, TEXT("talisman"), Sell, Def ? ForceColor(Def->Force) : Bone, false);
+				CX += CardW + 12.f;
+			}
+			if (Cursor == Stop)
+			{
+				DetailName = Name;
+				DetailDesc = Def ? BabelEconomyCatalog::DescribePassives(Def->Passives) : FString();
+				DetailFooter = TEXT("talisman");
+				DetailPrice = FString::Printf(TEXT("H sells it for %d gold"), BabelEconomy::SellPrice(Id));
+				DetailColor = Def ? ForceColor(Def->Force) : Bone;
+			}
+			++Stop;
+		}
+		if (Build->GetBag().Num() + Build->GetTalismans().Num() == 0)
+		{
+			DrawText(TEXT("Nothing spare. Gear you can't wear lands here; STR makes room."), Dim, X0, Y + 26.f, GEngine->GetSmallFont());
+		}
+		Y += CardH + RowGap;
+	}
+
+	// ---- The detail panel: the whole text of what the cursor is on ----
+	{
+		const float PW = FMath::Min(900.f, SW - 80.f);
+		const float PX = SW * 0.5f - PW * 0.5f;
+		const float PH = 110.f;
+		const float PY = FMath::Min(Y + 8.f, SH - PH - 60.f);
+		DrawPanel(PX, PY, PW, PH);
+		DrawRect(DetailColor, PX, PY, PW, 3.f);
+		DrawText(DetailName, DetailColor, PX + 12.f, PY + 10.f, GEngine->GetMediumFont());
+		const int32 Wrap = FMath::Max(40, int32(PW / 7.5f));
+		float LY = PY + 40.f;
+		for (int32 Start = 0; Start < DetailDesc.Len() && LY < PY + PH - 34.f; Start += Wrap)
+		{
+			DrawText(DetailDesc.Mid(Start, Wrap), Bone, PX + 12.f, LY, GEngine->GetSmallFont());
+			LY += 15.f;
+		}
+		DrawText(DetailFooter, Dim, PX + 12.f, PY + PH - 22.f, GEngine->GetSmallFont());
+		DrawText(DetailPrice, Gold, PX + PW - 220.f, PY + PH - 22.f, GEngine->GetSmallFont());
+	}
+
+	DrawCentered(FString::Printf(TEXT("1 / 3 (D-pad) move  -  2 buy or wear  -  H (A) sell  -  R (X) restock for %d  -  4 leave"), GM->GetShopRerollPrice()),
+		Dim, SW * 0.5f, SH - 40.f, GEngine->GetSmallFont());
+}
+
+void ABabelHUD::DrawBelt(ABabelCharacter* Champion, float SW, float SH)
+{
+	const UBabelBuildComponent* Build = Champion ? Champion->GetBuild() : nullptr;
+	if (!Build)
+	{
+		return;
+	}
+	// A row of small slots above the health orb: H drinks, T uses the gold-framed one, R cycles.
+	const int32 Slots = Build->GetBeltCapacity();
+	const float Size = 38.f;
+	const float X0 = 40.f;
+	const float Y0 = SH - 230.f;
+	const int32 Selected = Build->GetSelectedBeltSlot();
+	const float DraughtIn = Champion->GetDraughtReadyIn();
+	for (int32 i = 0; i < Slots; ++i)
+	{
+		const float X = X0 + i * (Size + 6.f);
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), X, Y0, Size, Size);
+		if (!Build->GetBelt().IsValidIndex(i))
+		{
+			continue;
+		}
+		const FBabelBeltSlot& Slot = Build->GetBelt()[i];
+		const FBabelConsumableDef* Def = BabelConsumables::Find(Slot.Id);
+		const FLinearColor Color = Def ? (Def->IsHealing() ? FLinearColor(0.85f, 0.15f, 0.12f) : BabelLoot::RarityColor(Def->Rarity)) : Bone;
+		DrawRect(Color * 0.7f, X + 4.f, Y0 + 4.f, Size - 8.f, Size - 8.f);
+		if (Def && Def->IsHealing() && DraughtIn > 0.f)
+		{
+			// Cooldown shade drains from the top.
+			const float Frac = FMath::Clamp(DraughtIn / BabelConsumables::DraughtCooldown, 0.f, 1.f);
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), X + 4.f, Y0 + 4.f, Size - 8.f, (Size - 8.f) * Frac);
+		}
+		if (i == Selected)
+		{
+			DrawRect(Gold, X - 2.f, Y0 - 2.f, Size + 4.f, 2.f);
+			DrawRect(Gold, X - 2.f, Y0 + Size, Size + 4.f, 2.f);
+		}
+		DrawText(Def ? Def->Name.ToString().Left(2) : TEXT("?"), Bone, X + 8.f, Y0 + 10.f, GEngine->GetSmallFont());
+		DrawText(FString::Printf(TEXT("%d"), Slot.Count), Gold, X + Size - 12.f, Y0 + Size - 16.f, GEngine->GetSmallFont());
+	}
+	if (Build->GetBelt().IsValidIndex(Selected))
+	{
+		const FBabelConsumableDef* Def = BabelConsumables::Find(Build->GetBelt()[Selected].Id);
+		DrawText(FString::Printf(TEXT("H draught   T %s   R next"), Def ? *Def->Name.ToString() : TEXT("")), Dim, X0, Y0 - 18.f, GEngine->GetSmallFont());
 	}
 }

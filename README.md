@@ -44,6 +44,10 @@ Run the tests (damage, dice augments, defense curve, catalog integrity, builds a
 | Skills 1-4 (in a fight) | 1, 2, 3, 4 | D-pad left, up, right, down |
 | Pick a reward (between fights) | 1, 2, 3, 4 | D-pad |
 | Reroll a reward screen (restock the Broker for gold) | R | X / Square |
+| Drink the best healing draught | H | A / Cross |
+| Use the selected belt item (bomb, elixir, ember) | T, or hold Left Shift + H | Hold LB + A |
+| Move the belt selection (in a fight) | R | X / Square |
+| At the Broker: move / buy or wear / sell / leave | 1 and 3 / 2 / H / 4 | D-pad left and right / up / A / down |
 | Ultimate (when Wrath is full) | F | LT / L2 |
 | Borrowed move | E | Left stick click |
 | Pause menu | Esc or P | Menu / Start |
@@ -153,10 +157,51 @@ A run should feel like a build coming together, so every floor now pays out and 
 
 **Gold.** Kills pay a bounty by threat (elites pay a premium, summoned adds pay 1 so you can't farm a summoner). Clearing a wave pays, and beating a rival pays most. A kill streak (reset when you're hit) adds to each bounty if you carry streak-bounty talismans. **Interest:** when the Broker opens you earn 1 gold per 10 you're holding, up to 8, so saving is a real choice against buying now.
 
-**The Broker** comes last in each floor's rewards: three offers plus key 4 to leave. You can buy as many as you can afford. R restocks the table for gold (8, then 14, 20, ...). Offers are:
-1. a talisman, preferring one that finishes a recipe you've started;
-2. a component, or a second finished talisman late in the run;
-3. one service: a **Kiln Draught** (heal half), a **Tome** (+1 stat point, dearer each time), a **Lesson** (a skill gains a rank), a **Blessing** (an augment you qualify for) or a chance to swap your ultimate.
+**The Broker** comes last in each floor's rewards. It's a full shop screen with a cursor: 1 and 3 move it, 2 buys (or wears a packed item), H sells from your pack, R restocks everything for gold (8, then 14, 20, ...), and 4 leaves. Buy as much as you can afford. Five shelves:
+1. **Arms:** two forged pieces of gear (the second is never Common) and the **blind lot**, an unidentified item rolled rarer than the rack that you only see once it's paid for.
+2. **Talismans:** one that finishes a recipe you've started, and a component (or a second finished one late in the run).
+3. **Supplies:** always a healing draught, plus two more bottles. Supplies stay on the shelf until your belt is full.
+4. **Services:** one of the physician (half your health now), a **Tome** (+1 stat point, dearer each time), a **Lesson** (a skill gains a rank), a **Blessing** (an augment you qualify for) or a chance to swap your ultimate.
+5. **The vault:** one luxury relic (below).
+
+Below the shelves sits **your pack**: everything in your backpack and your talismans, each with its sell price. A detail panel shows the full text of whatever the cursor is on.
+
+**Items (Diablo-style).** Every piece of gear that drops or sits on the rack is **forged** from a catalog base: it rolls a rarity, affixes that grow with the floor, and, for legendaries, one power.
+
+| Rarity | Affixes | Power | Rack price on floor 1 |
+| --- | --- | --- | --- |
+| Common | 0 | - | about 40 |
+| Rare | 1 | - | about 90 |
+| Epic | 2 | - | about 180 |
+| Legendary | 2 | 1 | about 320 |
+
+There are 27 affixes. Prefixes say what it's made of (Mighty, Nimble, Learned, Fortunate, Bronzed, Lapis-inlaid, Rooted, Hale, Searing, Rimed, Serrated, Cleaving, Thundering). Suffixes say who it was made for (of the Leech, of Thorns, of the Hare, of Second Breath, of the Scholar, of the Wellspring, of the Coin, of Wrath, of the Keen Eye, of the Headsman, of Ripostes, of Foresight, of the Bounty, of Echoes). Each affix can only roll on the slots that make sense for it. There are 13 legendary powers. Each one changes how you fight: Kilnheart (heavies quake twice), The Patient Seal, Wirewalker's Coil, Riverbed Treads, The Flayer's Mark, Crown of the Second Verse, Loaded Bones, The Glutton's Cleaver, Mirrorhide, Grave Patience, The Usurer's Ledger, The Red Crown and The Last Wall.
+
+**Items live between stats.** Every affix leans on a stat, and the item asks for that stat on top of its base requirement. A STR greatsword "of the Scholar" needs STR and INT. Every legendary power asks for two stats. Gear you can't wear yet goes to your pack until you can.
+
+**Drops.** A rival's spoils are two forged pieces, rolled a step rarer than the rack. Deeper floors, rivals, the blind lot and LUCK (+4% per point over 10) all push rarity up. Rivals wear forged gear too. Elites have a 20% chance to drop a consumable straight onto your belt.
+
+**Backpack.** It holds 4 items, plus 1 per STR modifier point (STR 16 carries 7), and never fewer than 3. When it's full, gear you can't wear is sold for you, and the log says so. At the Broker you can sell pack items for a third of their rack price, or wear them.
+
+**Sets.** The four original sets keep their bonuses. Four new hybrid sets each ask for two stats on every piece, and their bonuses are data (`Data/BabelSets`):
+
+| Set | Stats | 2 pieces | 4 pieces |
+| --- | --- | --- | --- |
+| Kilnwright's Regalia | STR + INT | 20% burn, +10 armor | heavies quake twice, shatter chilled foes, fireproof |
+| Lapis Choir | INT + LUCK | skills 12% faster, +12 ward | echoes hit for 80%, runed skills +3, skills cost 15% less |
+| Foxglove Silks | DEX + LUCK | +8% speed, wider perfect dodge | light blows arc, 20% bleed, bursting afterimages |
+| Usurer's Finery | LUCK + STR | +25% gold, streak bounty | crit range +1, crits refund the dodge, first hit rolls max, +5 interest cap |
+
+**The belt (consumables).** It has 3 slots, or 4 at DEX 15, and each slot holds a stack. H drinks your best healing draught. Draughts share a 6 s cooldown, and each one you buy costs 8 more than the last, so healing competes with power for your gold. T uses the selected item, and R in a fight moves the selection. Every climb starts with one Clay Draught.
+
+- **Draughts:** Clay Draught (30%), Kiln-Fired Draught (60% and 40 stamina), Honeyed Wine (15% and lifesteal for 15 s).
+- **Elixirs:** Whetstone Oil (+3 per hit, 30 s), Lapis Unguent (+30 defenses), Gambler's Tincture (crit on 18+), Bull's Blood (unstaggerable and a shield), Quicksilver (speed and stamina).
+- **Throws** (no wind-up): Kiln Flask (fire and burning ground), Rime Salts (a wide chill), Thunder Jar (crushing knockback).
+- **Wrath Ember** (+50 Wrath) and the **Phoenix Plume**: it waits on the belt and burns instead of you the first time you'd die, and you rise at 40%.
+
+**The vault (luxury relics).** One relic sits on the vault shelf each visit, priced 220 to 400 gold plus 15 per floor. Relics take no augment slot and no talisman room, so gold you saved becomes a second build engine. Two of them bend the economy: the Crown of the Usurer (+30% gold, +10 interest room) and the Broker's Thumb (20% off the shelf). The rest are engines: Heart of the First Kiln, The Seventh Choir Stone, Gilded Fate, The Courier's Last Letter, Tongue of Seraphs, Contract in Blood, The Architect's Rule and the Ember of Old Grudges.
+
+**How the money flows.** A floor pays roughly 150 gold early and 250 late, about 1,400 in a full climb. Draughts (40 and up), talismans (25 to 130) and rack gear (40 to 350) compete for it every visit. Interest rewards holding up to 80 (more with relics), and the vault rewards saving well past that.
 
 **Talismans** (6 slots). Cheap components give small stats now. Two components plus a recipe price become a finished talisman with a signature effect. When you buy a finished one, matching components you carry are consumed and their cost is knocked off the price. Rivals shop too: they arrive with a talisman budget that grows each floor.
 
@@ -921,6 +966,10 @@ and they wait for you at the Summit one level stronger, until you win a climb an
 | `Progression/BabelIntrinsics` | The seven champion intrinsics: definitions, plain state (hand, momentum, weave; unit tested) and the component that runs them |
 | `Combat/BabelCastStyle` | Cast styles, the style each kind and family defaults to, and the cast pose curve (pure, unit tested) |
 | `Data/BabelEconomyTypes`, `BabelEconomyCatalog` | Gold math (bounties, interest, prices, wrath), talisman recipes, ultimates (unit tested) |
+| `Data/BabelLootTypes`, `BabelLoot` | Forged gear: rarity rolls, 27 affixes, 13 legendary powers, two-stat requirements, prices, backpack size (pure, unit tested) |
+| `Data/BabelSets` | The four hybrid sets: pieces and data-driven 2 and 4 piece bonuses (unit tested) |
+| `Data/BabelConsumables` | Draughts, elixirs, throws, the Phoenix Plume, belt size, shelf stock and elite drops (unit tested) |
+| `Data/BabelVault` | The vault's luxury relics and their prices (unit tested) |
 | `Combat/BabelTelegraphShapes` | Circle, cone, lane and ring hit tests and indicator meshes (pure, unit tested) |
 | `Combat/BabelTelegraphActor` | Ground telegraph: fill, flash, land, linger as burning ground |
 | `Combat/BabelProjectile` | Readable projectiles: homing, dodge-through, block, parry, Mirror Ward reflect |

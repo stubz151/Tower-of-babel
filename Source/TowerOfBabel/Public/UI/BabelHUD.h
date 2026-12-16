@@ -43,6 +43,10 @@ private:
 	void DrawCentered(const FString& Text, const FLinearColor& Color, float CX, float Y, UFont* Font, float Scale = 1.f);
 	void DrawSheet(ABabelCharacter* Champion, float SW, float SH);
 	void DrawReward(ABabelCharacter* Champion, float SW, float SH);
+	/** The Broker: five shelves and your pack, a cursor, and the full text of what it rests on. */
+	void DrawShop(ABabelCharacter* Champion, float SW, float SH);
+	/** The consumable belt over the health orb, with the draught cooldown. */
+	void DrawBelt(ABabelCharacter* Champion, float SW, float SH);
 	void DrawChampionSelect(float SW, float SH);
 	void DrawPauseMenu(float SW, float SH);
 	/** Dash pips, borrowed move, intrinsic readout and first-floor hints. */

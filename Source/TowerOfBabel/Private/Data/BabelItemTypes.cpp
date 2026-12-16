@@ -109,6 +109,10 @@ namespace BabelText
 		case EBabelSetId::InfernalContract: return TEXT("Infernal Contract");
 		case EBabelSetId::AncestorsBreath:  return TEXT("Ancestor's Breath");
 		case EBabelSetId::ZigguratBronze:   return TEXT("Ziggurat Bronze");
+		case EBabelSetId::KilnwrightRegalia: return TEXT("Kilnwright's Regalia");
+		case EBabelSetId::LapisChoir:       return TEXT("Lapis Choir");
+		case EBabelSetId::FoxgloveSilks:    return TEXT("Foxglove Silks");
+		case EBabelSetId::UsurersFinery:    return TEXT("Usurer's Finery");
 		default:                            return FString();
 		}
 	}

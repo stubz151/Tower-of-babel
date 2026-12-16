@@ -64,7 +64,7 @@ void ABabelPlayerCharacter::BeginPlay()
 void ABabelPlayerCharacter::BuildDefaultInput()
 {
 	if (MappingContext && MoveAction && LightAttackAction && HeavyAttackAction && WeaponArtAction && DodgeAction && BlockAction && LockOnAction && SheetAction && RerollAction && UltimateAction && BorrowedAction && PauseAction && OptionActions.Num() == 4
-		&& SyllableActions.Num() == 3 && SpeakAction && ManualAction && GrimoireAction)
+		&& SyllableActions.Num() == 3 && SpeakAction && ManualAction && GrimoireAction && PotionAction && BeltAction)
 	{
 		return;
 	}
@@ -95,6 +95,9 @@ void ABabelPlayerCharacter::BuildDefaultInput()
 	ManualAction->bTriggerWhenPaused = true;
 	GrimoireAction = NewObject<UInputAction>(this, TEXT("IA_Grimoire"));
 	GrimoireAction->bTriggerWhenPaused = true;
+	PotionAction = NewObject<UInputAction>(this, TEXT("IA_Potion"));
+	PotionAction->bTriggerWhenPaused = true; // the Broker's screen may be paused
+	BeltAction = NewObject<UInputAction>(this, TEXT("IA_Belt"));
 	OptionActions.Reset();
 	for (int32 i = 0; i < 4; ++i)
 	{
@@ -178,6 +181,9 @@ void ABabelPlayerCharacter::BuildDefaultInput()
 	MappingContext->MapKey(SpeakAction, EKeys::Gamepad_RightStick_Down);
 	MappingContext->MapKey(ManualAction, EKeys::M);
 	MappingContext->MapKey(GrimoireAction, EKeys::B);
+	MappingContext->MapKey(PotionAction, EKeys::H);
+	MappingContext->MapKey(PotionAction, EKeys::Gamepad_FaceButton_Bottom);
+	MappingContext->MapKey(BeltAction, EKeys::T);
 }
 
 void ABabelPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -234,6 +240,8 @@ void ABabelPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInp
 	Input->BindAction(SpeakAction, ETriggerEvent::Completed, this, &ABabelPlayerCharacter::OnSpeakReleased);
 	Input->BindAction(ManualAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnToggleManual);
 	Input->BindAction(GrimoireAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnToggleGrimoire);
+	Input->BindAction(PotionAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnPotion);
+	Input->BindAction(BeltAction, ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnBelt);
 	if (OptionActions.Num() == 4)
 	{
 		Input->BindAction(OptionActions[0], ETriggerEvent::Started, this, &ABabelPlayerCharacter::OnOption1);
@@ -586,9 +594,47 @@ void ABabelPlayerCharacter::ChooseOption(int32 Index)
 
 void ABabelPlayerCharacter::OnReroll(const FInputActionValue& Value)
 {
-	if (ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>())
+	ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>();
+	if (GM && GM->GetPhase() == EBabelRunPhase::Reward)
 	{
 		GM->RerollCurrent();
+		return;
+	}
+	// In a fight the reroll button walks the belt selection.
+	if (GetBuild() && !UGameplayStatics::IsGamePaused(this))
+	{
+		GetBuild()->CycleBelt();
+	}
+}
+
+void ABabelPlayerCharacter::OnPotion(const FInputActionValue& Value)
+{
+	ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>();
+	if (GM && GM->IsShopOpen())
+	{
+		GM->ShopSellCurrent();
+		return;
+	}
+	if (UGameplayStatics::IsGamePaused(this) || (GM && GM->GetPhase() == EBabelRunPhase::Reward))
+	{
+		return;
+	}
+	if (bBlockHeld)
+	{
+		UseBeltItem();
+	}
+	else
+	{
+		DrinkDraught();
+	}
+}
+
+void ABabelPlayerCharacter::OnBelt(const FInputActionValue& Value)
+{
+	ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>();
+	if (!UGameplayStatics::IsGamePaused(this) && !(GM && GM->GetPhase() == EBabelRunPhase::Reward))
+	{
+		UseBeltItem();
 	}
 }
 

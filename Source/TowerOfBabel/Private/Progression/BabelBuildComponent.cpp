@@ -10,6 +10,10 @@
 #include "Data/BabelCatalog.h"
 #include "Data/BabelSkillCatalog.h"
 #include "Data/BabelEconomyCatalog.h"
+#include "Data/BabelLoot.h"
+#include "Data/BabelSets.h"
+#include "Data/BabelConsumables.h"
+#include "Data/BabelVault.h"
 #include "TowerOfBabel.h"
 
 UBabelBuildComponent::UBabelBuildComponent()
@@ -37,6 +41,12 @@ void UBabelBuildComponent::InitFromChampion(FName InChampionId)
 	UnspentStatPoints = 0;
 	Equipped.Reset();
 	Bag.Reset();
+	Forged.Reset();
+	Belt.Reset();
+	Relics.Reset();
+	SelectedBeltSlot = 0;
+	DraughtsBought = 0;
+	LastOverflowNote.Reset();
 	Augments.Reset();
 	Crossroads.Reset();
 	SkillLinks.Reset();
@@ -57,6 +67,8 @@ void UBabelBuildComponent::InitFromChampion(FName InChampionId)
 			}
 		}
 	}
+	// Every climber starts with one cheap draught on the belt: enough to learn what H does.
+	AddConsumable(TEXT("ClayDraught"), 1);
 	// One weapon, one skill: the rest of the moveset is earned on the climb.
 	if (!Def->StartingSkill.IsNone())
 	{
@@ -142,7 +154,7 @@ bool UBabelBuildComponent::SlotFor(const FBabelItemDef& Item, EBabelGearSlot& Ou
 
 bool UBabelBuildComponent::CanEquip(FName ItemId, FString& OutReason) const
 {
-	const FBabelItemDef* Item = BabelCatalog::FindItem(ItemId);
+	const FBabelItemDef* Item = ResolveItem(ItemId);
 	if (!Item)
 	{
 		OutReason = TEXT("unknown item");
@@ -157,9 +169,10 @@ bool UBabelBuildComponent::CanEquip(FName ItemId, FString& OutReason) const
 			return false;
 		}
 	}
-	if (!Item->Requirement.IsMetBy(FinalStats))
+	const FBabelStatRequirement Requirement = GetItemRequirement(ItemId);
+	if (!Requirement.IsMetBy(FinalStats))
 	{
-		OutReason = Item->Requirement.DescribeMissing(FinalStats);
+		OutReason = Requirement.DescribeMissing(FinalStats);
 		return false;
 	}
 	OutReason.Reset();
@@ -174,47 +187,62 @@ bool UBabelBuildComponent::Equip(FName ItemId)
 		UE_LOG(LogBabel, Log, TEXT("Can't equip %s: %s"), *ItemId.ToString(), *Reason);
 		return false;
 	}
-	const FBabelItemDef* Item = BabelCatalog::FindItem(ItemId);
+	const FBabelItemDef* Item = ResolveItem(ItemId);
 	EBabelGearSlot Slot;
 	SlotFor(*Item, Slot);
 
+	// Out of the pack first: that frees the room the replaced piece goes into.
+	Bag.Remove(ItemId);
+	LastOverflowNote.Reset();
 	if (const FName* Previous = Equipped.Find(Slot))
 	{
-		Bag.AddUnique(*Previous);
+		const FName Old = *Previous;
+		if (HasBackpackRoom())
+		{
+			Bag.AddUnique(Old);
+		}
+		else
+		{
+			OverflowSell(Old);
+		}
 	}
 	Equipped.Add(Slot, ItemId);
-	Bag.Remove(ItemId);
 	Recalculate();
 	return true;
 }
 
-void UBabelBuildComponent::GiveItem(FName ItemId, bool bAutoEquip)
+bool UBabelBuildComponent::GiveItem(FName ItemId, bool bAutoEquip)
 {
-	const FBabelItemDef* Item = BabelCatalog::FindItem(ItemId);
+	const FBabelItemDef* Item = ResolveItem(ItemId);
 	if (!Item)
 	{
-		return;
+		return false;
 	}
-	Bag.AddUnique(ItemId);
-
+	Identify(ItemId);
 	if (bAutoEquip)
 	{
-		EBabelGearSlot Slot;
-		SlotFor(*Item, Slot);
 		FString Reason;
 		if (CanEquip(ItemId, Reason))
 		{
-			Equip(ItemId);
-			return;
+			return Equip(ItemId);
 		}
 	}
+	LastOverflowNote.Reset();
+	if (!HasBackpackRoom())
+	{
+		OverflowSell(ItemId);
+		Recalculate();
+		return false;
+	}
+	Bag.AddUnique(ItemId);
 	Recalculate();
+	return true;
 }
 
 const FBabelItemDef* UBabelBuildComponent::GetWeaponItem() const
 {
 	const FName* Id = Equipped.Find(EBabelGearSlot::MainHand);
-	return Id ? BabelCatalog::FindItem(*Id) : nullptr;
+	return Id ? ResolveItem(*Id) : nullptr;
 }
 
 const FBabelWeaponProfile* UBabelBuildComponent::GetWeapon() const
@@ -232,10 +260,371 @@ int32 UBabelBuildComponent::CountSetPieces(EBabelSetId Set) const
 	int32 Count = 0;
 	for (const TPair<EBabelGearSlot, FName>& Pair : Equipped)
 	{
-		const FBabelItemDef* Item = BabelCatalog::FindItem(Pair.Value);
+		const FBabelItemDef* Item = ResolveItem(Pair.Value);
 		Count += (Item && Item->Set == Set) ? 1 : 0;
 	}
 	return Count;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Loot: forged items and the backpack
+
+const FBabelItemDef* UBabelBuildComponent::ResolveItem(FName ItemId) const
+{
+	if (const FBabelForgedItem* Item = Forged.Find(ItemId))
+	{
+		return BabelCatalog::FindItem(Item->BaseId);
+	}
+	return BabelCatalog::FindItem(ItemId);
+}
+
+FName UBabelBuildComponent::RegisterForged(FBabelForgedItem Item)
+{
+	if (!Item.IsValid())
+	{
+		return NAME_None;
+	}
+	Item.Uid = FName(*FString::Printf(TEXT("Forged_%d"), NextForgedUid++));
+	const FName Uid = Item.Uid;
+	Forged.Add(Uid, MoveTemp(Item));
+	return Uid;
+}
+
+FName UBabelBuildComponent::ForgeDrop(int32 FloorIndex, float RarityBias, FRandomStream& Rng, int32 SetChancePct)
+{
+	TArray<EBabelGearSlot> Empty;
+	for (uint8 i = 0; i <= uint8(EBabelGearSlot::Trinket2); ++i)
+	{
+		const EBabelGearSlot Slot = static_cast<EBabelGearSlot>(i);
+		if (!Equipped.Contains(Slot))
+		{
+			Empty.Add(Slot);
+		}
+	}
+	const FName Base = BabelLoot::PickBase(FinalStats, Empty, Rng, SetChancePct);
+	if (Base.IsNone())
+	{
+		return NAME_None;
+	}
+	const EBabelRarity Rarity = BabelLoot::RollRarity(FloorIndex, FinalStats.Luck, RarityBias, Rng);
+	return RegisterForged(BabelLoot::Forge(Base, Rarity, FloorIndex + 1, Rng));
+}
+
+void UBabelBuildComponent::PruneForged(const TArray<FName>& Keep)
+{
+	for (auto It = Forged.CreateIterator(); It; ++It)
+	{
+		const FName Uid = It.Key();
+		bool bWorn = false;
+		for (const TPair<EBabelGearSlot, FName>& Pair : Equipped)
+		{
+			bWorn |= Pair.Value == Uid;
+		}
+		if (!bWorn && !Bag.Contains(Uid) && !Keep.Contains(Uid))
+		{
+			It.RemoveCurrent();
+		}
+	}
+}
+
+void UBabelBuildComponent::Identify(FName ItemId, bool bKnown)
+{
+	if (FBabelForgedItem* Item = Forged.Find(ItemId))
+	{
+		Item->bUnidentified = !bKnown;
+	}
+}
+
+FString UBabelBuildComponent::GetItemName(FName ItemId) const
+{
+	const FBabelItemDef* Base = ResolveItem(ItemId);
+	if (!Base)
+	{
+		return ItemId.ToString();
+	}
+	const FBabelForgedItem* Item = Forged.Find(ItemId);
+	return Item ? BabelLoot::DisplayName(*Base, *Item) : Base->Name.ToString();
+}
+
+FBabelStatRequirement UBabelBuildComponent::GetItemRequirement(FName ItemId) const
+{
+	if (const FBabelForgedItem* Item = Forged.Find(ItemId))
+	{
+		return Item->Requirement;
+	}
+	const FBabelItemDef* Base = BabelCatalog::FindItem(ItemId);
+	return Base ? Base->Requirement : FBabelStatRequirement();
+}
+
+EBabelRarity UBabelBuildComponent::GetItemRarity(FName ItemId) const
+{
+	if (const FBabelForgedItem* Item = Forged.Find(ItemId))
+	{
+		return Item->Rarity;
+	}
+	const FBabelItemDef* Base = BabelCatalog::FindItem(ItemId);
+	return Base ? Base->Rarity : EBabelRarity::Common;
+}
+
+FString UBabelBuildComponent::DescribeItemRolls(FName ItemId) const
+{
+	const FBabelForgedItem* Item = Forged.Find(ItemId);
+	return Item ? BabelLoot::DescribeRolls(*Item) : FString();
+}
+
+int32 UBabelBuildComponent::GetItemSellPrice(FName ItemId) const
+{
+	const FBabelItemDef* Base = ResolveItem(ItemId);
+	return Base ? BabelLoot::SellPrice(*Base, Forged.Find(ItemId)) : 0;
+}
+
+FName UBabelBuildComponent::GetEquippedFor(FName ItemId) const
+{
+	const FBabelItemDef* Base = ResolveItem(ItemId);
+	if (!Base)
+	{
+		return NAME_None;
+	}
+	EBabelGearSlot Slot;
+	SlotFor(*Base, Slot);
+	const FName* Worn = Equipped.Find(Slot);
+	return Worn ? *Worn : NAME_None;
+}
+
+int32 UBabelBuildComponent::GetBackpackCapacity() const
+{
+	return BabelLoot::BackpackCapacity(FinalStats.Strength);
+}
+
+int32 UBabelBuildComponent::SellBagItem(int32 BagIndex)
+{
+	if (!Bag.IsValidIndex(BagIndex))
+	{
+		return 0;
+	}
+	const FName Id = Bag[BagIndex];
+	const int32 Gold0 = GetItemSellPrice(Id);
+	Bag.RemoveAt(BagIndex);
+	Forged.Remove(Id);
+	Gold += Gold0;
+	Recalculate();
+	return Gold0;
+}
+
+bool UBabelBuildComponent::EquipFromBag(int32 BagIndex)
+{
+	return Bag.IsValidIndex(BagIndex) && Equip(Bag[BagIndex]);
+}
+
+void UBabelBuildComponent::OverflowSell(FName ItemId)
+{
+	const int32 Paid = GetItemSellPrice(ItemId);
+	LastOverflowNote = FString::Printf(TEXT("Pack full: sold %s for %d gold."), *GetItemName(ItemId), Paid);
+	Forged.Remove(ItemId);
+	Gold += Paid;
+}
+
+void UBabelBuildComponent::GatherGearPassives(TArray<TPair<FString, FBabelPassive>>& Out) const
+{
+	TArray<EBabelSetId> Sets;
+	for (const TPair<EBabelGearSlot, FName>& Pair : Equipped)
+	{
+		if (const FBabelForgedItem* Item = Forged.Find(Pair.Value))
+		{
+			if (!Item->bUnidentified)
+			{
+				TArray<FBabelPassive> Rolls;
+				BabelLoot::Passives(*Item, Rolls);
+				const FString Name = GetItemName(Pair.Value);
+				for (const FBabelPassive& P : Rolls)
+				{
+					Out.Add(TPair<FString, FBabelPassive>(Name, P));
+				}
+			}
+		}
+		if (const FBabelItemDef* Base = ResolveItem(Pair.Value))
+		{
+			if (BabelSets::IsDataDriven(Base->Set))
+			{
+				Sets.AddUnique(Base->Set);
+			}
+		}
+	}
+	for (const EBabelSetId Set : Sets)
+	{
+		const int32 Pieces = CountSetPieces(Set);
+		for (const FBabelSetBonusDef* Bonus : BabelSets::Earned(Set, Pieces))
+		{
+			const FString Source = FString::Printf(TEXT("%s (%d)"), *BabelText::SetName(Set), Bonus->Pieces);
+			for (const FBabelPassive& P : Bonus->Passives)
+			{
+				Out.Add(TPair<FString, FBabelPassive>(Source, P));
+			}
+		}
+	}
+	for (const FName& Id : Relics)
+	{
+		if (const FBabelRelicDef* Relic = BabelVault::Find(Id))
+		{
+			for (const FBabelPassive& P : Relic->Passives)
+			{
+				Out.Add(TPair<FString, FBabelPassive>(Relic->Name.ToString(), P));
+			}
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Belt
+
+int32 UBabelBuildComponent::GetBeltCapacity() const
+{
+	return BabelConsumables::BeltSlots(FinalStats.Dexterity);
+}
+
+bool UBabelBuildComponent::CanCarry(FName ConsumableId) const
+{
+	const FBabelConsumableDef* Def = BabelConsumables::Find(ConsumableId);
+	if (!Def)
+	{
+		return false;
+	}
+	for (const FBabelBeltSlot& Slot : Belt)
+	{
+		if (Slot.Id == ConsumableId)
+		{
+			return Slot.Count < Def->MaxStack;
+		}
+	}
+	return Belt.Num() < GetBeltCapacity();
+}
+
+bool UBabelBuildComponent::AddConsumable(FName ConsumableId, int32 Count)
+{
+	const FBabelConsumableDef* Def = BabelConsumables::Find(ConsumableId);
+	if (!Def || Count <= 0)
+	{
+		return false;
+	}
+	for (FBabelBeltSlot& Slot : Belt)
+	{
+		if (Slot.Id == ConsumableId)
+		{
+			if (Slot.Count >= Def->MaxStack)
+			{
+				return false;
+			}
+			Slot.Count = FMath::Min(Def->MaxStack, Slot.Count + Count);
+			OnBuildChanged.Broadcast();
+			return true;
+		}
+	}
+	if (Belt.Num() >= GetBeltCapacity())
+	{
+		return false;
+	}
+	FBabelBeltSlot& Slot = Belt.AddDefaulted_GetRef();
+	Slot.Id = ConsumableId;
+	Slot.Count = FMath::Min(Def->MaxStack, Count);
+	OnBuildChanged.Broadcast();
+	return true;
+}
+
+bool UBabelBuildComponent::TakeConsumable(FName ConsumableId)
+{
+	for (int32 i = 0; i < Belt.Num(); ++i)
+	{
+		if (Belt[i].Id == ConsumableId && Belt[i].Count > 0)
+		{
+			if (--Belt[i].Count <= 0)
+			{
+				Belt.RemoveAt(i);
+				if (SelectedBeltSlot > i || SelectedBeltSlot >= Belt.Num())
+				{
+					SelectedBeltSlot = FMath::Max(0, SelectedBeltSlot - 1);
+				}
+			}
+			OnBuildChanged.Broadcast();
+			return true;
+		}
+	}
+	return false;
+}
+
+int32 UBabelBuildComponent::CountConsumable(FName ConsumableId) const
+{
+	for (const FBabelBeltSlot& Slot : Belt)
+	{
+		if (Slot.Id == ConsumableId)
+		{
+			return Slot.Count;
+		}
+	}
+	return 0;
+}
+
+FName UBabelBuildComponent::GetBestDraught() const
+{
+	FName Best;
+	float BestHeal = 0.f;
+	for (const FBabelBeltSlot& Slot : Belt)
+	{
+		const FBabelConsumableDef* Def = BabelConsumables::Find(Slot.Id);
+		if (Def && Def->IsHealing() && Slot.Count > 0 && Def->Magnitude > BestHeal)
+		{
+			Best = Slot.Id;
+			BestHeal = Def->Magnitude;
+		}
+	}
+	return Best;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Vault relics and the Broker's terms
+
+bool UBabelBuildComponent::QualifiesForRelic(FName RelicId) const
+{
+	const FBabelRelicDef* Def = BabelVault::Find(RelicId);
+	return Def && Def->Requirement.IsMetBy(FinalStats);
+}
+
+bool UBabelBuildComponent::BuyRelic(FName RelicId, int32 Price)
+{
+	if (Relics.Contains(RelicId) || !QualifiesForRelic(RelicId) || Gold < Price)
+	{
+		return false;
+	}
+	Gold -= Price;
+	Relics.Add(RelicId);
+	Recalculate();
+	return true;
+}
+
+int32 UBabelBuildComponent::GetInterestCap() const
+{
+	int32 Cap = 8;
+	for (const FName& Id : Relics)
+	{
+		if (const FBabelRelicDef* Def = BabelVault::Find(Id))
+		{
+			Cap += Def->InterestCapBonus;
+		}
+	}
+	Cap += BabelSets::InterestCapBonus(EBabelSetId::UsurersFinery, CountSetPieces(EBabelSetId::UsurersFinery));
+	return Cap;
+}
+
+float UBabelBuildComponent::GetShopPriceScale() const
+{
+	int32 Discount = 0;
+	for (const FName& Id : Relics)
+	{
+		if (const FBabelRelicDef* Def = BabelVault::Find(Id))
+		{
+			Discount += Def->DiscountPct;
+		}
+	}
+	return FMath::Max(0.7f, 1.f - Discount / 100.f);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -277,7 +666,7 @@ bool UBabelBuildComponent::HasArmorPenalty() const
 	}
 	for (const TPair<EBabelGearSlot, FName>& Pair : Equipped)
 	{
-		const FBabelItemDef* Item = BabelCatalog::FindItem(Pair.Value);
+		const FBabelItemDef* Item = ResolveItem(Pair.Value);
 		if (Item && static_cast<uint8>(Item->ArmorWeight) > static_cast<uint8>(ArmorWeightTrained))
 		{
 			return true;
@@ -431,6 +820,16 @@ bool UBabelBuildComponent::HasAugment(EBabelAugmentEffect Effect) const
 			}
 		}
 	}
+	// So does gear: affixes, legendary powers, set bonuses and vault relics.
+	TArray<TPair<FString, FBabelPassive>> Gear;
+	GatherGearPassives(Gear);
+	for (const TPair<FString, FBabelPassive>& Entry : Gear)
+	{
+		if (Entry.Value.Effect == Effect)
+		{
+			return true;
+		}
+	}
 	return false;
 }
 
@@ -467,6 +866,12 @@ float UBabelBuildComponent::SumAugment(EBabelAugmentEffect Effect) const
 				}
 			}
 		}
+	}
+	TArray<TPair<FString, FBabelPassive>> Gear;
+	GatherGearPassives(Gear);
+	for (const TPair<FString, FBabelPassive>& Entry : Gear)
+	{
+		Sum += Entry.Value.Effect == Effect ? Entry.Value.Magnitude : 0.f;
 	}
 	return Sum;
 }
@@ -508,6 +913,7 @@ void UBabelBuildComponent::GatherPassives(TArray<TPair<FString, FBabelPassive>>&
 			}
 		}
 	}
+	GatherGearPassives(Out);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -834,12 +1240,12 @@ void UBabelBuildComponent::Recalculate()
 	// 1. Gear: stat bonuses and defense ratings.
 	for (const TPair<EBabelGearSlot, FName>& Pair : Equipped)
 	{
-		const FBabelItemDef* Item = BabelCatalog::FindItem(Pair.Value);
+		const FBabelItemDef* Item = ResolveItem(Pair.Value);
 		if (!Item)
 		{
 			continue;
 		}
-		const FString Name = Item->Name.ToString();
+		const FString Name = GetItemName(Pair.Value);
 		for (const FBabelStatBonus& Bonus : Item->StatBonuses)
 		{
 			AddStatModifier(Name, Bonus.Stat, Bonus.Amount);

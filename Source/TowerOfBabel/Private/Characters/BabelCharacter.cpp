@@ -18,6 +18,7 @@
 #include "Data/BabelCatalog.h"
 #include "Data/BabelSkillCatalog.h"
 #include "Data/BabelEconomyCatalog.h"
+#include "Data/BabelConsumables.h"
 #include "Progression/BabelBuildComponent.h"
 #include "Progression/BabelIntrinsics.h"
 #include "Magic/BabelSpellbookComponent.h"
@@ -2790,7 +2791,119 @@ bool ABabelCharacter::TryDeathSave(float& InOutHealth)
 		}
 		Popup(FString::Printf(TEXT("JUGGERNAUT  d20: %d"), D20), TEXT("not enough"), FLinearColor(0.6f, 0.6f, 0.6f));
 	}
+	// The Phoenix Plume on your belt: it burns instead of you, once.
+	static const FName PlumeId(TEXT("PhoenixPlume"));
+	if (Build->CountConsumable(PlumeId) > 0 && Build->TakeConsumable(PlumeId))
+	{
+		const FBabelConsumableDef* Plume = BabelConsumables::Find(PlumeId);
+		InOutHealth = GetMaxHealth() * (Plume ? Plume->Magnitude : 0.4f);
+		Popup(TEXT("THE PLUME BURNS"), TEXT("you rise again"), FLinearColor(1.f, 0.55f, 0.15f));
+		FlashHit(FLinearColor(1.f, 0.6f, 0.2f) * 4.f, 0.5f);
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::EmberIgnite, GetActorLocation(), 1.2f);
+		if (ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>())
+		{
+			GM->TriggerSlowMo(0.35f, 0.5f);
+		}
+		return true;
+	}
 	return false;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Belt
+
+float ABabelCharacter::GetDraughtReadyIn() const
+{
+	return GetWorld() ? FMath::Max(0.f, NextDraughtTime - GetWorld()->GetTimeSeconds()) : 0.f;
+}
+
+bool ABabelCharacter::DrinkDraught()
+{
+	if (!Build)
+	{
+		return false;
+	}
+	const FName Best = Build->GetBestDraught();
+	if (Best.IsNone())
+	{
+		Popup(TEXT("NO DRAUGHTS"), TEXT("the Broker sells them"), FLinearColor(0.7f, 0.65f, 0.6f));
+		return false;
+	}
+	return UseConsumable(Best);
+}
+
+bool ABabelCharacter::UseBeltItem()
+{
+	if (!Build)
+	{
+		return false;
+	}
+	const int32 Slot = Build->GetSelectedBeltSlot();
+	if (!Build->GetBelt().IsValidIndex(Slot))
+	{
+		Popup(TEXT("EMPTY BELT"), FString(), FLinearColor(0.7f, 0.65f, 0.6f));
+		return false;
+	}
+	return UseConsumable(Build->GetBelt()[Slot].Id);
+}
+
+bool ABabelCharacter::UseConsumable(FName ConsumableId)
+{
+	const FBabelConsumableDef* Def = BabelConsumables::Find(ConsumableId);
+	if (bIsDead || !Build || !Def || Build->CountConsumable(ConsumableId) <= 0)
+	{
+		return false;
+	}
+	const float Now = GetWorld()->GetTimeSeconds();
+	switch (Def->Kind)
+	{
+	case EBabelConsumableKind::Potion:
+	{
+		if (Now < NextDraughtTime)
+		{
+			Popup(TEXT("NOT YET"), FString::Printf(TEXT("%.1fs"), NextDraughtTime - Now), FLinearColor(0.7f, 0.65f, 0.6f));
+			return false;
+		}
+		if (GetHealth() >= GetMaxHealth() - 0.5f)
+		{
+			Popup(TEXT("ALREADY WHOLE"), TEXT("save it"), FLinearColor(0.7f, 0.65f, 0.6f));
+			return false;
+		}
+		const float Amount = GetMaxHealth() * Def->Magnitude;
+		Heal(Amount);
+		NextDraughtTime = Now + BabelConsumables::DraughtCooldown;
+		AddBuff(Def->Buff); // stamina, or a lingering effect (honeyed wine)
+		Popup(FString::Printf(TEXT("+%.0f"), Amount), Def->Name.ToString(), FLinearColor(0.85f, 0.2f, 0.2f));
+		FlashHit(FLinearColor(1.f, 0.25f, 0.2f) * 2.f, 0.2f);
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::BuffCast, GetActorLocation(), 0.8f);
+		break;
+	}
+	case EBabelConsumableKind::Elixir:
+		AddBuff(Def->Buff);
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::BuffCast, GetActorLocation());
+		break;
+	case EBabelConsumableKind::Throw:
+	{
+		// Smashed at your feet: no wind-up, so it's an answer, not a commitment.
+		const float HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		const FVector Feet = GetActorLocation() - FVector(0.f, 0.f, HalfHeight - 2.f);
+		FireMoveHit(Def->Burst, Feet, GetActorRotation().Yaw, 0.08f, /*Slot*/ -2);
+		ProceduralAnim->Strike(GetActorForwardVector(), 0.8f);
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::Explosion, GetActorLocation());
+		Popup(Def->Name.ToString().ToUpper(), FString(), FLinearColor(1.f, 0.6f, 0.3f));
+		break;
+	}
+	case EBabelConsumableKind::Wrath:
+		AddWrath(Def->Magnitude);
+		Popup(FString::Printf(TEXT("+%.0f WRATH"), Def->Magnitude), FString(), FLinearColor(1.f, 0.35f, 0.1f));
+		break;
+	case EBabelConsumableKind::Ward:
+	default:
+		Popup(TEXT("IT WAITS"), TEXT("it saves you when you'd fall"), FLinearColor(1.f, 0.7f, 0.35f));
+		return false;
+	}
+	Build->TakeConsumable(ConsumableId);
+	return true;
 }
 
 void ABabelCharacter::Popup(const FString& Headline, const FString& Sub, const FLinearColor& Color)

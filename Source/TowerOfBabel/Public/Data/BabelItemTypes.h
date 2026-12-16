@@ -71,7 +71,12 @@ enum class EBabelSetId : uint8
 	SeraphsVigil,      // angelic
 	InfernalContract,  // demonic
 	AncestorsBreath,   // spirit
-	ZigguratBronze     // culture
+	ZigguratBronze,    // culture
+	// Data-driven sets (Data/BabelSets): bonuses are passives, each set sits between two stats.
+	KilnwrightRegalia, // STR + INT, demonic: fire and quakes
+	LapisChoir,        // INT + LUCK, angelic: skills and echoes
+	FoxgloveSilks,     // DEX + LUCK, spirit: speed, bleeds and arcs
+	UsurersFinery      // LUCK + STR, culture: gold, bounties and crits
 };
 
 UENUM(BlueprintType)

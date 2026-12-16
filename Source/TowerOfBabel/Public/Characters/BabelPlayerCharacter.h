@@ -102,6 +102,10 @@ protected:
 	void ReleaseSpellKey(int32 Key);
 	void OnToggleManual(const FInputActionValue& Value) { ToggleBook(0); }
 	void OnToggleGrimoire(const FInputActionValue& Value) { ToggleBook(1); }
+	/** H / gamepad A: drink a draught; with block held, use the selected belt item. At the Broker: sell. */
+	void OnPotion(const FInputActionValue& Value);
+	/** T: use the selected belt item. */
+	void OnBelt(const FInputActionValue& Value);
 	/** Open a book (0 manual, 1 grimoire), switch to it if the other is open, or close it. Pauses while open. */
 	void ToggleBook(int32 Book);
 
@@ -214,6 +218,14 @@ protected:
 	/** B: the grimoire. Fires while paused. */
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> GrimoireAction;
+
+	/** H / gamepad A: drink (sell at the Broker). */
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> PotionAction;
+
+	/** T: the belt. */
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> BeltAction;
 
 	/** Esc or P / Menu: pause. Fires while paused. */
 	UPROPERTY(EditAnywhere, Category = "Input")

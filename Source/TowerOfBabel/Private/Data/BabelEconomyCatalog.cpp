@@ -342,9 +342,9 @@ namespace BabelEconomy
 		return FMath::RoundToInt((40.f + 10.f * FloorIndex) * (1.f + GoldFindPct / 100.f));
 	}
 
-	int32 Interest(int32 Gold)
+	int32 Interest(int32 Gold, int32 Cap)
 	{
-		return FMath::Clamp(Gold / 10, 0, 8);
+		return FMath::Clamp(Gold / 10, 0, FMath::Max(0, Cap));
 	}
 
 	int32 TotalCost(FName TalismanId)

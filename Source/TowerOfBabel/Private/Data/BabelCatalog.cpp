@@ -1,4 +1,5 @@
 #include "Data/BabelCatalog.h"
+#include "Data/BabelSets.h"
 
 #define LOCTEXT_NAMESPACE "BabelCatalog"
 
@@ -451,6 +452,9 @@ namespace BabelCatalog
 			L.Add(MakeTrinket("TongueStoneShard", LOCTEXT("TongueStone", "Tongue-stone shard"), EBabelGearSlot::Relic, FBabelStatRequirement::Make(0, 0, 12), EBabelStat::Intelligence, 2, 0,
 				EBabelSetId::None, EBabelForce::Neutral, LOCTEXT("TongueStoneD", "A word of another tongue.")));
 
+			// ---- Hybrid sets with data-driven bonuses (Data/BabelSets) ----
+			BabelSets::AppendItems(L);
+
 			return L;
 		}();
 		return List;
@@ -707,7 +711,7 @@ namespace BabelCatalog
 		case EBabelSetId::ZigguratBronze:
 			return Pieces >= 4 ? TEXT("4: untrained armor penalties removed") : TEXT("2: +1 STR");
 		default:
-			return FString();
+			return BabelSets::BonusText(Set, Pieces);
 		}
 	}
 }

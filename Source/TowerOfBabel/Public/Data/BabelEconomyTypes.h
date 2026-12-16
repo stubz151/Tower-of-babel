@@ -64,7 +64,22 @@ enum class EBabelShopKind : uint8
 	Tome,      // +1 stat point (price rises each time)
 	Lesson,    // advance one of your skills
 	Blessing,  // an augment you qualify for
-	Ultimate   // learn (or swap to) an ultimate
+	Ultimate,  // learn (or swap to) an ultimate
+	Gear,      // a forged item on the arms rack (Data/BabelLoot)
+	Supply,    // a consumable for the belt (Data/BabelConsumables)
+	Relic,     // the vault's luxury shelf (Data/BabelVault)
+	BlindLot   // an unidentified item, paid for before you see it
+};
+
+/** Which shelf of the Broker an offer sits on (the shop screen draws one row per shelf). */
+UENUM(BlueprintType)
+enum class EBabelShelf : uint8
+{
+	Arms,      // forged gear and the blind lot
+	Talismans,
+	Supplies,  // draughts, elixirs, bombs
+	Services,  // tomes, lessons, blessings, ultimates, the physician
+	Vault      // one relic
 };
 
 USTRUCT(BlueprintType)
@@ -73,8 +88,9 @@ struct FBabelShopOffer
 	GENERATED_BODY()
 
 	UPROPERTY(BlueprintReadOnly, Category = "Shop") EBabelShopKind Kind = EBabelShopKind::Talisman;
-	/** Talisman, skill, augment or ultimate id. */
+	/** Talisman, skill, augment, ultimate, consumable or relic id; a forged item's Uid for gear and the blind lot. */
 	UPROPERTY(BlueprintReadOnly, Category = "Shop") FName Id;
+	UPROPERTY(BlueprintReadOnly, Category = "Shop") EBabelShelf Shelf = EBabelShelf::Talismans;
 	UPROPERTY(BlueprintReadOnly, Category = "Shop") int32 Price = 0;
 	UPROPERTY(BlueprintReadOnly, Category = "Shop") bool bSold = false;
 };
@@ -112,8 +128,8 @@ namespace BabelEconomy
 	TOWEROFBABEL_API int32 WaveBounty(int32 FloorIndex, float GoldFindPct);
 	TOWEROFBABEL_API int32 RivalBounty(int32 FloorIndex, float GoldFindPct);
 
-	/** Interest when you reach the Broker: 1 per 10 gold held, at most 8. Saving is a choice. */
-	TOWEROFBABEL_API int32 Interest(int32 Gold);
+	/** Interest when you reach the Broker: 1 per 10 gold held, at most Cap (8, raised by relics and sets). Saving is a choice. */
+	TOWEROFBABEL_API int32 Interest(int32 Gold, int32 Cap = 8);
 
 	/** Full price of a talisman from nothing (components + recipe). */
 	TOWEROFBABEL_API int32 TotalCost(FName TalismanId);
