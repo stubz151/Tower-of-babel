@@ -41,6 +41,9 @@
 ABabelGameMode::ABabelGameMode()
 {
 	DefaultPawnClass = ABabelPlayerCharacter::StaticClass();
+	// Ticks only to play moments in real time (slow motion must not stretch its own beat).
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = true;
 	HUDClass = ABabelHUD::StaticClass();
 	RivalClass = ABabelRivalCharacter::StaticClass();
 	EnemyClass = ABabelEnemyCharacter::StaticClass();
@@ -399,9 +402,19 @@ void ABabelGameMode::StartFloor()
 	Bark(EBabelBark::FloorStart);
 	Phase = EBabelRunPhase::Encounter;
 	NumWaves = Slice.bEnabled ? Slice.Waves : FMath::Max(1, WavesPerFloor + (FloorIndex >= 4 ? 1 : 0) + CurrentFloorMods.ExtraWaves);
-	Banner = FString::Printf(TEXT("%s  -  %s"), *GetFloorTitle(), *GetFloor().Rule.ToString());
 	ReportCombat(FString::Printf(TEXT("%s. %d waves, then a rival."), *GetFloorTitle(), NumWaves));
-	GetWorldTimerManager().SetTimer(PhaseTimer, this, &ABabelGameMode::SpawnWave, 1.5f, false);
+	if (bMoments)
+	{
+		// The title card carries the floor's name and rule; the first wave waits for the camera to settle.
+		Banner.Reset();
+		PlayMoment(EBabelMoment::FloorIntro, GetFloorTitle(), GetFloor().Rule.ToString());
+		GetWorldTimerManager().SetTimer(PhaseTimer, this, &ABabelGameMode::SpawnWave, 2.8f, false);
+	}
+	else
+	{
+		Banner = FString::Printf(TEXT("%s  -  %s"), *GetFloorTitle(), *GetFloor().Rule.ToString());
+		GetWorldTimerManager().SetTimer(PhaseTimer, this, &ABabelGameMode::SpawnWave, 1.5f, false);
+	}
 }
 
 FVector ABabelGameMode::PickSpawnPoint()
@@ -844,6 +857,7 @@ void ABabelGameMode::OnEnemyDied(ABabelEnemyCharacter* Enemy)
 	{
 		++WaveIndex;
 		Banner = TEXT("WAVE CLEARED");
+		PlayMoment(EBabelMoment::WaveClear, Banner, FString::Printf(TEXT("%d of %d"), WaveIndex, NumWaves), Enemy);
 		GetWorldTimerManager().SetTimer(PhaseTimer, this, &ABabelGameMode::SpawnWave, WaveBreather, false);
 		return;
 	}
@@ -863,6 +877,7 @@ void ABabelGameMode::OnEnemyDied(ABabelEnemyCharacter* Enemy)
 		return;
 	}
 	Banner = TEXT("THE FLOOR FALLS SILENT.");
+	PlayMoment(EBabelMoment::WaveClear, TEXT("THE FLOOR FALLS SILENT"), TEXT("the rival is coming"), Enemy);
 	GetWorldTimerManager().SetTimer(PhaseTimer, this, &ABabelGameMode::BeginSkillShrine, 1.6f, false);
 }
 
@@ -1065,6 +1080,22 @@ void ABabelGameMode::SpawnRival()
 	CurrentRival = Rival;
 	ReportCombat(FString::Printf(TEXT("%s, level %d, steps forward."), *Rival->GetChampionName().ToString(),
 		Rival->GetBuild() ? Rival->GetBuild()->GetLevel() : 1));
+
+	// The entrance: the rival holds still while its name card plays, then the duel begins.
+	if (bMoments)
+	{
+		const FBabelChampionDef* Def = BabelCatalog::FindChampion(ChampionId);
+		const FString Sub = Def ? FString::Printf(TEXT("%s  -  %s"), *Def->Role.ToString(), *Def->Culture.ToString()) : FString();
+		PlayMoment(EBabelMoment::RivalEntrance, Rival->GetChampionName().ToString().ToUpper(), Sub, Rival);
+		if (ABabelAIController* HoldAI = Cast<ABabelAIController>(Rival->GetController()))
+		{
+			HoldAI->HoldFor(BabelMoments::Duration(EBabelMoment::RivalEntrance) * 0.6f);
+		}
+		if (const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(this, 0))
+		{
+			Rival->SetActorRotation((PlayerPawn->GetActorLocation() - Rival->GetActorLocation()).GetSafeNormal2D().Rotation());
+		}
+	}
 }
 
 void ABabelGameMode::OnChampionDied(ABabelCharacter* Victim, ABabelCharacter* Killer)
@@ -1085,6 +1116,7 @@ void ABabelGameMode::OnChampionDied(ABabelCharacter* Victim, ABabelCharacter* Ki
 		ReportCombat(Banner);
 		Bark(EBabelBark::Death);
 		RecordRunEnd(false, Killer);
+		PlayMoment(EBabelMoment::Fallen, FString(), FString(), Victim);
 		return;
 	}
 
@@ -1095,6 +1127,7 @@ void ABabelGameMode::OnChampionDied(ABabelCharacter* Victim, ABabelCharacter* Ki
 	}
 
 	Victim->SetLifeSpan(4.f);
+	PlayMoment(EBabelMoment::FinishingBlow, FString(), FString(), Victim);
 	ReportCombat(FString::Printf(TEXT("%s falls."), *Victim->GetChampionName().ToString()));
 	Bark(EBabelBark::RivalBeaten);
 	GetWorldTimerManager().SetTimer(PhaseTimer, this, &ABabelGameMode::EndDuelWon, 1.5f, false);
@@ -1171,6 +1204,75 @@ void ABabelGameMode::WinRun()
 		: FString(TEXT("The Architect hears your tongue. The Tower is yours."));
 	RecordRunEnd(true, nullptr);
 	Bark(EBabelBark::Victory);
+	PlayMoment(EBabelMoment::Victory);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Moments
+
+void ABabelGameMode::PlayMoment(EBabelMoment Kind, const FString& Title, const FString& Subtitle, AActor* Focus)
+{
+	if (!bMoments && Kind != EBabelMoment::Fallen && Kind != EBabelMoment::Victory)
+	{
+		return;
+	}
+	// A wave clear never cuts off a bigger beat already playing.
+	if (Kind == EBabelMoment::WaveClear && IsMomentActive() && Moment.Kind != EBabelMoment::WaveClear)
+	{
+		return;
+	}
+	Moment.Kind = Kind;
+	Moment.StartReal = GetWorld()->GetRealTimeSeconds();
+	Moment.Title = Title;
+	Moment.Subtitle = Subtitle;
+	Moment.Focus = Focus;
+	if (Kind == EBabelMoment::FinishingBlow || Kind == EBabelMoment::WaveClear)
+	{
+		if (ABabelPlayerCharacter* Player = Cast<ABabelPlayerCharacter>(UGameplayStatics::GetPlayerPawn(this, 0)))
+		{
+			Player->AddTrauma(Kind == EBabelMoment::FinishingBlow ? 0.55f : 0.3f);
+		}
+	}
+	if (Kind == EBabelMoment::FinishingBlow)
+	{
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::CritSting, Focus ? Focus->GetActorLocation() : FVector::ZeroVector, 1.2f);
+	}
+}
+
+float ABabelGameMode::GetMomentElapsed() const
+{
+	return Moment.Elapsed(GetWorld()->GetRealTimeSeconds());
+}
+
+bool ABabelGameMode::IsMomentActive() const
+{
+	return Moment.IsActive(GetWorld()->GetRealTimeSeconds());
+}
+
+bool ABabelGameMode::IsMomentLockingInput() const
+{
+	return IsMomentActive() && BabelMoments::LocksInput(Moment.Kind, GetMomentElapsed());
+}
+
+void ABabelGameMode::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (Moment.Kind == EBabelMoment::None)
+	{
+		return;
+	}
+	const float T = GetMomentElapsed();
+	const float Want = IsMomentActive() ? BabelMoments::Dilation(Moment.Kind, T) : 1.f;
+	if (Want < 0.999f)
+	{
+		UGameplayStatics::SetGlobalTimeDilation(this, Want);
+		bMomentOwnsDilation = true;
+	}
+	else if (bMomentOwnsDilation)
+	{
+		UGameplayStatics::SetGlobalTimeDilation(this, 1.f);
+		bMomentOwnsDilation = false;
+	}
 }
 
 void ABabelGameMode::BeginArchitect()

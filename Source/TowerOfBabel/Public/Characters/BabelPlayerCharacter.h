@@ -265,6 +265,13 @@ private:
 	/** The boom's own pitch and lag (constructor or Blueprint), so the feel cvars fall back to what was authored. */
 	float BaseBoomPitch = -45.f;
 	float BaseLagSpeed = 8.f;
+	bool bBaseLagEnabled = true;
+	/** The arm length before moments scale it (moments are real-time curves, so they're applied on top). */
+	float CameraArmSmoothed = 1600.f;
+	/** Is the game holding input for a cinematic beat? */
+	bool IsInputHeldByMoment() const;
+	/** Moment camera: arm scale, focus pull and colour (applied every frame, real time). */
+	void ApplyMomentCamera(float& InOutArm, FVector& InOutOffset);
 	float PunchedDodgeTime = -100.f;
 	/** The stick, or the last held direction if it was let go within the grace window. */
 	FVector2D GetDodgeStick() const;

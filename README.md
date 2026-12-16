@@ -34,6 +34,19 @@ By default the game plays a **vertical slice**: Brawn, one floor (the Kilns), th
 - Every switch is on the game mode under **Babel | Slice** (`bShop`, `bMagic`, `bBoss` and so on).
 - Run the whole tower with `?Full` on the map URL (`open Duel?Full`), or untick **Slice → Enabled**. `?Slice` forces it back on.
 
+## Moments
+
+A few beats are staged like a film, then hand straight back to the fight:
+
+- **Floor intro.** Letterbox bars slide in, the camera settles from high above, and the floor's name and rule come up as a title card. The first wave waits for it.
+- **Wave clear.** The last enemy drops in slow motion, the camera leans in, and a WAVE CLEARED stamp lands.
+- **Rival entrance.** The camera frames the rival, which squares up and holds still while its name card slides in from the left.
+- **Finishing blow.** The killing blow on the rival plays in deep slow motion, with a punch-in and a sting.
+- **Fallen.** On death the colour drains and time drags before the run summary comes up.
+- **Victory.** A warm gold flush, then the camera breathes out.
+
+Input is held only for the first beat of the intro and the entrance. Everything runs on real time, so slow motion never stretches its own moment. Turn them off with **Babel | Feedback → Moments** on the game mode. The curves are in `Game/BabelMoments` (unit tested).
+
 ## Feel and debug tools
 
 All of these are console commands (`~`). They change the game live, so tuning needs no rebuild.
@@ -1107,6 +1120,7 @@ and they wait for you at the Summit one level stronger, until you win a climb an
 | `Animation/BabelProceduralAnimComponent` | Spring-driven lean, bob, anticipation, strike stretch, flinch, stagger wobble, topple |
 | `Animation/BabelAnimNotifyState_GrantTag` | Montage window that grants a tag: hyper armor, i-frames, parry frames on exact frames |
 | `Game/BabelArena` | Kilns arena: greybox shapes, optional real materials, meshes and Niagara fire, smoke and embers, flickering fire lights, fog |
+| `Game/BabelMoments` | Cinematic beats: intro, wave clear, rival entrance, finishing blow, death, victory (pure curves, unit tested) |
 | `Game/BabelSlice` | The vertical slice: one champion, one floor, an enemy pool, a rival and feature switches (unit tested) |
 | `Core/BabelFeel` | Feel console variables and presets: hit-stop, buffer, shake, camera, cancel windows, enemy wind-ups (unit tested) |
 | `Core/BabelPerf` | `stat Babel` scopes, scalability and Lumen presets, the perf report (unit tested) |

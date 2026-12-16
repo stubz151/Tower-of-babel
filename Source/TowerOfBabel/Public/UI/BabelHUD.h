@@ -52,6 +52,8 @@ private:
 	/** Dash pips, borrowed move, intrinsic readout and first-floor hints. */
 	void DrawFlow(ABabelCharacter* Champion, float SW, float SH);
 	void DrawRunEnd(float SW, float SH);
+	/** Letterbox, title cards and stamps for the game mode's current moment (Game/BabelMoments). */
+	void DrawMoment(float SW, float SH);
 	/** A full-width bar for a boss: name, phase pips, and the threshold notches you're racing to. */
 	void DrawBossBar(float SW, float SH);
 	void DrawPanel(float X, float Y, float W, float H);

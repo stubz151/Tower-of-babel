@@ -42,7 +42,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Babel|AI")
 	void SetDifficulty(float Difficulty);
 
+	/** Stand still and face the target for a while (a rival's entrance). Game seconds. */
+	void HoldFor(float Seconds);
+
 protected:
+	/** No decisions before this game time (HoldFor). */
+	float HoldUntil = -1.f;
+
 	UPROPERTY(EditAnywhere, Category = "Babel|AI")
 	float CircleDistance = 320.f;
 

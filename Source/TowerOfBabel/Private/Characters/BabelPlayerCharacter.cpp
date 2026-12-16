@@ -64,6 +64,8 @@ void ABabelPlayerCharacter::BeginPlay()
 		BaseArmLength = CameraBoom->TargetArmLength;
 		BaseBoomPitch = CameraBoom->GetRelativeRotation().Pitch;
 		BaseLagSpeed = CameraBoom->CameraLagSpeed;
+		CameraArmSmoothed = BaseArmLength;
+		bBaseLagEnabled = CameraBoom->bEnableCameraLag;
 	}
 }
 
@@ -283,7 +285,7 @@ void ABabelPlayerCharacter::OnMove(const FInputActionValue& Value)
 		LastHeldMoveInput = LastMoveInput;
 		LastHeldMoveTime = GetWorld()->GetTimeSeconds();
 	}
-	if (!CanMove() || LastMoveInput.IsNearlyZero())
+	if (!CanMove() || LastMoveInput.IsNearlyZero() || IsInputHeldByMoment())
 	{
 		return;
 	}
@@ -319,7 +321,7 @@ void ABabelPlayerCharacter::OnHeavy(const FInputActionValue& Value)
 {
 	SetPendingCharge(FBabelChargeRelease());
 	// Free to move and trained in heavies: start the coil. Busy: a plain heavy, buffered as before.
-	if (CanMove() && CanHeavyAttack() && !IsDead())
+	if (CanMove() && CanHeavyAttack() && !IsDead() && !IsInputHeldByMoment())
 	{
 		bHeavyCharging = true;
 		HeavyChargeStart = GetWorld()->GetTimeSeconds();
@@ -663,8 +665,55 @@ void ABabelPlayerCharacter::OnToggleSheet(const FInputActionValue& Value)
 	}
 }
 
+bool ABabelPlayerCharacter::IsInputHeldByMoment() const
+{
+	const ABabelGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<ABabelGameMode>() : nullptr;
+	return GM && GM->IsMomentLockingInput();
+}
+
+void ABabelPlayerCharacter::ApplyMomentCamera(float& InOutArm, FVector& InOutOffset)
+{
+	const ABabelGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<ABabelGameMode>() : nullptr;
+	float Saturation = 1.f;
+	float Gold = 0.f;
+	bool bMoment = false;
+	if (GM && GM->IsMomentActive())
+	{
+		const FBabelMomentState& M = GM->GetMoment();
+		const float T = GM->GetMomentElapsed();
+		bMoment = true;
+		InOutArm *= BabelMoments::ArmScale(M.Kind, T);
+		if (const AActor* Focus = M.Focus.Get())
+		{
+			FVector Toward = Focus->GetActorLocation() - GetActorLocation();
+			Toward.Z = 0.f;
+			InOutOffset = FMath::Lerp(InOutOffset, Toward, BabelMoments::FocusPull(M.Kind, T));
+		}
+		Saturation = BabelMoments::Saturation(M.Kind, T);
+		Gold = BabelMoments::GoldFlush(M.Kind, T);
+	}
+	else if (GM && GM->GetMoment().Kind == EBabelMoment::Fallen)
+	{
+		// The drained colour stays under the run summary.
+		Saturation = BabelMoments::Saturation(EBabelMoment::Fallen, 100.f);
+		InOutArm *= BabelMoments::ArmScale(EBabelMoment::Fallen, BabelMoments::Duration(EBabelMoment::Fallen));
+	}
+	// Spring-arm lag runs on game time, so in deep slow motion it would drag the moment's framing behind.
+	CameraBoom->bEnableCameraLag = bBaseLagEnabled && !bMoment;
+
+	FPostProcessSettings& PP = Camera->PostProcessSettings;
+	PP.bOverride_ColorSaturation = !FMath::IsNearlyEqual(Saturation, 1.f, 0.002f);
+	PP.ColorSaturation = FVector4(Saturation, Saturation, Saturation, 1.f);
+	PP.bOverride_ColorGain = Gold > 0.002f;
+	PP.ColorGain = FVector4(FMath::Lerp(1.f, 1.12f, Gold), FMath::Lerp(1.f, 1.03f, Gold), FMath::Lerp(1.f, 0.86f, Gold), 1.f);
+}
+
 bool ABabelPlayerCharacter::TryAction(EBabelBufferedAction Action)
 {
+	if (IsInputHeldByMoment())
+	{
+		return false; // buffered: it comes out the moment the beat lets go
+	}
 	// A technique is moving the body: everything waits in the buffer until it lands.
 	if (GetDiscipline() && GetDiscipline()->IsBusy())
 	{
@@ -802,7 +851,7 @@ void ABabelPlayerCharacter::UpdateCamera(float DeltaSeconds)
 	const float SpeedFrac = WalkSpeed > 0.f ? GetVelocity().Size2D() / WalkSpeed : 0.f;
 	// Live feel tuning (Core/BabelFeel): distance, pitch and lag can be changed from the console while playing.
 	const float ArmBase = BabelFeel::CameraDistance(BaseArmLength);
-	CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, ArmBase * BabelMoveFeel::ArmScale(SpeedFrac), DeltaSeconds, 1.5f);
+	CameraArmSmoothed = FMath::FInterpTo(CameraArmSmoothed, ArmBase * BabelMoveFeel::ArmScale(SpeedFrac), DeltaSeconds, 1.5f);
 	CameraBoom->CameraLagSpeed = BabelFeel::CameraLag(BaseLagSpeed);
 	const FRotator BoomRot = CameraBoom->GetRelativeRotation();
 	const float WantPitch = BabelFeel::CameraPitch(BaseBoomPitch);
@@ -823,7 +872,12 @@ void ABabelPlayerCharacter::UpdateCamera(float DeltaSeconds)
 	FovPunch = FMath::FInterpTo(FovPunch, 0.f, RealDelta, 4.f);
 	Camera->SetFieldOfView(BaseFov - FovPunch);
 	FramingOffset = FMath::VInterpTo(FramingOffset, DesiredFraming, DeltaSeconds, 3.f);
-	CameraBoom->TargetOffset = FramingOffset;
+	// Moments (intros, finishing blows) lay their real-time framing over the live camera.
+	float Arm = CameraArmSmoothed;
+	FVector Offset = FramingOffset;
+	ApplyMomentCamera(Arm, Offset);
+	CameraBoom->TargetArmLength = Arm;
+	CameraBoom->TargetOffset = Offset;
 
 	// Trauma shake: Perlin noise, strength = trauma^2.
 	ShakeTime += DeltaSeconds;

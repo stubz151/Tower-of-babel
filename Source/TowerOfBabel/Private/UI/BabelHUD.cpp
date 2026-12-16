@@ -170,7 +170,8 @@ void ABabelHUD::DrawCombatLog(float SW, float SH)
 		DrawText(Line.Text.Left(90), FLinearColor(Bone.R, Bone.G, Bone.B, 0.75f), SW - 620.f, Y, GEngine->GetSmallFont());
 		Y += 16.f;
 	}
-	if (!GM->GetBanner().IsEmpty() && (GM->GetPhase() == EBabelRunPhase::Duel || GM->GetPhase() == EBabelRunPhase::Encounter))
+	const bool bMomentTitle = GM->IsMomentActive() && BabelMoments::TitleAlpha(GM->GetMoment().Kind, GM->GetMomentElapsed()) > 0.f;
+	if (!bMomentTitle && !GM->GetBanner().IsEmpty() && (GM->GetPhase() == EBabelRunPhase::Duel || GM->GetPhase() == EBabelRunPhase::Encounter))
 	{
 		DrawCentered(GM->GetBanner(), Gold, SW * 0.5f, SH * 0.24f, GEngine->GetMediumFont());
 	}
@@ -440,7 +441,11 @@ void ABabelHUD::DrawHUD()
 			break;
 		case EBabelRunPhase::RunOver:
 		case EBabelRunPhase::Victory:
-			DrawRunEnd(SW, SH);
+			// Let the fall (or the win) land before the numbers come up.
+			if (!GM->IsMomentActive() || GM->GetMomentElapsed() > 1.4f)
+			{
+				DrawRunEnd(SW, SH);
+			}
 			break;
 		case EBabelRunPhase::ChampionSelect:
 			DrawChampionSelect(SW, SH);
@@ -466,6 +471,8 @@ void ABabelHUD::DrawHUD()
 			}
 		}
 	}
+
+	DrawMoment(SW, SH);
 
 	// babel.ShowFeel: the live tuning values and what the frame is doing, top left.
 	if (BabelFeel::ShowOverlay())
@@ -2954,5 +2961,90 @@ void ABabelHUD::DrawBelt(ABabelCharacter* Champion, float SW, float SH)
 	{
 		const FBabelConsumableDef* Def = BabelConsumables::Find(Build->GetBelt()[Selected].Id);
 		DrawText(FString::Printf(TEXT("H draught   T %s   R next"), Def ? *Def->Name.ToString() : TEXT("")), Dim, X0, Y0 - 18.f, GEngine->GetSmallFont());
+	}
+}
+
+void ABabelHUD::DrawMoment(float SW, float SH)
+{
+	const ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>();
+	if (!GM || GM->GetMoment().Kind == EBabelMoment::None)
+	{
+		return;
+	}
+	const FBabelMomentState& M = GM->GetMoment();
+	const float T = GM->GetMomentElapsed();
+	const bool bActive = GM->IsMomentActive();
+
+	// Letterbox: two black bars that slide in from the edges.
+	const float Bars = bActive ? BabelMoments::Letterbox(M.Kind, T) : (M.Kind == EBabelMoment::Fallen ? 1.f : 0.f);
+	if (Bars > 0.f)
+	{
+		const float BarH = SH * 0.115f * Bars;
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 1.f), 0.f, 0.f, SW, BarH);
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 1.f), 0.f, SH - BarH, SW, BarH);
+	}
+	if (!bActive)
+	{
+		return;
+	}
+
+	const float A = BabelMoments::TitleAlpha(M.Kind, T);
+	if (A <= 0.f || M.Title.IsEmpty())
+	{
+		return;
+	}
+	UFont* Big = GEngine->GetLargeFont();
+	UFont* Small = GEngine->GetSmallFont();
+	const FLinearColor TitleCol(Gold.R, Gold.G, Gold.B, A);
+	const FLinearColor SubCol(Bone.R, Bone.G, Bone.B, A * 0.9f);
+	const FLinearColor Shade(0.f, 0.f, 0.f, 0.55f * A);
+
+	switch (M.Kind)
+	{
+	case EBabelMoment::FloorIntro:
+	{
+		// Centred card: the floor's name, a gold rule that draws outward, the rule of the floor beneath.
+		const float CY = SH * 0.36f;
+		const float Rise = (1.f - BabelMoments::EaseOutCubic(FMath::Clamp((T - 0.5f) / 0.6f, 0.f, 1.f))) * 18.f;
+		const float Scale = 1.6f;
+		float W = 0.f, H = 0.f;
+		GetTextSize(M.Title, W, H, Big, Scale);
+		DrawRect(Shade, SW * 0.5f - W * 0.5f - 60.f, CY - 16.f + Rise, W + 120.f, H + 64.f);
+		DrawCentered(M.Title, TitleCol, SW * 0.5f, CY + Rise, Big, Scale);
+		const float RuleW = (W + 80.f) * BabelMoments::EaseOutCubic(FMath::Clamp((T - 0.7f) / 0.5f, 0.f, 1.f));
+		DrawRect(TitleCol, SW * 0.5f - RuleW * 0.5f, CY + H + 8.f + Rise, RuleW, 2.f);
+		DrawCentered(M.Subtitle, SubCol, SW * 0.5f, CY + H + 18.f + Rise, Small, 1.2f);
+		break;
+	}
+	case EBabelMoment::RivalEntrance:
+	{
+		// Name card low on the left, sliding in, with a coloured slash behind it.
+		const float Slide = (1.f - BabelMoments::EaseOutCubic(FMath::Clamp((T - 0.4f) / 0.45f, 0.f, 1.f))) * -260.f;
+		const float X = SW * 0.07f + Slide;
+		const float Y = SH * 0.66f;
+		const float Scale = 1.8f;
+		float W = 0.f, H = 0.f;
+		GetTextSize(M.Title, W, H, Big, Scale);
+		DrawRect(FLinearColor(Ember.R * 0.5f, Ember.G * 0.3f, Ember.B * 0.2f, 0.75f * A), X - 24.f, Y - 10.f, W + 90.f, H + 46.f);
+		DrawRect(FLinearColor(Ember.R, Ember.G, Ember.B, A), X - 24.f, Y - 10.f, 5.f, H + 46.f);
+		DrawText(M.Title, TitleCol, X, Y, Big, Scale);
+		DrawText(M.Subtitle, SubCol, X + 2.f, Y + H + 6.f, Small, 1.15f);
+		DrawText(TEXT("RIVAL"), FLinearColor(Ember.R, Ember.G, Ember.B, A), X + 2.f, Y - 26.f, Small, 1.1f);
+		break;
+	}
+	case EBabelMoment::WaveClear:
+	{
+		// A stamp: slams in big, settles, fades.
+		const float Scale = 1.3f * BabelMoments::StampScale(T - 0.15f);
+		const float CY = SH * 0.27f;
+		float W = 0.f, H = 0.f;
+		GetTextSize(M.Title, W, H, Big, Scale);
+		DrawRect(Shade, SW * 0.5f - W * 0.5f - 40.f, CY - 10.f, W + 80.f, H + 40.f);
+		DrawCentered(M.Title, TitleCol, SW * 0.5f, CY, Big, Scale);
+		DrawCentered(M.Subtitle, SubCol, SW * 0.5f, CY + H + 4.f, Small);
+		break;
+	}
+	default:
+		break;
 	}
 }

@@ -10,6 +10,12 @@ ABabelAIController::ABabelAIController()
 	PrimaryActorTick.bCanEverTick = true;
 }
 
+void ABabelAIController::HoldFor(float Seconds)
+{
+	HoldUntil = GetWorld()->GetTimeSeconds() + FMath::Max(0.f, Seconds);
+	ScheduleNextThink(1.f);
+}
+
 void ABabelAIController::SetDifficulty(float Difficulty)
 {
 	const float D = FMath::Clamp(Difficulty, 0.f, 1.f);
@@ -198,6 +204,12 @@ void ABabelAIController::Tick(float DeltaSeconds)
 
 	const float Now = GetWorld()->GetTimeSeconds();
 	const FVector ToFoe = Foe->GetActorLocation() - Self->GetActorLocation();
+	if (Now < HoldUntil)
+	{
+		// Squared up for the entrance: face them, don't move.
+		Self->SetActorRotation(FMath::RInterpTo(Self->GetActorRotation(), ToFoe.GetSafeNormal2D().Rotation(), DeltaSeconds, 6.f));
+		return;
+	}
 	const float Dist = ToFoe.Size2D();
 	const FVector Dir = ToFoe.GetSafeNormal2D();
 	const float StaminaFrac = Self->GetStamina() / FMath::Max(1.f, Self->GetMaxStamina());

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Game/BabelCoach.h"
 #include "Game/BabelSlice.h"
+#include "Game/BabelMoments.h"
 #include "GameFramework/GameModeBase.h"
 #include "Game/BabelPaths.h"
 #include "Game/BabelBarks.h"
@@ -174,6 +175,15 @@ public:
 	virtual APawn* SpawnDefaultPawnAtTransform_Implementation(AController* NewPlayer, const FTransform& SpawnTransform) override;
 	virtual void InitGameState() override;
 	virtual void StartPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+
+	/** The cinematic beat in play (Game/BabelMoments): the player camera and the HUD read it. */
+	const FBabelMomentState& GetMoment() const { return Moment; }
+	float GetMomentElapsed() const;
+	bool IsMomentActive() const;
+	/** True during the opening beat of a floor intro or a rival entrance: the player's input waits. */
+	bool IsMomentLockingInput() const;
+	void PlayMoment(EBabelMoment Kind, const FString& Title = FString(), const FString& Subtitle = FString(), AActor* Focus = nullptr);
 	virtual void RestartPlayer(AController* NewPlayer) override;
 
 	// ---- Combat reporting (HUD reads these) ----
@@ -402,6 +412,14 @@ protected:
 	/** The vertical slice (Game/BabelSlice): on by default; "?Full=1" plays the whole climb. */
 	UPROPERTY(EditAnywhere, Category = "Babel|Slice")
 	FBabelSliceConfig Slice;
+
+	/** Cinematic beats on (floor intros, wave-clear slow motion, rival entrances, finishing blows). */
+	UPROPERTY(EditAnywhere, Category = "Babel|Feedback")
+	bool bMoments = true;
+
+	FBabelMomentState Moment;
+	/** The moment set global time dilation and must hand it back. */
+	bool bMomentOwnsDilation = false;
 
 	UPROPERTY(EditAnywhere, Category = "Babel")
 	float PopupLifetime = 1.4f;
