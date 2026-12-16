@@ -615,6 +615,11 @@ void ABabelPlayerCharacter::OnPotion(const FInputActionValue& Value)
 		GM->ShopSellCurrent();
 		return;
 	}
+	if (GM && GM->IsPauseMenuOpen())
+	{
+		GM->SetCoachEnabled(!GM->IsCoachEnabled()); // H on the pause menu: tips on or off
+		return;
+	}
 	if (UGameplayStatics::IsGamePaused(this) || (GM && GM->GetPhase() == EBabelRunPhase::Reward))
 	{
 		return;

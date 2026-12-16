@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Game/BabelCoach.h"
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
 #include "Game/BabelPaths.h"
@@ -182,6 +183,13 @@ public:
 	const TArray<FBabelCombatLogLine>& GetCombatLog() const { return CombatLog; }
 	const TArray<FBabelHitPopup>& GetHitPopups() const { return HitPopups; }
 	const FString& GetBanner() const { return Banner; }
+
+	// ---- The demo coach (Game/BabelCoach): one tip, once, when a system first matters ----
+	void OfferTip(EBabelTip Tip);
+	FString GetCoachText() const { return Coach.GetCurrentText(); }
+	float GetCoachAlpha() const;
+	void SetCoachEnabled(bool bOn) { Coach.bEnabled = bOn; }
+	bool IsCoachEnabled() const { return Coach.bEnabled; }
 
 	// ---- Run state ----
 	UFUNCTION(BlueprintPure, Category = "Babel|Run")
@@ -525,6 +533,10 @@ private:
 	TArray<FName> PendingIds;
 	float NextReinforceTime = 0.f;
 	FTimerHandle DirectorTimer;
+	FTimerHandle CoachTimer;
+	FBabelCoach Coach;
+	/** Watches for the moments the coach speaks about (fields, enemy ground, low health, the Broker, ...). */
+	void TickCoach();
 	TArray<TWeakObjectPtr<ABabelEnemyCharacter>> AliveEnemies;
 	TArray<TWeakObjectPtr<AActor>> AttackTokens;
 };

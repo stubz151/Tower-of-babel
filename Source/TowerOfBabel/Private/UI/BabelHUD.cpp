@@ -275,6 +275,7 @@ void ABabelHUD::DrawHUD()
 			const float SkillW = 150.f;
 			const float SkillX = SW * 0.5f - SkillW * BabelSkills::MaxSlots * 0.5f;
 			const float SkillY = BarY - 100.f;
+			const EBabelComboField Underfoot = PlayerChar->GetComboFieldUnderfoot();
 			for (int32 i = 0; i < BabelSkills::MaxSlots; ++i)
 			{
 				const float X = SkillX + i * SkillW + 2.f;
@@ -302,6 +303,20 @@ void ABabelHUD::DrawHUD()
 				if (Learned && Learned->Rune != INDEX_NONE)
 				{
 					DrawRect(Gold, X, SkillY + 27.f, SkillW - 4.f, 3.f); // runed skills get a gold underline
+				}
+				// Combo fields: a tab in the field's colour on skills that lay one; standing in a field, every ready
+				// finisher lights up with the combo it would make right now.
+				const EBabelComboField Lays = BabelCombo::FieldForMove(*Move);
+				if (Lays != EBabelComboField::None)
+				{
+					DrawRect(BabelCombo::FieldColor(Lays), X, SkillY, 5.f, 30.f);
+				}
+				const FBabelComboResult ComboNow = BabelCombo::Resolve(Underfoot, BabelCombo::FinisherForMove(*Move));
+				if (ComboNow.IsValid() && bReady)
+				{
+					const FLinearColor FieldC = BabelCombo::FieldColor(Underfoot);
+					DrawRect(FieldC, X, SkillY - 3.f, SkillW - 4.f, 3.f);
+					DrawCentered(ComboNow.Name.ToUpper(), FieldC, X + SkillW * 0.5f - 2.f, SkillY - 34.f, GEngine->GetSmallFont(), 0.8f);
 				}
 				// MOBA verbs: banked charges as pips, an open recast as a draining bar and the next part's number.
 				const int32 Charges = PlayerChar->GetSkillCharges(i);
@@ -428,6 +443,19 @@ void ABabelHUD::DrawHUD()
 		if (GM->IsPauseMenuOpen())
 		{
 			DrawPauseMenu(SW, SH);
+		}
+		else
+		{
+			// The coach: one tip at a time, on a dark band above the skill bar, fading in and out.
+			const FString Tip = GM->GetCoachText();
+			const float TipAlpha = GM->GetCoachAlpha();
+			if (!Tip.IsEmpty() && TipAlpha > 0.f)
+			{
+				const float TipY = SH * 0.66f;
+				DrawRect(FLinearColor(0.02f, 0.02f, 0.03f, 0.72f * TipAlpha), SW * 0.5f - 460.f, TipY - 8.f, 920.f, 34.f);
+				DrawRect(FLinearColor(Gold.R, Gold.G, Gold.B, TipAlpha), SW * 0.5f - 460.f, TipY - 8.f, 3.f, 34.f);
+				DrawCentered(Tip, FLinearColor(Bone.R, Bone.G, Bone.B, TipAlpha), SW * 0.5f, TipY, GEngine->GetSmallFont());
+			}
 		}
 	}
 
@@ -1598,6 +1626,31 @@ void ABabelHUD::DrawReward(ABabelCharacter* Champion, float SW, float SH)
 					Footer += FString::Printf(TEXT("  -  MASTERY: choose 1 of %d"), Offers);
 				}
 			}
+			// Combo fields: what part this skill plays, and the combo it makes with what's already on your bar.
+			const FString ComboRole = BabelCombo::DescribeMoveRole(Preview);
+			if (!ComboRole.IsEmpty())
+			{
+				Footer += FString::Printf(TEXT("  -  %s"), *ComboRole);
+			}
+			TArray<FString> Pairs;
+			for (const FBabelLearnedSkill& Other : Build->GetSkills())
+			{
+				if (Other.Id == Id)
+				{
+					continue;
+				}
+				FBabelWeaponArt OtherMove;
+				BabelSkills::BuildMove(Other, OtherMove);
+				const FString Pair = BabelCombo::PairName(Preview, OtherMove);
+				if (!Pair.IsEmpty())
+				{
+					Pairs.Add(FString::Printf(TEXT("%s with %s"), *Pair.ToUpper(), *OtherMove.Name.ToString()));
+				}
+			}
+			if (Pairs.Num())
+			{
+				Footer += FString::Printf(TEXT("  -  COMBOS: %s"), *FString::Join(Pairs, TEXT(", ")));
+			}
 			Lines2.Add(Known ? Footer : FString::Printf(TEXT("NEW  %s"), *Footer));
 			Colors.Add(Known ? Bone : BabelAttunement::Color(Def->School));
 		}
@@ -2150,6 +2203,11 @@ void ABabelHUD::DrawPauseMenu(float SW, float SH)
 	{
 		DrawCentered(Line, Bone, SW * 0.5f, Y, GEngine->GetMediumFont());
 		Y += 30.f;
+	}
+	if (const ABabelGameMode* PauseGM = GetWorld()->GetAuthGameMode<ABabelGameMode>())
+	{
+		DrawCentered(FString::Printf(TEXT("[H] Tips: %s"), PauseGM->IsCoachEnabled() ? TEXT("on") : TEXT("off")), Dim, SW * 0.5f, Y, GEngine->GetSmallFont());
+		Y += 24.f;
 	}
 	// The whole control scheme in one place.
 	Y += 20.f;

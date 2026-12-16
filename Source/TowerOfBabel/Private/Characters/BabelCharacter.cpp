@@ -935,6 +935,7 @@ bool ABabelCharacter::TryDodge(FVector WorldDirection)
 		}
 		LastDodgeStartTime = GetWorld()->GetTimeSeconds();
 		DodgeStartLocation = GetActorLocation();
+		TryComboStep();
 		bPerfectDodgeSpent = false;
 		UBabelAudioSubsystem::Play(this, PendingDodgeShape.Kind == EBabelDodgeKind::Roll ? EBabelSoundCue::DodgeRoll : EBabelSoundCue::DodgeStep,
 			GetActorLocation());
@@ -1736,7 +1737,26 @@ bool ABabelCharacter::TryComboFinisher(FBabelWeaponArt& Move, const FVector& At,
 	Move.Hit.Knockback *= R.KnockbackScale;
 	OutExtraBurst = R.ExtraBurstRadius;
 
-	// Pay the caster.
+	ApplyComboPayout(R);
+
+	// Say it loud: a combo is a reward for planning, it should feel like one.
+	Popup(FString::Printf(TEXT("COMBO: %s"), *R.Name.ToUpper()), FString::Printf(TEXT("%s field"), *BabelCombo::FieldName(R.Field)),
+		BabelCombo::FieldColor(R.Field));
+	UBabelAudioSubsystem::Play(this, EBabelSoundCue::CritSting, Where, 1.1f);
+	StartHitStop(HitStopDuration * 0.8f);
+	++CombosLanded;
+	if (IsPlayerControlled())
+	{
+		if (ABabelGameMode* ComboGM = GetWorld()->GetAuthGameMode<ABabelGameMode>())
+		{
+			ComboGM->OfferTip(EBabelTip::FirstCombo);
+		}
+	}
+	return true;
+}
+
+void ABabelCharacter::ApplyComboPayout(const FBabelComboResult& R)
+{
 	if (R.HealFraction > 0.f)
 	{
 		Heal(GetMaxHealth() * R.HealFraction);
@@ -1754,13 +1774,25 @@ bool ABabelCharacter::TryComboFinisher(FBabelWeaponArt& Move, const FVector& At,
 		Buff.LifestealPct = R.BuffLifestealPct;
 		AddBuff(Buff);
 	}
+}
 
-	// Say it loud: a combo is a reward for planning, it should feel like one.
-	Popup(FString::Printf(TEXT("COMBO: %s"), *R.Name.ToUpper()), FString::Printf(TEXT("%s field"), *BabelCombo::FieldName(R.Field)),
-		BabelCombo::FieldColor(R.Field));
-	UBabelAudioSubsystem::Play(this, EBabelSoundCue::CritSting, Where, 1.1f);
-	StartHitStop(HitStopDuration * 0.8f);
-	return true;
+void ABabelCharacter::TryComboStep()
+{
+	// Dashing out of your own field: the ground gives you a step to take with you. Movement is part of the rotation.
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (Now - LastComboStepTime < BabelCombo::StepCooldown)
+	{
+		return;
+	}
+	const EBabelComboField Field = GetComboFieldUnderfoot();
+	const FBabelComboResult R = BabelCombo::ResolveStep(Field);
+	if (!R.IsValid())
+	{
+		return;
+	}
+	LastComboStepTime = Now;
+	ApplyComboPayout(R);
+	Popup(R.Name.ToUpper(), FString(), BabelCombo::FieldColor(Field) * 0.9f);
 }
 
 void ABabelCharacter::FireMoveHit(const FBabelWeaponArt& InMove, const FVector& At, float Yaw, float FillTime, int32 Slot)
@@ -1824,9 +1856,7 @@ void ABabelCharacter::FireMoveHit(const FBabelWeaponArt& InMove, const FVector& 
 	if (Move.LingerSeconds > 0.f)
 	{
 		// The field this ground holds: named on the move, else healing ground is light, else the hit decides.
-		const bool bHeals = Move.HealPerHit > 0.f || Move.Buff.HealOnCast > 0.f;
-		const EBabelComboField Field = Move.Field != EBabelComboField::None ? Move.Field : BabelCombo::FieldFromHit(Move.Hit, bHeals);
-		T->SetComboField(Field);
+		T->SetComboField(BabelCombo::FieldForMove(Move));
 	}
 	if (Move.ArmSeconds > 0.f && Spellbook)
 	{
@@ -3042,6 +3072,10 @@ void ABabelCharacter::HandleDodgedHit(const FBabelAttack& Attack)
 	FireLinkTrigger(EBabelLinkTrigger::PerfectDodge);
 	if (ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>())
 	{
+		if (IsPlayerControlled())
+		{
+			GM->OfferTip(EBabelTip::PerfectDodge);
+		}
 		GM->TriggerSlowMo(PerfectDodgeSlowMo, PerfectDodgeSlowMoSeconds);
 	}
 

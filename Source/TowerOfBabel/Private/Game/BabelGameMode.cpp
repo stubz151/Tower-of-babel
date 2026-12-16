@@ -148,6 +148,7 @@ void ABabelGameMode::RestartPlayer(AController* NewPlayer)
 void ABabelGameMode::StartPlay()
 {
 	Super::StartPlay();
+	GetWorldTimerManager().SetTimer(CoachTimer, this, &ABabelGameMode::TickCoach, 0.25f, true);
 
 	if (UBabelAudioSubsystem* Audio = GetWorld()->GetSubsystem<UBabelAudioSubsystem>())
 	{
@@ -1948,6 +1949,113 @@ void ABabelGameMode::RerollCurrent()
 	}
 	--RerollsLeft;
 	ReportCombat(FString::Printf(TEXT("Rerolled. %d left."), RerollsLeft));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The demo coach
+
+void ABabelGameMode::OfferTip(EBabelTip Tip)
+{
+	Coach.Offer(Tip, GetWorld()->GetRealTimeSeconds());
+}
+
+float ABabelGameMode::GetCoachAlpha() const
+{
+	return Coach.GetAlpha(GetWorld()->GetRealTimeSeconds());
+}
+
+void ABabelGameMode::TickCoach()
+{
+	// Real time: tips keep their pace through slow-mo and the reward screens.
+	const float Now = GetWorld()->GetRealTimeSeconds();
+	Coach.Tick(Now);
+	if (!Coach.bEnabled)
+	{
+		return;
+	}
+	ABabelCharacter* Player = GetPlayerChampion();
+	UBabelBuildComponent* Build = Player ? Player->GetBuild() : nullptr;
+	if (!Player || !Build || Player->IsDead())
+	{
+		return;
+	}
+
+	if (Player->GetComboFieldUnderfoot() != EBabelComboField::None)
+	{
+		Coach.Offer(EBabelTip::OwnField, Now);
+	}
+	for (const TWeakObjectPtr<ABabelTelegraphActor>& Weak : ABabelTelegraphActor::GetActive())
+	{
+		const ABabelTelegraphActor* T = Weak.Get();
+		if (!T || T->GetOwnerTeam() == Player->GetTeam() || T->IsEnvironmental())
+		{
+			continue;
+		}
+		if (T->IsComboFieldLive())
+		{
+			Coach.Offer(EBabelTip::EnemyField, Now);
+		}
+		else if (!T->HasDetonated() && (T->GetStyle() == EBabelTelegraphStyle::Danger || T->GetStyle() == EBabelTelegraphStyle::Unblockable))
+		{
+			Coach.Offer(EBabelTip::FirstTelegraph, Now);
+		}
+	}
+	if (Player->GetHealth() < Player->GetMaxHealth() * 0.35f && !Build->GetBestDraught().IsNone())
+	{
+		Coach.Offer(EBabelTip::LowHealth, Now);
+	}
+	if (!Build->GetLastOverflowNote().IsEmpty())
+	{
+		Coach.Offer(EBabelTip::BackpackFull, Now);
+	}
+	for (TActorIterator<ABabelEnemyCharacter> It(GetWorld()); It; ++It)
+	{
+		if (It->GetEnemyState() == EBabelEnemyState::PhaseShift)
+		{
+			Coach.Offer(EBabelTip::BossPhase, Now);
+		}
+	}
+
+	// The reward screens.
+	if (const FBabelRewardStep* Step = GetCurrentReward())
+	{
+		switch (Step->Kind)
+		{
+		case EBabelRewardKind::Shop:
+			Coach.Offer(EBabelTip::Broker, Now);
+			break;
+		case EBabelRewardKind::Augment:
+			for (const FName& Id : Step->Options)
+			{
+				if (BabelAugmentTree::Prerequisites(Id).Num() > 0 || BabelAugmentTree::Opens(Id).Num() > 0)
+				{
+					Coach.Offer(EBabelTip::AugmentTree, Now);
+				}
+			}
+			break;
+		case EBabelRewardKind::Skill:
+			for (const FName& Id : Step->Options)
+			{
+				FBabelLearnedSkill Offered;
+				Offered.Id = Id;
+				Offered.Rank = 1;
+				FBabelWeaponArt OfferedMove;
+				BabelSkills::BuildMove(Offered, OfferedMove);
+				for (const FBabelLearnedSkill& Owned : Build->GetSkills())
+				{
+					FBabelWeaponArt OwnedMove;
+					BabelSkills::BuildMove(Owned, OwnedMove);
+					if (Owned.Id != Id && !BabelCombo::PairName(OfferedMove, OwnedMove).IsEmpty())
+					{
+						Coach.Offer(EBabelTip::SkillCombo, Now);
+					}
+				}
+			}
+			break;
+		default:
+			break;
+		}
+	}
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

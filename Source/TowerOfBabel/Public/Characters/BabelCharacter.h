@@ -239,6 +239,8 @@ public:
 	void ShowPopup(const FString& Headline, const FString& Sub, const FLinearColor& Color) { Popup(Headline, Sub, Color); }
 	/** The element of the combo field you're standing in (your own team's or the floor's), for the HUD. */
 	EBabelComboField GetComboFieldUnderfoot() const;
+	/** Combos landed this run, for the run summary and the coach. */
+	int32 GetCombosLanded() const { return CombosLanded; }
 
 	// ---- Cast animation ----
 	/** The body language of the move being cast. */
@@ -518,6 +520,12 @@ protected:
 	 */
 	bool TryComboFinisher(FBabelWeaponArt& Move, const FVector& At, float& OutExtraBurst);
 	float LastComboTime = -100.f;
+	float LastComboStepTime = -100.f;
+	int32 CombosLanded = 0;
+	/** Heal and buff the caster from a combo or a step. */
+	void ApplyComboPayout(const FBabelComboResult& R);
+	/** A dash out of your own field (BabelCombo::ResolveStep). */
+	void TryComboStep();
 	void TickBuffs();
 	void ClearBuffs();
 	void UpdateWalkSpeed();

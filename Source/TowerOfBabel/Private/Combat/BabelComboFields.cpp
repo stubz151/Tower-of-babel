@@ -256,6 +256,70 @@ FBabelComboResult BabelCombo::Resolve(EBabelComboField Field, EBabelComboFinishe
 	return R;
 }
 
+EBabelComboField BabelCombo::FieldForMove(const FBabelWeaponArt& Move)
+{
+	if (Move.LingerSeconds <= 0.f)
+	{
+		return ComboFieldT::None;
+	}
+	if (Move.Field != ComboFieldT::None)
+	{
+		return Move.Field;
+	}
+	return FieldFromHit(Move.Hit, Move.HealPerHit > 0.f || Move.Buff.HealOnCast > 0.f);
+}
+
+EBabelComboFinisher BabelCombo::FinisherForMove(const FBabelWeaponArt& Move)
+{
+	return FinisherFor(Move.Kind, Move.UsesArea());
+}
+
+FString BabelCombo::DescribeMoveRole(const FBabelWeaponArt& Move)
+{
+	const EBabelComboField Field = FieldForMove(Move);
+	const EBabelComboFinisher Fin = FinisherForMove(Move);
+	static const TCHAR* FinNames[] = { TEXT(""), TEXT("burst"), TEXT("leap"), TEXT("volley"), TEXT("wave") };
+	const FString FinText = Fin == ComboFinT::None ? FString() : FString::Printf(TEXT("%s finisher"), FinNames[FMath::Clamp(int32(Fin), 0, 4)]);
+	if (Field != ComboFieldT::None && !FinText.IsEmpty())
+	{
+		return FString::Printf(TEXT("lays %s, %s"), *FieldName(Field), *FinText);
+	}
+	if (Field != ComboFieldT::None)
+	{
+		return FString::Printf(TEXT("lays a %s field"), *FieldName(Field));
+	}
+	return FinText;
+}
+
+FString BabelCombo::PairName(const FBabelWeaponArt& A, const FBabelWeaponArt& B)
+{
+	// A lays, B cashes; else the other way round.
+	FBabelComboResult R = Resolve(FieldForMove(A), FinisherForMove(B));
+	if (!R.IsValid())
+	{
+		R = Resolve(FieldForMove(B), FinisherForMove(A));
+	}
+	return R.IsValid() ? R.Name : FString();
+}
+
+FBabelComboResult BabelCombo::ResolveStep(EBabelComboField Field)
+{
+	FBabelComboResult R;
+	R.Field = Field;
+	R.Finisher = ComboFinT::Leap;
+	switch (Field)
+	{
+	case ComboFieldT::Fire: R.Name = TEXT("Ember Step"); R.BuffDuration = 3.f; R.BuffFlatDamage = 2; break;
+	case ComboFieldT::Frost: R.Name = TEXT("Rime Step"); R.BuffDuration = 3.f; R.BuffShield = 15.f; break;
+	case ComboFieldT::Storm: R.Name = TEXT("Static Step"); R.BuffDuration = 2.5f; R.BuffMoveSpeed = 1.25f; break;
+	case ComboFieldT::Shadow: R.Name = TEXT("Shade Step"); R.BuffDuration = 2.f; R.BuffDefense = 15.f; break;
+	case ComboFieldT::Light: R.Name = TEXT("Graced Step"); R.HealFraction = 0.03f; break;
+	case ComboFieldT::Venom: R.Name = TEXT("Viper Step"); R.BuffDuration = 3.f; R.BuffLifestealPct = 6.f; break;
+	default: R = FBabelComboResult(); break;
+	}
+	return R;
+}
+
 FBabelStatusApplication BabelCombo::EnemyInfusion(EBabelComboField Field)
 {
 	const EBabelStatus Status = ComboFieldStatus(Field);

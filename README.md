@@ -506,6 +506,14 @@ It is untouchable throughout and calls two Kiln Thralls. The last phase is a qua
 ring. The Summit's decrees keep coming during the fight. Floor guardians shift phase the same way.
 A full-width boss bar shows the phase notches and the attack being wound up.
 
+## The coach: tips when they matter
+
+No tutorial level. The first time a system matters, one short tip appears above the skill bar (Game/BabelCoach),
+once: the first red wind-up, the first perfect dodge, standing in your own field, enemy ground, low health with a
+draught on the belt, the first Broker, the first augment card with a prerequisite, the first skill card that combos
+with your bar, your first combo, the first boss phase change, and the first time a full pack sold something. One at
+a time, in real time (so slow-mo doesn't stretch them). H on the pause menu turns tips off.
+
 ## The augment tree: tiers and prerequisites
 
 Augments come in four tiers (Data/BabelAugmentTree). Commons point a build somewhere; **Rares** are the augments
@@ -541,6 +549,15 @@ the pair makes something new:
 So a two-skill bar already has a rotation in it: lay a field, then cash it. Fields glow their element's colour, and
 while you stand in one a line above your belt names what each kind of finisher would make of it. One combo per
 0.4 s. The floor's own ember pools are fire fields anyone can use.
+
+**Reading it in play.** Skills that lay a field carry a tab in its colour on the skill bar. Standing in a field,
+every ready finisher on the bar lights up in the field's colour with the combo it would make right now ("COMET").
+Skill cards at the shrine say what part a skill plays ("lays fire, burst finisher") and name the combos it makes
+with skills already on your bar ("COMBOS: COMET with Rampart Leap"), so choosing a skill is choosing a rotation.
+
+**Element steps.** Dash out of your own field and the ground goes with you for a moment (one every 2 s): Ember Step
+(+2 damage), Rime Step (a small shield), Static Step (+25% speed), Shade Step (+15 defense), Graced Step (heal 3%),
+Viper Step (6% lifesteal). Movement is part of the rotation: lay, step, cash.
 
 **Enemy ground.** Enemies leave fields too: a big status slam (circle or ring, 200 cm or wider) leaves its element on
 the floor for 2.5 s, at most one such attack per enemy. An enemy attacking out of its own side's ground picks the
@@ -1044,6 +1061,7 @@ and they wait for you at the Summit one level stronger, until you win a climb an
 | `Combat/BabelTelegraphActor` | Ground telegraph: fill, flash, land, linger as burning ground (and as a combo field) |
 | `Combat/BabelComboFields` | Combo fields: six elements of lingering ground, four finishers, the 24-combo table, enemy infusion and unmaking |
 | `Combat/BabelPhaseShift` | Boss phase change choreography: reel, rise, gather (rings), dive, roar |
+| `Game/BabelCoach` | One-time contextual tips, queued one at a time |
 | `Data/BabelAugmentTree` | Augment rarity tiers by floor and LUCK, augment prerequisites |
 | `Combat/BabelProjectile` | Readable projectiles: homing, dodge-through, block, parry, Mirror Ward reflect |
 | `Data/BabelEnemyTypes`, `BabelEnemyCatalog` | Enemy and attack data, the 24 enemies, wave rolling by threat budget, elite affixes |

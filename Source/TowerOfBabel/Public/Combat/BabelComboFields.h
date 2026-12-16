@@ -8,6 +8,7 @@
 
 class ABabelTelegraphActor;
 class UWorld;
+struct FBabelWeaponArt;
 enum class EBabelArtKind : uint8;
 
 /**
@@ -88,6 +89,24 @@ namespace BabelCombo
 
 	/** The 6 x 4 table. Always valid for a real field and finisher. */
 	TOWEROFBABEL_API FBabelComboResult Resolve(EBabelComboField Field, EBabelComboFinisher Finisher);
+
+	/** The field a move's lingering ground holds (None if it doesn't linger): the move's own Field, else Light for
+	 *  ground that heals, else what the hit says. FireMoveHit and the cards use the same rule. */
+	TOWEROFBABEL_API EBabelComboField FieldForMove(const FBabelWeaponArt& Move);
+
+	/** The finisher a move is (None for zones and plain war cries). */
+	TOWEROFBABEL_API EBabelComboFinisher FinisherForMove(const FBabelWeaponArt& Move);
+
+	/** "lays a fire field", "leap finisher", "lays frost, burst finisher", or empty. */
+	TOWEROFBABEL_API FString DescribeMoveRole(const FBabelWeaponArt& Move);
+
+	/** The combo two moves make together, either way round ("Comet"), or empty if they don't pair. */
+	TOWEROFBABEL_API FString PairName(const FBabelWeaponArt& A, const FBabelWeaponArt& B);
+
+	/** A dash out of your own field: a short step named for its element (buff only, no hit). */
+	TOWEROFBABEL_API FBabelComboResult ResolveStep(EBabelComboField Field);
+	/** Seconds between two element steps. */
+	constexpr float StepCooldown = 2.f;
 
 	/** What an enemy picks up by attacking from inside its own team's field: the field's status. */
 	TOWEROFBABEL_API FBabelStatusApplication EnemyInfusion(EBabelComboField Field);

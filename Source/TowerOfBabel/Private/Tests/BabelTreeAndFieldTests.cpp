@@ -3,6 +3,7 @@
 #include "Combat/BabelPhaseShift.h"
 #include "Combat/BabelWeaponArt.h"
 #include "Data/BabelAugmentTree.h"
+#include "Game/BabelCoach.h"
 #include "Data/BabelAugmentSlots.h"
 #include "Data/BabelCatalog.h"
 #include "Data/BabelEconomyCatalog.h"
@@ -196,6 +197,59 @@ bool FBabelPhaseShiftTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("the last phase is bigger"), BabelPhaseShift::TotalTime(true) > BabelPhaseShift::TotalTime(false));
 	TestTrue(TEXT("and throws another ring"), BabelPhaseShift::RingCount(true) > BabelPhaseShift::RingCount(false));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBabelComboRolesTest, "Babel.Combat.ComboFields.RolesAndSteps", BabelTreeTestFlags)
+bool FBabelComboRolesTest::RunTest(const FString& Parameters)
+{
+	FBabelWeaponArt Pool;
+	Pool.Kind = EBabelArtKind::Zone;
+	Pool.LingerSeconds = 3.f;
+	Pool.Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Burn, 0.5f);
+	FBabelWeaponArt Jump;
+	Jump.Kind = EBabelArtKind::Leap;
+	TestTrue(TEXT("a burning zone lays fire"), BabelCombo::FieldForMove(Pool) == EBabelComboField::Fire);
+	TestTrue(TEXT("a leap lays nothing"), BabelCombo::FieldForMove(Jump) == EBabelComboField::None);
+	TestEqual(TEXT("fire + leap is a comet, either way round"), BabelCombo::PairName(Pool, Jump), FString(TEXT("Comet")));
+	TestEqual(TEXT("...and the other way"), BabelCombo::PairName(Jump, Pool), FString(TEXT("Comet")));
+	TestTrue(TEXT("two leaps don't pair"), BabelCombo::PairName(Jump, Jump).IsEmpty());
+	TestFalse(TEXT("roles are described"), BabelCombo::DescribeMoveRole(Pool).IsEmpty());
+	FBabelWeaponArt Named = Jump;
+	Named.LingerSeconds = 2.f;
+	Named.Field = EBabelComboField::Storm;
+	TestTrue(TEXT("an authored field wins"), BabelCombo::FieldForMove(Named) == EBabelComboField::Storm);
+	for (uint8 F = uint8(EBabelComboField::Fire); F <= uint8(EBabelComboField::Venom); ++F)
+	{
+		const FBabelComboResult Step = BabelCombo::ResolveStep(static_cast<EBabelComboField>(F));
+		TestTrue(TEXT("every field gives a step"), Step.IsValid() && !Step.Name.IsEmpty() && (Step.HasBuff() || Step.HealFraction > 0.f));
+		TestTrue(TEXT("steps don't touch the hit"), !Step.AddStatus.IsSet() && Step.DamageScale == 1.f);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBabelCoachTest, "Babel.Game.CoachTipsOnceInTurn", BabelTreeTestFlags)
+bool FBabelCoachTest::RunTest(const FString& Parameters)
+{
+	FBabelCoach Coach;
+	Coach.Offer(EBabelTip::OwnField, 0.f);
+	TestFalse(TEXT("the first tip shows at once"), Coach.GetCurrentText().IsEmpty());
+	Coach.Tick(2.f);
+	TestFalse(TEXT("first tip shows"), Coach.GetCurrentText().IsEmpty());
+	Coach.Offer(EBabelTip::Broker, 2.5f);
+	TestEqual(TEXT("second tip waits"), Coach.NumQueued(), 1);
+	Coach.Offer(EBabelTip::OwnField, 3.f);
+	TestEqual(TEXT("a seen tip never repeats"), Coach.NumQueued(), 1);
+	Coach.Tick(2.f + FBabelCoach::ShowSeconds + 0.1f);
+	TestTrue(TEXT("a pause between tips"), Coach.GetCurrentText().IsEmpty());
+	Coach.Tick(2.f + FBabelCoach::ShowSeconds + FBabelCoach::GapSeconds + 0.2f);
+	TestEqual(TEXT("then the next"), Coach.GetCurrentText(), FBabelCoach::Text(EBabelTip::Broker));
+	Coach.bEnabled = false;
+	TestTrue(TEXT("off means silent"), Coach.GetCurrentText().IsEmpty());
+	for (uint8 T = 0; T < uint8(EBabelTip::Count); ++T)
+	{
+		TestFalse(TEXT("every tip has text"), FBabelCoach::Text(static_cast<EBabelTip>(T)).IsEmpty());
+	}
 	return true;
 }
 
