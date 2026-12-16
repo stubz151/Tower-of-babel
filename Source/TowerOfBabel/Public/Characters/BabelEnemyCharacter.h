@@ -261,6 +261,12 @@ private:
 	bool bNowCuePlayed = false;
 	bool bBreathPlayed = false;
 	bool bPhaseShockwaveDone = false;
+	// Phase shift choreography (Combat/BabelPhaseShift)
+	bool bFinalPhaseShift = false;
+	uint8 PhaseBeatPlayed = 0; // EBabelPhaseBeat as a byte: the last beat whose entry effects have fired
+	FLinearColor PhaseGlowColor = FLinearColor::White;
+	/** Entry effects of each beat (slow-mo, the floor wiped, the rings, the dive's impact, the roar). */
+	void EnterPhaseBeat(uint8 Beat);
 	// Hit reactions and deaths
 	EBabelHitReaction Reaction = EBabelHitReaction::None;
 	float ReactionTime = 0.f;

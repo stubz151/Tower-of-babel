@@ -4,6 +4,7 @@
 #include "Combat/BabelCombatTypes.h"
 #include "Combat/BabelTelegraphShapes.h"
 #include "Combat/BabelCastStyle.h"
+#include "Combat/BabelComboFields.h"
 #include "BabelWeaponArt.generated.h"
 
 class UAnimMontage;
@@ -86,6 +87,9 @@ struct FBabelWeaponArt
 
 	/** Zone: seconds the ground keeps hitting (every half second). Any area move can leave burning ground. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Area") float LingerSeconds = 0.f;
+
+	/** The combo field this move's lingering ground holds (None: worked out from the hit, or Light if it heals). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Area") EBabelComboField Field = EBabelComboField::None;
 
 	/** Glyphs: seconds the area waits on the floor before it goes off by itself (0 = lands as normal). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Area") float ArmSeconds = 0.f;

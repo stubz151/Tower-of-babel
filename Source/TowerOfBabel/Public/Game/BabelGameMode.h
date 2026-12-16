@@ -287,6 +287,9 @@ public:
 	// ---- The Broker (shop) ----
 	const TArray<FBabelShopOffer>& GetShopOffers() const { return ShopOffers; }
 	int32 GetShopRerollPrice() const { return BabelEconomy::ShopRerollPrice(ShopRerolls); }
+	/** Who keeps the table this visit: decides which shelves run deep. Restocking keeps the keeper. */
+	EBabelBrokerTheme GetShopTheme() const { return ShopTheme; }
+	int32 GetFateTokensBought() const { return FateTokensBought; }
 	/** Gold the player earned this floor (kills, waves, rival, interest), for the shop header. */
 	int32 GetFloorEarnings() const { return FloorEarnings; }
 	int32 GetLastInterest() const { return LastInterest; }
@@ -514,6 +517,8 @@ private:
 	TArray<FBabelShopOffer> ShopOffers;
 	int32 ShopRerolls = 0;
 	int32 ShopCursor = 0;
+	EBabelBrokerTheme ShopTheme = EBabelBrokerTheme::ArmsDealer;
+	int32 FateTokensBought = 0;
 	int32 FloorEarnings = 0;
 	int32 LastInterest = 0;
 	/** Ids of spawns that are still rising (counted by the director). */

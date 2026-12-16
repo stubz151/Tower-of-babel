@@ -117,6 +117,41 @@ namespace
 	const FLinearColor Teal(0.2f, 0.7f, 0.65f);
 }
 
+namespace
+{
+	/**
+	 * Spell ground for enemies: a big status slam leaves its element on the floor for a few seconds. That ground is a
+	 * combo field (Combat/BabelComboFields): enemies who attack out of it pick the status up, and your burst can
+	 * unmake it. At most one lingering attack per enemy, so the floor never turns into a carpet.
+	 */
+	void EnemyGroundZonePass(TArray<FBabelEnemyDef>& List)
+	{
+		for (FBabelEnemyDef& Def : List)
+		{
+			bool bHasGround = false;
+			for (const FBabelEnemyAttackDef& A : Def.Attacks)
+			{
+				bHasGround |= A.LingerSeconds > 0.f;
+			}
+			if (bHasGround)
+			{
+				continue;
+			}
+			for (FBabelEnemyAttackDef& A : Def.Attacks)
+			{
+				const bool bAreaMove = A.Move == EBabelEnemyMove::Strike || A.Move == EBabelEnemyMove::Nova || A.Move == EBabelEnemyMove::Leap
+					|| A.Move == EBabelEnemyMove::Vortex;
+				const bool bRound = A.Shape.Shape == EBabelTelegraphShape::Circle || A.Shape.Shape == EBabelTelegraphShape::Ring;
+				if (bAreaMove && bRound && A.Shape.Radius >= 200.f && A.Hit.OnHitStatus.IsSet())
+				{
+					A.LingerSeconds = 2.5f;
+					break;
+				}
+			}
+		}
+	}
+}
+
 namespace BabelEnemyCatalog
 {
 	const TArray<FBabelEnemyDef>& Enemies()
@@ -602,6 +637,7 @@ namespace BabelEnemyCatalog
 			LinkString(L, "Penitent", 0, 1, FollowWhen::IfClose);      // the scourge, then the prayer at its feet
 			LinkString(L, "AshenBrander", 0, 1, FollowWhen::IfLanded); // branded by the lunge: the palm follows
 			LinkString(L, "EchoWraith", 0, 1, FollowWhen::IfClose);    // arc, then toll; both echo
+			EnemyGroundZonePass(L);
 			return L;
 		}();
 		return List;

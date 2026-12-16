@@ -157,12 +157,32 @@ A run should feel like a build coming together, so every floor now pays out and 
 
 **Gold.** Kills pay a bounty by threat (elites pay a premium, summoned adds pay 1 so you can't farm a summoner). Clearing a wave pays, and beating a rival pays most. A kill streak (reset when you're hit) adds to each bounty if you carry streak-bounty talismans. **Interest:** when the Broker opens you earn 1 gold per 10 you're holding, up to 8, so saving is a real choice against buying now.
 
-**The Broker** comes last in each floor's rewards. It's a full shop screen with a cursor: 1 and 3 move it, 2 buys (or wears a packed item), H sells from your pack, R restocks everything for gold (8, then 14, 20, ...), and 4 leaves. Buy as much as you can afford. Five shelves:
-1. **Arms:** two forged pieces of gear (the second is never Common) and the **blind lot**, an unidentified item rolled rarer than the rack that you only see once it's paid for.
-2. **Talismans:** one that finishes a recipe you've started, and a component (or a second finished one late in the run).
-3. **Supplies:** always a healing draught, plus two more bottles. Supplies stay on the shelf until your belt is full.
-4. **Services:** one of the physician (half your health now), a **Tome** (+1 stat point, dearer each time), a **Lesson** (a skill gains a rank), a **Blessing** (an augment you qualify for) or a chance to swap your ultimate.
-5. **The vault:** one luxury relic (below).
+**The Broker** comes last in each floor's rewards. It's a full shop screen with a cursor: 1 and 3 move it, 2 buys (or wears a packed item), H sells from your pack, R restocks the shelves for gold (8, then 14, 20, ...), and 4 leaves. Buy as much as you can afford.
+
+**No visit has everything.** A different keeper minds the table each time, stocks deep on one shelf and thin on the
+rest. Restocking keeps the keeper. The same keeper twice in a row is rare.
+
+| Keeper | Deep on |
+|---|---|
+| The Arms Dealer | four forged pieces and the blind lot |
+| The Apothecary | five bottles |
+| The Charmwright | four talismans: upgrades for what you carry first |
+| The Wayside Temple | one blessing from each tier you can reach, priced by rarity (60 / 110 / 180 / 280, +10 a floor) |
+| The Reliquary (floor 3 on) | two vault relics, and the rack's pieces roll rarer |
+
+Everyone else gets one forged piece, one talisman, a healing draught, one service and sometimes a relic. Every keeper
+sells a **Fate Token**: +1 reroll for the rest of the climb, 45 gold then +15 each.
+
+**LUCK** is your fortune: +3% gold find per point over 10 (up to +30%, on kills and bounties), rarer forged drops,
+richer shops (rarer rack pieces, more blind lots, a better chance at an open vault), the Temple and the Reliquary
+more often, and augment offers leaning to rarer tiers. The character sheet shows it under FORTUNE.
+
+The shelves:
+1. **Arms:** forged gear (after the first piece, never Common) and maybe the **blind lot**, an unidentified item rolled rarer than the rack that you only see once it's paid for.
+2. **Talismans:** something that finishes a recipe you've started, then components or finished pieces.
+3. **Supplies:** always a healing draught first. Supplies stay on the shelf until your belt is full.
+4. **Services:** one of the physician (half your health now), a **Tome** (+1 stat point, dearer each time), a **Lesson** (a skill gains a rank), a **Blessing** (an augment you qualify for, priced by its tier) or a chance to swap your ultimate; the Temple's tiered blessings; and the Fate Token.
+5. **The vault:** luxury relics (below).
 
 Below the shelves sits **your pack**: everything in your backpack and your talismans, each with its sell price. A detail panel shows the full text of whatever the cursor is on.
 
@@ -472,9 +492,59 @@ It has 750 health, armor and ward, and three phases split at 66% and 33%, each a
 | 2 Building | Scaffold Fall (3 great beams), Blueprint (a wide X of lanes), Ruler's Edge (a long charge) |
 | 3 Unbuilding | Collapse (pull then burst), Foundations Give Way (ring with a safe heart), Erasure (blinks behind you for one heavy cut) |
 
-At each phase change the Architect turns untouchable, rises, speaks a line, calls two Kiln Thralls and fires an
-unblockable 420 cm shockwave you have 1.4 s to leave. The Summit's decrees keep coming during the fight.
+Each phase change is a staged sequence (Combat/BabelPhaseShift), five beats you can read:
+
+1. **Reel.** The blow that crossed the line rocks it back; the world slows and the camera jolts.
+2. **Rise.** It lifts off the floor, turning, glowing gold (white-hot for the last phase). Every combo field in the
+   arena goes out: the floor is wiped clean, yours and its own.
+3. **Gather.** It hangs with its arms wide while unblockable rings ripple out from under it, inside out, one after
+   another. There's always a gap between two rings wide enough to stand in, and it is outside the dive.
+4. **Dive.** It folds and drives itself into the middle: the slam, a big camera kick.
+5. **Roar.** Head back, chest out, a line spoken; the new phase's own moves come off cooldown first.
+
+It is untouchable throughout and calls two Kiln Thralls. The last phase is a quarter longer and throws a fourth
+ring. The Summit's decrees keep coming during the fight. Floor guardians shift phase the same way.
 A full-width boss bar shows the phase notches and the attack being wound up.
+
+## The augment tree: tiers and prerequisites
+
+Augments come in four tiers (Data/BabelAugmentTree). Commons point a build somewhere; **Rares** are the augments
+that need a seed planted first; **Epics** (two-stat gates and the far end of a chain) open on floor 2; **Legendaries**
+(Concords) open on floor 4. Commons fade as you climb and the rarer tiers grow, and every point of LUCK over 10 leans
+the offer 5% further up the ladder. The card shows the tier.
+
+Some augments need another augment first, as well as stats ("any of" lists): Second Chance after Loaded Die or
+Weighted Dice; Sixes Explode after Loaded Die or Second Chance; Perfect Read and Afterimage after Slipstream; Retort
+after Riposteur; Mirror Ward after Rune Ward; Shatter after Frostbite; Opportunist after any status augment;
+Executioner after Bloodthirst or Grudge, and Overkill after Executioner; Echo Chamber and Keen Mind after Rune
+Resonance; Afterquake, Reckoning and Overwhelm down the weight line; Arcwire after Momentum or Quick Hands; and a few
+more. Cards say what an augment needs ("after Loaded Die or Weighted Dice") and what it opens ("opens Second Chance,
+Sixes Explode"), so a pick reads as a step on a path. Once you hold a seed, the branches it opened are 60% more
+likely to show up. `Babel.Augments.Tree.*` checks every link is real and reaches a root.
+
+## Combo fields: spells that change each other
+
+Any lingering ground is a **field** with an element (Combat/BabelComboFields): burning ground is fire, chilling
+ground is frost, gale words and mystical zones are storm, sundering ground is shadow, bleeding ground is venom, and
+ground that heals is light. A move fired from inside one of your fields (or landing in one) is a **finisher**, and
+the pair makes something new:
+
+| Field | Burst (bursts, novas) | Leap (leaps, blinks, dashes, thrusts) | Volley | Wave |
+|---|---|---|---|---|
+| Fire | Emberskin: +3 damage for 6 s, hits burn | Comet: x1.25, burn 3, a second blast | Cinders: hits burn | Firebreak: x1.3, burn 2 |
+| Frost | Rime Shell: a 30 shield, hits chill | Frostfall: x1.15, chill 3 | Hail: hits chill | Glacier Push: chill 2, push x1.6 |
+| Storm | Static Mantle: +20% speed, crit on 18+ | Thunderstep: a 280 cm second blast | Arc Bolts: x1.3 | Squall: x1.15, push x2 |
+| Shadow | Veil: +20 defense for 4 s | Ambush: x1.35, sunder 2 | Hexbolts: hits sunder | Nightfall: sunder 2 |
+| Light | Sanctuary: heal 12% | Halo Landing: heal 6% and a shield | Blessed Shot: 10% lifesteal | Dawnwave: heal 5%, x1.1 |
+| Venom | Miasma: bleed 2 | Rupture: x1.2, bleed 3 | Barbs: hits bleed | Bloodtide: bleed 2, 8% lifesteal |
+
+So a two-skill bar already has a rotation in it: lay a field, then cash it. Fields glow their element's colour, and
+while you stand in one a line above your belt names what each kind of finisher would make of it. One combo per
+0.4 s. The floor's own ember pools are fire fields anyone can use.
+
+**Enemy ground.** Enemies leave fields too: a big status slam (circle or ring, 200 cm or wider) leaves its element on
+the floor for 2.5 s, at most one such attack per enemy. An enemy attacking out of its own side's ground picks the
+element up ("FROST-FED"). Fire a Burst finisher inside an enemy field and you **unmake** it: the ground goes out.
 
 ## Augments: slots, duos and filler
 
@@ -971,7 +1041,10 @@ and they wait for you at the Summit one level stronger, until you win a climb an
 | `Data/BabelConsumables` | Draughts, elixirs, throws, the Phoenix Plume, belt size, shelf stock and elite drops (unit tested) |
 | `Data/BabelVault` | The vault's luxury relics and their prices (unit tested) |
 | `Combat/BabelTelegraphShapes` | Circle, cone, lane and ring hit tests and indicator meshes (pure, unit tested) |
-| `Combat/BabelTelegraphActor` | Ground telegraph: fill, flash, land, linger as burning ground |
+| `Combat/BabelTelegraphActor` | Ground telegraph: fill, flash, land, linger as burning ground (and as a combo field) |
+| `Combat/BabelComboFields` | Combo fields: six elements of lingering ground, four finishers, the 24-combo table, enemy infusion and unmaking |
+| `Combat/BabelPhaseShift` | Boss phase change choreography: reel, rise, gather (rings), dive, roar |
+| `Data/BabelAugmentTree` | Augment rarity tiers by floor and LUCK, augment prerequisites |
 | `Combat/BabelProjectile` | Readable projectiles: homing, dodge-through, block, parry, Mirror Ward reflect |
 | `Data/BabelEnemyTypes`, `BabelEnemyCatalog` | Enemy and attack data, the 24 enemies, wave rolling by threat budget, elite affixes |
 | `Characters/BabelEnemyCharacter` | Enemy brain (spacing, kiting, attack tokens, wind-up, charge, leap, blink, spokes, pulls, summons, recovery), affixes and their death effects, greybox silhouettes |

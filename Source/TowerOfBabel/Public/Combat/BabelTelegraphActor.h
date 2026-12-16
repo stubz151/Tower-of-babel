@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "Combat/BabelCombatTypes.h"
 #include "Combat/BabelTelegraphShapes.h"
+#include "Combat/BabelComboFields.h"
 #include "BabelTelegraphActor.generated.h"
 
 class UProceduralMeshComponent;
@@ -94,6 +95,16 @@ public:
 	 */
 	static bool bScrambleStyles;
 
+	// ---- Combo fields (Combat/BabelComboFields) ----
+	/** The element this ground holds while it lingers. Setup derives it from the hit; moves can override it. */
+	void SetComboField(EBabelComboField InField) { ComboField = InField; }
+	EBabelComboField GetComboField() const { return ComboField; }
+	/** Landed, still lingering, and holding an element: a finisher can use it. */
+	bool IsComboFieldLive() const { return ComboField != EBabelComboField::None && bDetonated && LingerElapsed < LingerSeconds; }
+	bool IsEnvironmental() const { return bEnvironmental; }
+	/** Unmade: the ground goes out at the next tick (a player's burst cleansed it, or a boss reset the arena). */
+	void EndLinger();
+
 	/** Still lands (and lingers) after its source dies: death explosions, fire left by a corpse. */
 	void SetOutlivesSource(bool bOn) { bOutlivesSource = bOn; }
 
@@ -170,6 +181,7 @@ private:
 	int32 LastOutlineStep = -1;
 	void RebuildOutline();
 	bool bSetup = false;
+	EBabelComboField ComboField = EBabelComboField::None;
 
 	static TArray<TWeakObjectPtr<ABabelTelegraphActor>> Active;
 };

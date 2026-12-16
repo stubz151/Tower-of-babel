@@ -237,6 +237,8 @@ public:
 
 	/** A floating headline over this body (other systems' announcements). */
 	void ShowPopup(const FString& Headline, const FString& Sub, const FLinearColor& Color) { Popup(Headline, Sub, Color); }
+	/** The element of the combo field you're standing in (your own team's or the floor's), for the HUD. */
+	EBabelComboField GetComboFieldUnderfoot() const;
 
 	// ---- Cast animation ----
 	/** The body language of the move being cast. */
@@ -508,7 +510,14 @@ protected:
 	/** Where a placed move lands: on the target (up to TravelDistance away) or straight ahead. */
 	FVector PickMovePoint(const FBabelWeaponArt& Move);
 	/** The damaging part of a move at a place: the area, or the volley. Echoes call it again. */
-	void FireMoveHit(const FBabelWeaponArt& Move, const FVector& At, float Yaw, float FillTime, int32 Slot);
+	void FireMoveHit(const FBabelWeaponArt& InMove, const FVector& At, float Yaw, float FillTime, int32 Slot);
+	/**
+	 * Combo fields: if this move is a finisher and it starts (or lands) inside one of your fields, reshape it (status,
+	 * damage, push), buff or heal you, and say so. Inside an enemy field a Burst finisher unmakes the ground instead.
+	 * Returns true if anything happened. ExtraBurst is set when the combo adds a second circle at At.
+	 */
+	bool TryComboFinisher(FBabelWeaponArt& Move, const FVector& At, float& OutExtraBurst);
+	float LastComboTime = -100.f;
 	void TickBuffs();
 	void ClearBuffs();
 	void UpdateWalkSpeed();

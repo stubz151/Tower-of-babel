@@ -1,6 +1,7 @@
 #include "Progression/BabelBuildComponent.h"
 
 #include "Data/BabelAugmentSlots.h"
+#include "Data/BabelAugmentTree.h"
 #include "Data/BabelAttunement.h"
 #include "Data/BabelSpellcraft.h"
 #include "Data/BabelMasteries.h"
@@ -681,7 +682,7 @@ bool UBabelBuildComponent::HasArmorPenalty() const
 bool UBabelBuildComponent::Qualifies(FName AugmentId) const
 {
 	const FBabelAugmentDef* Def = BabelCatalog::FindAugment(AugmentId);
-	return Def && Def->Requirement.IsMetBy(FinalStats);
+	return Def && Def->Requirement.IsMetBy(FinalStats) && BabelAugmentTree::PrerequisitesMet(AugmentId, Augments);
 }
 
 bool UBabelBuildComponent::ApplySpellcraftOption(FName Option)
@@ -1047,7 +1048,7 @@ TArray<FName> UBabelBuildComponent::RollUltimateChoices(int32 Count, FRandomStre
 	return Out;
 }
 
-TArray<FName> UBabelBuildComponent::RollAugmentChoices(int32 Count, EBabelForce FloorForce, FRandomStream& Rng) const
+TArray<FName> UBabelBuildComponent::RollAugmentChoices(int32 Count, EBabelForce FloorForce, FRandomStream& Rng, int32 FloorIndex) const
 {
 	struct FCandidate { FName Id; float Weight; };
 	TArray<FCandidate> Pool;
@@ -1056,6 +1057,20 @@ TArray<FName> UBabelBuildComponent::RollAugmentChoices(int32 Count, EBabelForce 
 		if (Def.bNeedsSpells || Def.IsTrophy() || !Def.Requirement.IsMetBy(FinalStats))
 		{
 			continue; // trophies only come from the guardian that guards them
+		}
+		if (!BabelAugmentTree::PrerequisitesMet(Def.Id, Augments))
+		{
+			continue; // the tree: plant the seed first
+		}
+		// Rarity tier: rarer augments open on later floors, and LUCK leans the offer toward them.
+		float TierScale = 1.f;
+		if (FloorIndex >= 0)
+		{
+			TierScale = BabelAugmentTree::TierWeight(BabelAugmentTree::Tier(Def), FloorIndex, FinalStats.Luck);
+			if (TierScale <= 0.f)
+			{
+				continue;
+			}
 		}
 		if (!Def.bStackable && Augments.Contains(Def.Id))
 		{
@@ -1071,7 +1086,7 @@ TArray<FName> UBabelBuildComponent::RollAugmentChoices(int32 Count, EBabelForce 
 			// payoff for mixing, so they shouldn't hide behind the floor's force.
 			if (BabelAugments::IsConcordUnlocked(Def, Augments))
 			{
-				Pool.Add({ Def.Id, 2.5f });
+				Pool.Add({ Def.Id, 2.5f * TierScale });
 			}
 			continue;
 		}
@@ -1088,7 +1103,11 @@ TArray<FName> UBabelBuildComponent::RollAugmentChoices(int32 Count, EBabelForce 
 		{
 			Weight *= 1.5f; // build-defining picks should show up when you've earned them
 		}
-		Pool.Add({ Def.Id, Weight });
+		if (BabelAugmentTree::Prerequisites(Def.Id).Num() > 0)
+		{
+			Weight *= 1.6f; // you planted the seed: the branch it opened should show up soon
+		}
+		Pool.Add({ Def.Id, Weight * TierScale });
 	}
 
 	TArray<FName> Picks;
@@ -1144,6 +1163,47 @@ TArray<FName> UBabelBuildComponent::RollAugmentChoices(int32 Count, EBabelForce 
 		Pool.RemoveAtSwap(Chosen);
 	}
 	return Picks;
+}
+
+FName UBabelBuildComponent::RollAugmentOfTier(EBabelRarity Tier, EBabelForce FloorForce, FRandomStream& Rng) const
+{
+	TArray<FName> Ids;
+	TArray<float> Weights;
+	float Total = 0.f;
+	for (const FBabelAugmentDef& Def : BabelCatalog::Augments())
+	{
+		if (Def.bNeedsSpells || Def.IsTrophy() || BabelAugmentTree::Tier(Def) != Tier || !Qualifies(Def.Id))
+		{
+			continue;
+		}
+		if (!Def.bStackable && Augments.Contains(Def.Id))
+		{
+			continue;
+		}
+		if (BabelAugments::IsConcord(Def) && !BabelAugments::IsConcordUnlocked(Def, Augments))
+		{
+			continue;
+		}
+		const float W = Def.Force == FloorForce ? 2.f : 1.f;
+		Ids.Add(Def.Id);
+		Weights.Add(W);
+		Total += W;
+	}
+	float Roll = Rng.FRandRange(0.f, Total);
+	for (int32 i = 0; i < Ids.Num(); ++i)
+	{
+		Roll -= Weights[i];
+		if (Roll <= 0.f)
+		{
+			return Ids[i];
+		}
+	}
+	return Ids.Num() ? Ids.Last() : NAME_None;
+}
+
+float UBabelBuildComponent::GetGoldFindPct() const
+{
+	return SumAugment(EBabelAugmentEffect::GoldFind) + BabelEconomy::LuckGoldFindPct(FinalStats.Luck);
 }
 
 TArray<FName> UBabelBuildComponent::RollGearChoices(int32 Count, FRandomStream& Rng) const

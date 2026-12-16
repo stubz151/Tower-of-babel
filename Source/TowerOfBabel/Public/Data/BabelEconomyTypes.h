@@ -68,7 +68,22 @@ enum class EBabelShopKind : uint8
 	Gear,      // a forged item on the arms rack (Data/BabelLoot)
 	Supply,    // a consumable for the belt (Data/BabelConsumables)
 	Relic,     // the vault's luxury shelf (Data/BabelVault)
-	BlindLot   // an unidentified item, paid for before you see it
+	BlindLot,  // an unidentified item, paid for before you see it
+	FateToken  // +1 reroll for the rest of the run (price climbs each time)
+};
+
+/**
+ * Who's minding the Broker's table this visit. Each keeper stocks deep on one thing and thin on the rest, so no
+ * visit has everything and the stairs you take toward a shop start to matter.
+ */
+UENUM(BlueprintType)
+enum class EBabelBrokerTheme : uint8
+{
+	ArmsDealer,  // four forged pieces and the blind lot
+	Apothecary,  // a full shelf of bottles
+	Charmwright, // talismans: finishes what you carry
+	Temple,      // blessings, one per tier
+	Reliquary    // two vault relics, for whoever saved (floor 3 on)
 };
 
 /** Which shelf of the Broker an offer sits on (the shop screen draws one row per shelf). */
@@ -144,6 +159,17 @@ namespace BabelEconomy
 	TOWEROFBABEL_API int32 TomePrice(int32 TomesBought);
 	TOWEROFBABEL_API int32 LessonPrice(int32 FloorIndex);
 	TOWEROFBABEL_API int32 BlessingPrice(int32 FloorIndex);
+	/** A Temple blessing by tier (0 Common .. 3 Legendary): 60 / 110 / 180 / 280, +10 a floor. */
+	TOWEROFBABEL_API int32 BlessingPriceForTier(int32 TierIndex, int32 FloorIndex);
+	/** A fate token (+1 reroll): 45, then +15 for each one bought this run. */
+	TOWEROFBABEL_API int32 FateTokenPrice(int32 TokensBought);
+	/** LUCK's gold find: +3% per point over 10, at most +30%. */
+	TOWEROFBABEL_API float LuckGoldFindPct(int32 Luck);
+	/** Pick this visit's keeper. Reliquary opens on floor index 2; LUCK leans toward Temple and Reliquary. */
+	TOWEROFBABEL_API EBabelBrokerTheme RollBrokerTheme(int32 FloorIndex, int32 Luck, EBabelBrokerTheme Last, FRandomStream& Rng);
+	TOWEROFBABEL_API FString BrokerThemeName(EBabelBrokerTheme Theme);
+	/** One line of flavour under the title, saying what's deep this visit. */
+	TOWEROFBABEL_API FString BrokerThemeLine(EBabelBrokerTheme Theme);
 	/** Rerolling the Broker's table: 8, then +6 each time this visit. */
 	TOWEROFBABEL_API int32 ShopRerollPrice(int32 RerollsThisVisit);
 

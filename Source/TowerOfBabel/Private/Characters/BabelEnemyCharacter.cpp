@@ -7,6 +7,8 @@
 #include "AbilitySystemComponent.h"
 #include "Combat/BabelEnemyPose.h"
 #include "Combat/BabelHitReact.h"
+#include "Combat/BabelPhaseShift.h"
+#include "Characters/BabelPlayerCharacter.h"
 #include "Combat/BabelProjectile.h"
 #include "Combat/BabelTelegraphRead.h"
 #include "Components/CapsuleComponent.h"
@@ -18,6 +20,7 @@
 #include "EngineUtils.h"
 #include "Game/BabelGameMode.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Kismet/GameplayStatics.h"
 #include "GAS/BabelAttributeSet.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -752,7 +755,22 @@ ABabelTelegraphActor* ABabelEnemyCharacter::SpawnHazard(const FVector& Feet, flo
 	{
 		return nullptr;
 	}
-	T->Setup(Shape, Duration, Hit, this, Team, Style, bAutoDetonate, Linger);
+	// Attacking out of its own side's ground: the attack carries the field's element (the same rules as yours).
+	FBabelAttack Infused = Hit;
+	if (!Infused.OnHitStatus.IsSet())
+	{
+		if (const ABabelTelegraphActor* Field = BabelCombo::FindField(GetWorld(), GetActorLocation(), Team, /*bOwnTeam*/ true))
+		{
+			Infused.OnHitStatus = BabelCombo::EnemyInfusion(Field->GetComboField());
+			if (Infused.OnHitStatus.IsSet() && GetWorld()->GetTimeSeconds() - LastComboTime > 1.f)
+			{
+				LastComboTime = GetWorld()->GetTimeSeconds();
+				Popup(FString::Printf(TEXT("%s-FED"), *BabelCombo::FieldName(Field->GetComboField()).ToUpper()), TEXT("it fights from its ground"),
+					BabelCombo::FieldColor(Field->GetComboField()));
+			}
+		}
+	}
+	T->Setup(Shape, Duration, Infused, this, Team, Style, bAutoDetonate, Linger);
 	if (HasAffix(EBabelEliteAffix::Vampiric))
 	{
 		TWeakObjectPtr<ABabelEnemyCharacter> WeakThis(this);
@@ -2050,53 +2068,151 @@ void ABabelEnemyCharacter::BeginPhaseShift(int32 NewPhase)
 	State = EBabelEnemyState::PhaseShift;
 	StateTime = 0.f;
 	bPhaseShockwaveDone = false;
+	bFinalPhaseShift = NewPhase >= GetBossPhaseCount() - 1;
+	PhaseBeatPlayed = 0;
+	PhaseGlowColor = BabelPhaseShift::PhaseGlow(NewPhase, GetBossPhaseCount());
 	CurrentAttackIndex = INDEX_NONE;
+	bPoseActive = false;
 	AbilitySystem->AddLooseGameplayTag(BabelTags::State_Invulnerable);
 	AbilitySystem->SetLooseGameplayTagCount(BabelTags::State_Staggered, 0);
-	SetBodyColor(FLinearColor(1.f, 0.95f, 0.8f), 14.f);
-	Popup(FString::Printf(TEXT("PHASE %d"), NewPhase + 1), FString(), FLinearColor(1.f, 0.85f, 0.4f));
-	UBabelAudioSubsystem::Play(this, EBabelSoundCue::BossRoar, GetActorLocation(), 1.f);
+	GetCharacterMovement()->StopMovementImmediately();
+	Popup(FString::Printf(TEXT("PHASE %d"), NewPhase + 1), bFinalPhaseShift ? TEXT("the last of it") : FString(), PhaseGlowColor);
+	EnterPhaseBeat(uint8(EBabelPhaseBeat::Reel));
+}
 
-	// The shockwave that clears space around it: a wide circle you have 1.4 s to leave.
-	FBabelAttack Hit;
-	Hit.DisplayName = FText::FromString(TEXT("Correction"));
-	Hit.BaseDamage = 6 + DamageBonus;
-	Hit.DiceCount = 1;
-	Hit.DiceSides = 6;
-	Hit.DamageType = EBabelDamageType::Mystical;
-	Hit.PoiseDamage = 40.f;
-	Hit.Knockback = 800.f;
-	Hit.bUnparryable = true;
-	Hit.bUnblockable = true;
-	FBabelShapeParams Shape;
-	Shape.Shape = EBabelTelegraphShape::Circle;
-	Shape.Radius = 420.f;
-	SpawnHazard(GetFeet(), GetActorRotation().Yaw, Shape, 1.4f, Hit, EBabelTelegraphStyle::Unblockable, true, 0.f);
+void ABabelEnemyCharacter::EnterPhaseBeat(uint8 Beat)
+{
+	ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>();
+	ABabelPlayerCharacter* Player = Cast<ABabelPlayerCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
+	const FVector Feet = GetFeet();
+	PhaseBeatPlayed = Beat;
+
+	switch (static_cast<EBabelPhaseBeat>(Beat))
+	{
+	case EBabelPhaseBeat::Reel:
+		// The blow that crossed the line: rock back, flash, the world slows to let it land.
+		ProceduralAnim->Flinch(-GetActorForwardVector(), 2.5f);
+		SetBodyColor(FLinearColor(1.f, 0.95f, 0.85f), 14.f);
+		PlayBodyCue(EBabelSoundCue::Stagger, 1.4f);
+		if (GM)
+		{
+			GM->TriggerSlowMo(0.3f, bFinalPhaseShift ? 0.8f : 0.6f);
+		}
+		if (Player)
+		{
+			Player->AddTrauma(0.35f);
+		}
+		break;
+
+	case EBabelPhaseBeat::Rise:
+	{
+		// Lift off, and wipe the floor: every field in the arena goes out, yours and its own.
+		SetBodyColor(PhaseGlowColor, 18.f);
+		PlayBodyCue(EBabelSoundCue::BossDescend, 1.2f);
+		for (const TWeakObjectPtr<ABabelTelegraphActor>& Weak : ABabelTelegraphActor::GetActive())
+		{
+			if (ABabelTelegraphActor* T = Weak.Get())
+			{
+				if (T->IsComboFieldLive() && !T->IsEnvironmental())
+				{
+					T->EndLinger();
+				}
+			}
+		}
+		break;
+	}
+
+	case EBabelPhaseBeat::Gather:
+	{
+		// Rings ripple out from under it, inside out, then it dives into the middle. Stand in a gap and both miss.
+		const float Now = StateTime;
+		FBabelAttack RingHit;
+		RingHit.DisplayName = FText::FromString(TEXT("Correction"));
+		RingHit.BaseDamage = 6 + DamageBonus;
+		RingHit.DiceCount = 1;
+		RingHit.DiceSides = 6;
+		RingHit.DamageType = EBabelDamageType::Mystical;
+		RingHit.PoiseDamage = 35.f;
+		RingHit.Knockback = 500.f;
+		RingHit.bUnparryable = true;
+		RingHit.bUnblockable = true;
+		for (int32 i = 0; i < BabelPhaseShift::RingCount(bFinalPhaseShift); ++i)
+		{
+			float Inner = 0.f, Outer = 0.f, LandAt = 0.f;
+			BabelPhaseShift::Ring(i, bFinalPhaseShift, Inner, Outer, LandAt);
+			FBabelShapeParams Band;
+			Band.Shape = EBabelTelegraphShape::Ring;
+			Band.InnerRadius = Inner;
+			Band.Radius = Outer;
+			SpawnHazard(Feet, 0.f, Band, FMath::Max(0.45f, LandAt - Now), RingHit, EBabelTelegraphStyle::Unblockable, true, 0.f);
+		}
+		FBabelAttack DiveHit = RingHit;
+		DiveHit.DisplayName = FText::FromString(TEXT("The Descent"));
+		DiveHit.BaseDamage = 10 + DamageBonus;
+		DiveHit.DiceSides = 8;
+		DiveHit.PoiseDamage = 60.f;
+		DiveHit.Knockback = 900.f;
+		FBabelShapeParams Centre;
+		Centre.Shape = EBabelTelegraphShape::Circle;
+		Centre.Radius = BabelPhaseShift::DiveRadius(bFinalPhaseShift);
+		const float DiveLands = BabelPhaseShift::BeatStart(EBabelPhaseBeat::Roar, bFinalPhaseShift);
+		SpawnHazard(Feet, 0.f, Centre, FMath::Max(0.45f, DiveLands - Now), DiveHit, EBabelTelegraphStyle::Unblockable, true, 0.f);
+		PlayBodyCue(EBabelSoundCue::ChargeRumble, 1.3f);
+		break;
+	}
+
+	case EBabelPhaseBeat::Dive:
+		PlayBodyCue(EBabelSoundCue::LeapWhoosh, 1.2f);
+		break;
+
+	case EBabelPhaseBeat::Roar:
+	{
+		// Impact, then the roar: the new phase starts here.
+		bPhaseShockwaveDone = true;
+		ProceduralAnim->Land(2.5f);
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::GroundSlam, GetActorLocation(), 1.4f);
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::BossRoar, GetActorLocation(), 1.2f);
+		if (Player)
+		{
+			Player->AddTrauma(bFinalPhaseShift ? 0.95f : 0.8f);
+		}
+		if (GM)
+		{
+			GM->TriggerSlowMo(0.5f, 0.25f);
+		}
+		break;
+	}
+
+	default:
+		break;
+	}
 }
 
 void ABabelEnemyCharacter::TickPhaseShift(float DeltaSeconds)
 {
-	constexpr float RiseTime = 0.6f;
-	constexpr float ShiftTime = 2.2f;
-	// Rise, hang while the shockwave fills, then settle.
-	const float Rise = FMath::Clamp(StateTime / RiseTime, 0.f, 1.f);
-	const float Settle = FMath::Clamp((StateTime - (ShiftTime - 0.4f)) / 0.4f, 0.f, 1.f);
-	ProceduralAnim->SetLift(FMath::Lerp(0.f, 120.f, FMath::InterpEaseOut(0.f, 1.f, Rise, 2.f)) * (1.f - Settle)
-		+ 8.f * FMath::Sin(StateTime * 9.f) * (1.f - Settle));
+	const FBabelPhaseShiftFrame Frame = BabelPhaseShift::Sample(StateTime, bFinalPhaseShift);
 
-	if (!bPhaseShockwaveDone && StateTime >= 1.4f)
+	// Each beat's entry effects fire once, in order, even if a long frame skips a beat.
+	while (PhaseBeatPlayed < uint8(Frame.Beat) && PhaseBeatPlayed < uint8(EBabelPhaseBeat::Done))
 	{
-		bPhaseShockwaveDone = true;
-		SetBodyColor(BaseColor, 6.f);
-		ProceduralAnim->Land(1.5f);
+		EnterPhaseBeat(uint8(PhaseBeatPlayed + 1));
 	}
-	if (StateTime < ShiftTime)
+
+	if (Frame.Beat != EBabelPhaseBeat::Done)
 	{
+		ProceduralAnim->SetLift(Frame.Lift);
+		ProceduralAnim->SetCastPose(Frame.Pose.Lean, Frame.Pose.Twist, Frame.Pose.Crouch, Frame.Pose.Stretch);
+		if (Frame.SpinRate > 0.f)
+		{
+			AddActorWorldRotation(FRotator(0.f, Frame.SpinRate * DeltaSeconds, 0.f));
+		}
 		return;
 	}
 
+	SetBodyColor(BaseColor, 6.f);
 	AbilitySystem->SetLooseGameplayTagCount(BabelTags::State_Invulnerable, 0);
 	ProceduralAnim->SetLift(0.f);
+	ProceduralAnim->SetCastPose(0.f, 0.f, 0.f, 0.f);
 	// The new phase opens with its own moves: fresh cooldowns for them, a short wait for the old ones.
 	const float Now = GetWorld()->GetTimeSeconds();
 	for (int32 i = 0; i < Kit.Num() && i < CooldownUntil.Num(); ++i)
@@ -2124,6 +2240,13 @@ void ABabelEnemyCharacter::PlayBodyCue(EBabelSoundCue Cue, float Intensity)
 
 void ABabelEnemyCharacter::UpdateAttackPose()
 {
+	if (State == EBabelEnemyState::PhaseShift)
+	{
+		// The phase shift owns the body: its choreography (Combat/BabelPhaseShift) sets the pose.
+		const FBabelPhaseShiftFrame Frame = BabelPhaseShift::Sample(StateTime, bFinalPhaseShift);
+		ProceduralAnim->SetCastPose(Frame.Pose.Lean, Frame.Pose.Twist, Frame.Pose.Crouch, Frame.Pose.Stretch);
+		return;
+	}
 	if (!bPoseActive || State == EBabelEnemyState::Reposition || State == EBabelEnemyState::Spawning || State == EBabelEnemyState::Dead)
 	{
 		bPoseActive = false;

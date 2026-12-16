@@ -212,7 +212,14 @@ public:
 	 * Up to Count augments the champion qualifies for, favouring the floor's force, never one already owned
 	 * (unless stackable), never spell-only ones. The design doc rule: you are only offered what you qualify for.
 	 */
-	TArray<FName> RollAugmentChoices(int32 Count, EBabelForce FloorForce, FRandomStream& Rng) const;
+	/** Weighted augment offer. FloorIndex >= 0 turns on rarity tiers (rarer tiers open on later floors, LUCK leans
+	 *  toward them); -1 offers every tier evenly, for tests and fixed gifts. Prerequisites always apply. */
+	TArray<FName> RollAugmentChoices(int32 Count, EBabelForce FloorForce, FRandomStream& Rng, int32 FloorIndex = -1) const;
+	/** One augment of exactly this tier that you could take now (stats, prerequisites, not held), for the Temple's
+	 *  shelf. The floor's force is favoured. None if nothing fits. */
+	FName RollAugmentOfTier(EBabelRarity Tier, EBabelForce FloorForce, FRandomStream& Rng) const;
+	/** Gold find %: augments, gear and relics, plus LUCK (+3% a point over 10, at most +30%). */
+	float GetGoldFindPct() const;
 
 	/** Up to Count items not owned, weighted toward ones the champion can equip. */
 	TArray<FName> RollGearChoices(int32 Count, FRandomStream& Rng) const;

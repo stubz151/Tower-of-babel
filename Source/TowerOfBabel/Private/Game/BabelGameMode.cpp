@@ -11,6 +11,7 @@
 #include "Data/BabelLoot.h"
 #include "Data/BabelConsumables.h"
 #include "Data/BabelVault.h"
+#include "Data/BabelAugmentTree.h"
 #include "Audio/BabelAudioSubsystem.h"
 #include "Characters/BabelRivalCharacter.h"
 #include "Data/BabelCatalog.h"
@@ -692,7 +693,7 @@ void ABabelGameMode::OnEnemyDied(ABabelEnemyCharacter* Enemy)
 			{
 				const FBabelEnemyDef* Def = BabelEnemyCatalog::FindEnemy(Enemy->GetEnemyId());
 				const int32 Bounty = BabelEconomy::KillBounty(Def ? Def->Threat : 1, Enemy->IsElite(), Enemy->IsSummoned(),
-					Build->GetKillStreak(), Build->SumAugment(EBabelAugmentEffect::Bounty), Build->SumAugment(EBabelAugmentEffect::GoldFind));
+					Build->GetKillStreak(), Build->SumAugment(EBabelAugmentEffect::Bounty), Build->GetGoldFindPct());
 				PayPlayer(Bounty, FString(), false);
 				// Elites sometimes leave a bottle behind: straight onto the belt if there's room.
 				if (Enemy->IsElite() && !Enemy->IsSummoned())
@@ -971,7 +972,7 @@ void ABabelGameMode::SpawnRival()
 		const int32 NumAugments = FMath::Min(FloorIndex + (bSummit ? 2 : 0), 8);
 		for (int32 i = 0; i < NumAugments; ++i)
 		{
-			const TArray<FName> Choices = Build->RollAugmentChoices(1, GetFloor().Force, RunRng);
+			const TArray<FName> Choices = Build->RollAugmentChoices(1, GetFloor().Force, RunRng, FloorIndex);
 			if (Choices.Num())
 			{
 				Build->AddAugment(Choices[0]);
@@ -1271,6 +1272,7 @@ void ABabelGameMode::BeginRewards()
 			PayPlayer(LastInterest, TEXT("Interest"), false);
 		}
 		ShopRerolls = 0;
+		ShopTheme = BabelEconomy::RollBrokerTheme(FloorIndex, Build->GetFinalStats().Luck, ShopTheme, RunRng);
 		RollShopOffers(Build);
 		FBabelRewardStep Step;
 		Step.Kind = EBabelRewardKind::Shop;
@@ -1835,7 +1837,7 @@ void ABabelGameMode::RollStepOptions(FBabelRewardStep& Step, UBabelBuildComponen
 	switch (Step.Kind)
 	{
 	case EBabelRewardKind::Augment:
-		Step.Options = Build->RollAugmentChoices(3, GetFloor().Force, RunRng);
+		Step.Options = Build->RollAugmentChoices(3, GetFloor().Force, RunRng, FloorIndex);
 		break;
 	case EBabelRewardKind::Gear:
 	{
@@ -1960,7 +1962,7 @@ void ABabelGameMode::PayPlayer(int32 BaseAmount, const FString& Reason, bool bAp
 		return;
 	}
 	const int32 Amount = bApplyGoldFind
-		? FMath::RoundToInt(BaseAmount * (1.f + Build->SumAugment(EBabelAugmentEffect::GoldFind) / 100.f) * CurrentFloorMods.GoldScale)
+		? FMath::RoundToInt(BaseAmount * (1.f + Build->GetGoldFindPct() / 100.f) * CurrentFloorMods.GoldScale)
 		: BaseAmount;
 	Build->AddGold(Amount);
 	UBabelAudioSubsystem::Play(this, EBabelSoundCue::GoldCoins, Player->GetActorLocation(), FMath::Clamp(Amount / 30.f, 0.5f, 1.2f));
@@ -2026,11 +2028,23 @@ void ABabelGameMode::RollShopOffers(UBabelBuildComponent* Build)
 		ShopOffers.Add(Offer);
 	};
 
-	// ---- Arms: two forged pieces (one at least Rare), and the blind lot ----
-	for (int32 i = 0; i < 2; ++i)
+	// Each keeper stocks deep on one shelf and thin on the rest: no visit has everything.
+	const EBabelBrokerTheme Theme = ShopTheme;
+	const int32 Luck = Build->GetFinalStats().Luck;
+	// LUCK is the quality of the stock: rarer forged pieces, more blind lots, a better chance at the vault.
+	const float LuckQuality = FMath::Clamp(0.03f * (Luck - 10), -0.15f, 0.45f);
+	const int32 ArmsCount = Theme == EBabelBrokerTheme::ArmsDealer ? 4 : (Theme == EBabelBrokerTheme::Reliquary ? 2 : 1);
+	const bool bBlindLot = Theme == EBabelBrokerTheme::ArmsDealer || RunRng.FRand() < 0.2f + LuckQuality;
+	const int32 TalismanCount = Theme == EBabelBrokerTheme::Charmwright ? 4 : 1;
+	const int32 SupplyCount = Theme == EBabelBrokerTheme::Apothecary ? 5 : 1; // the first is always a draught
+	const int32 RelicCount = Theme == EBabelBrokerTheme::Reliquary ? 2 : (RunRng.FRand() < 0.2f + LuckQuality ? 1 : 0);
+
+	// ---- Arms: forged pieces (after the first, never Common), and maybe the blind lot ----
+	for (int32 i = 0; i < ArmsCount; ++i)
 	{
-		FName Uid = Build->ForgeDrop(FloorIndex, i == 0 ? 0.f : 0.35f, RunRng, 25);
-		if (i == 1)
+		const float Bias = (i == 0 ? 0.f : 0.35f) + (Theme == EBabelBrokerTheme::Reliquary ? 0.6f : 0.f) + LuckQuality;
+		FName Uid = Build->ForgeDrop(FloorIndex, Bias, RunRng, 25);
+		if (i >= 1)
 		{
 			// The second rack piece is never Common: reroll it once if it came up plain.
 			const FBabelForgedItem* Item = Build->FindForged(Uid);
@@ -2046,8 +2060,9 @@ void ABabelGameMode::RollShopOffers(UBabelBuildComponent* Build)
 			Add(EBabelShopKind::Gear, EBabelShelf::Arms, Uid, ShopPrice(BabelLoot::BuyPrice(*Base, *Item), Build));
 		}
 	}
+	if (bBlindLot)
 	{
-		const FName Uid = Build->ForgeDrop(FloorIndex, 1.2f, RunRng, 20);
+		const FName Uid = Build->ForgeDrop(FloorIndex, 1.2f + LuckQuality, RunRng, 20);
 		if (Build->FindForged(Uid))
 		{
 			Build->Identify(Uid, false);
@@ -2079,27 +2094,31 @@ void ABabelGameMode::RollShopOffers(UBabelBuildComponent* Build)
 			}
 		}
 		TArray<FName> Taken;
-		const TArray<FName>& First = Upgrades.Num() ? Upgrades : Finished;
-		if (First.Num())
+		auto TakeFrom = [&](const TArray<FName>& From)
 		{
-			const FName Id = First[RunRng.RandRange(0, First.Num() - 1)];
-			Add(EBabelShopKind::Talisman, EBabelShelf::Talismans, Id, ShopPrice(Build->GetTalismanPrice(Id), Build));
-			Taken.Add(Id);
-		}
-		const TArray<FName>& Second = (FloorIndex >= 4 && RunRng.FRand() < 0.5f) ? Finished : Components;
-		for (int32 Try = 0; Try < 8 && Second.Num(); ++Try)
-		{
-			const FName Id = Second[RunRng.RandRange(0, Second.Num() - 1)];
-			if (!Taken.Contains(Id))
+			for (int32 Try = 0; Try < 8 && From.Num(); ++Try)
 			{
-				Add(EBabelShopKind::Talisman, EBabelShelf::Talismans, Id, ShopPrice(Build->GetTalismanPrice(Id), Build));
-				break;
+				const FName Id = From[RunRng.RandRange(0, From.Num() - 1)];
+				if (!Taken.Contains(Id))
+				{
+					Add(EBabelShopKind::Talisman, EBabelShelf::Talismans, Id, ShopPrice(Build->GetTalismanPrice(Id), Build));
+					Taken.Add(Id);
+					return;
+				}
 			}
+		};
+		// First: something that finishes what you started. The Charmwright then lays out upgrades, finished pieces
+		// and components; anyone else adds nothing more.
+		TakeFrom(Upgrades.Num() ? Upgrades : Finished);
+		for (int32 i = 1; i < TalismanCount; ++i)
+		{
+			const bool bFinished = Upgrades.Num() > Taken.Num() || (FloorIndex >= 3 && RunRng.FRand() < 0.5f);
+			TakeFrom(bFinished ? (Upgrades.Num() > Taken.Num() ? Upgrades : Finished) : Components);
 		}
 	}
 
-	// ---- Supplies: always a draught, then two more bottles ----
-	for (const FName& Id : BabelConsumables::RollStock(3, FloorIndex, RunRng))
+	// ---- Supplies: always a draught; the Apothecary lays out the whole shelf ----
+	for (const FName& Id : BabelConsumables::RollStock(SupplyCount, FloorIndex, RunRng))
 	{
 		if (const FBabelConsumableDef* Def = BabelConsumables::Find(Id))
 		{
@@ -2134,12 +2153,14 @@ void ABabelGameMode::RollShopOffers(UBabelBuildComponent* Build)
 				Services.Add(O);
 			}
 		}
-		const TArray<FName> Augs = Build->RollAugmentChoices(1, GetFloor().Force, RunRng);
-		if (Augs.Num())
+		const TArray<FName> Augs = Build->RollAugmentChoices(1, GetFloor().Force, RunRng, FloorIndex);
+		if (Augs.Num() && Theme != EBabelBrokerTheme::Temple)
 		{
+			const FBabelAugmentDef* AugDef = BabelCatalog::FindAugment(Augs[0]);
 			O.Kind = EBabelShopKind::Blessing;
 			O.Id = Augs[0];
-			O.Price = BabelEconomy::BlessingPrice(FloorIndex);
+			O.Price = AugDef ? BabelEconomy::BlessingPriceForTier(static_cast<int32>(BabelAugmentTree::Tier(*AugDef)), FloorIndex)
+				: BabelEconomy::BlessingPrice(FloorIndex);
 			Services.Add(O);
 		}
 		if (!Build->GetUltimate().IsNone())
@@ -2159,14 +2180,40 @@ void ABabelGameMode::RollShopOffers(UBabelBuildComponent* Build)
 			Pick.Price = ShopPrice(Pick.Price, Build);
 			ShopOffers.Add(Pick);
 		}
+
+		// The Temple: one blessing from each tier you can reach, priced by rarity. The god's mood is the floor.
+		if (Theme == EBabelBrokerTheme::Temple)
+		{
+			for (EBabelRarity Tier : { EBabelRarity::Common, EBabelRarity::Rare, EBabelRarity::Epic, EBabelRarity::Legendary })
+			{
+				if (FloorIndex < BabelAugmentTree::FirstFloor(Tier))
+				{
+					continue;
+				}
+				const FName Id = Build->RollAugmentOfTier(Tier, GetFloor().Force, RunRng);
+				if (!Id.IsNone())
+				{
+					Add(EBabelShopKind::Blessing, EBabelShelf::Services, Id,
+						ShopPrice(BabelEconomy::BlessingPriceForTier(static_cast<int32>(Tier), FloorIndex), Build));
+				}
+			}
+		}
+
+		// Fate: every keeper sells a reroll, dearer each time this run.
+		Add(EBabelShopKind::FateToken, EBabelShelf::Services, NAME_None, ShopPrice(BabelEconomy::FateTokenPrice(FateTokensBought), Build));
 	}
 
-	// ---- The vault: one relic, priced for someone who saved ----
+	// ---- The vault: the Reliquary opens it wide; anyone else only sometimes has one relic out ----
 	{
-		const FName Relic = BabelVault::Roll(Build->GetRelics(), Build->GetFinalStats(), RunRng);
-		if (const FBabelRelicDef* Def = BabelVault::Find(Relic))
+		TArray<FName> Shown = Build->GetRelics();
+		for (int32 i = 0; i < RelicCount; ++i)
 		{
-			Add(EBabelShopKind::Relic, EBabelShelf::Vault, Relic, ShopPrice(BabelVault::Price(*Def, FloorIndex), Build));
+			const FName Relic = BabelVault::Roll(Shown, Build->GetFinalStats(), RunRng);
+			if (const FBabelRelicDef* Def = BabelVault::Find(Relic))
+			{
+				Add(EBabelShopKind::Relic, EBabelShelf::Vault, Relic, ShopPrice(BabelVault::Price(*Def, FloorIndex), Build));
+				Shown.Add(Relic);
+			}
 		}
 	}
 }
@@ -2275,6 +2322,24 @@ bool ABabelGameMode::BuyShopOffer(int32 Index, UBabelBuildComponent* Build, ABab
 		}
 		break;
 	}
+	case EBabelShopKind::FateToken:
+	{
+		if (!Build->SpendGold(Offer.Price))
+		{
+			return false;
+		}
+		RerollsLeft = (RerollsLeft < 0 ? StartingRerolls(Build->GetFinalStats().Luck) : RerollsLeft) + 1;
+		++FateTokensBought;
+		ReportCombat(FString::Printf(TEXT("A fate token: %d rerolls left."), RerollsLeft));
+		if (Player)
+		{
+			Player->ShowPopup(TEXT("+1 REROLL"), FString::Printf(TEXT("%d left"), RerollsLeft), FLinearColor(0.75f, 0.6f, 1.f));
+		}
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::DiceRoll, FVector::ZeroVector, 1.1f);
+		// Fate stays on the table, dearer every time.
+		Offer.Price = ShopPrice(BabelEconomy::FateTokenPrice(FateTokensBought), Build);
+		return true;
+	}
 	case EBabelShopKind::Relic:
 	{
 		const FBabelRelicDef* Def = BabelVault::Find(Offer.Id);
@@ -2297,6 +2362,11 @@ bool ABabelGameMode::BuyShopOffer(int32 Index, UBabelBuildComponent* Build, ABab
 	}
 	default:
 	{
+		if (Offer.Kind == EBabelShopKind::Blessing && !Build->Qualifies(Offer.Id))
+		{
+			ReportCombat(TEXT("That blessing isn't for you yet."));
+			return false;
+		}
 		if (!Build->SpendGold(Offer.Price))
 		{
 			return false;

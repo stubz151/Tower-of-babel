@@ -410,6 +410,76 @@ namespace BabelEconomy
 	int32 BlessingPrice(int32 FloorIndex) { return 85 + 10 * FloorIndex; }
 	int32 ShopRerollPrice(int32 RerollsThisVisit) { return 8 + 6 * FMath::Max(0, RerollsThisVisit); }
 
+	int32 BlessingPriceForTier(int32 TierIndex, int32 FloorIndex)
+	{
+		static const int32 Base[] = { 60, 110, 180, 280 };
+		return Base[FMath::Clamp(TierIndex, 0, 3)] + 10 * FMath::Max(0, FloorIndex);
+	}
+
+	int32 FateTokenPrice(int32 TokensBought) { return 45 + 15 * FMath::Max(0, TokensBought); }
+
+	float LuckGoldFindPct(int32 Luck) { return FMath::Clamp(3.f * (Luck - 10), 0.f, 30.f); }
+
+	EBabelBrokerTheme RollBrokerTheme(int32 FloorIndex, int32 Luck, EBabelBrokerTheme Last, FRandomStream& Rng)
+	{
+		const float LuckLean = FMath::Max(0.f, 0.06f * (Luck - 10));
+		struct FThemeWeight { EBabelBrokerTheme Theme; float Weight; };
+		TArray<FThemeWeight, TInlineAllocator<5>> W;
+		W.Add({ EBabelBrokerTheme::ArmsDealer, 1.f });
+		W.Add({ EBabelBrokerTheme::Apothecary, 0.8f });
+		W.Add({ EBabelBrokerTheme::Charmwright, 0.8f });
+		W.Add({ EBabelBrokerTheme::Temple, 0.9f + LuckLean });
+		if (FloorIndex >= 2)
+		{
+			W.Add({ EBabelBrokerTheme::Reliquary, 0.5f + 0.1f * FloorIndex + 2.f * LuckLean });
+		}
+		float Total = 0.f;
+		for (FThemeWeight& T : W)
+		{
+			if (T.Theme == Last)
+			{
+				T.Weight *= 0.25f; // the same keeper twice in a row happens, but rarely
+			}
+			Total += T.Weight;
+		}
+		float Roll = Rng.FRandRange(0.f, Total);
+		for (const FThemeWeight& T : W)
+		{
+			Roll -= T.Weight;
+			if (Roll <= 0.f)
+			{
+				return T.Theme;
+			}
+		}
+		return W.Last().Theme;
+	}
+
+	FString BrokerThemeName(EBabelBrokerTheme Theme)
+	{
+		switch (Theme)
+		{
+		case EBabelBrokerTheme::ArmsDealer: return TEXT("THE ARMS DEALER");
+		case EBabelBrokerTheme::Apothecary: return TEXT("THE APOTHECARY");
+		case EBabelBrokerTheme::Charmwright: return TEXT("THE CHARMWRIGHT");
+		case EBabelBrokerTheme::Temple: return TEXT("THE WAYSIDE TEMPLE");
+		case EBabelBrokerTheme::Reliquary: return TEXT("THE RELIQUARY");
+		default: return TEXT("THE BROKER");
+		}
+	}
+
+	FString BrokerThemeLine(EBabelBrokerTheme Theme)
+	{
+		switch (Theme)
+		{
+		case EBabelBrokerTheme::ArmsDealer: return TEXT("Racks of forged steel, and a sack nobody has opened.");
+		case EBabelBrokerTheme::Apothecary: return TEXT("Every bottle in the tower, and none of them labelled honestly.");
+		case EBabelBrokerTheme::Charmwright: return TEXT("Bring what you carry: she finishes it.");
+		case EBabelBrokerTheme::Temple: return TEXT("Blessings, priced by how rare the god is feeling.");
+		case EBabelBrokerTheme::Reliquary: return TEXT("Two relics behind glass. Saved up? Good.");
+		default: return FString();
+		}
+	}
+
 	float WrathFromDealing(float Damage, float WrathGainPct)
 	{
 		return FMath::Max(0.f, Damage) * 0.6f * (1.f + WrathGainPct / 100.f);

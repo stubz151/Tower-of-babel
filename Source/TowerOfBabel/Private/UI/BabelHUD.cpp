@@ -26,6 +26,7 @@
 #include "Data/BabelLoot.h"
 #include "Data/BabelConsumables.h"
 #include "Data/BabelVault.h"
+#include "Data/BabelAugmentTree.h"
 #include "Progression/BabelIntrinsics.h"
 #include "Progression/BabelCrossroads.h"
 #include "Game/BabelGameMode.h"
@@ -1257,6 +1258,8 @@ void ABabelHUD::DrawSheet(ABabelCharacter* Champion, float SW, float SH)
 		}
 	}
 	Y = DrawLine(FString::Printf(TEXT("BACKPACK %d/%d  (STR carries more)"), Build->GetBag().Num(), Build->GetBackpackCapacity()), Gold, X, Y);
+	Y = DrawLine(FString::Printf(TEXT("FORTUNE  gold find +%d%%  (LUCK +%d%%)  -  LUCK also finds rarer loot and richer shops"),
+		FMath::RoundToInt(Build->GetGoldFindPct()), FMath::RoundToInt(BabelEconomy::LuckGoldFindPct(Build->GetFinalStats().Luck))), Dim, X, Y);
 	for (const FName& Id : Build->GetBag())
 	{
 		if (!Build->ResolveItem(Id))
@@ -1493,8 +1496,14 @@ void ABabelHUD::DrawReward(ABabelCharacter* Champion, float SW, float SH)
 			const FString ForceText = !Aug ? FString() : (BabelAugments::IsConcord(*Aug)
 				? FString::Printf(TEXT("%s + %s"), *BabelText::ForceName(Aug->Force), *BabelText::ForceName(Aug->SecondForce))
 				: BabelText::ForceName(Aug->Force));
-			Lines2.Add(FString::Printf(TEXT("%s%s%s"), *ForceText,
+			// The tree: what this grew from and what it opens, so a pick reads as a step on a path.
+			const FString TierText = Aug ? BabelLoot::RarityName(BabelAugmentTree::Tier(*Aug)).ToUpper() + TEXT("  ") : FString();
+			const FString After = BabelAugmentTree::DescribePrerequisites(Id);
+			const FString Opens = BabelAugmentTree::DescribeOpens(Id);
+			Lines2.Add(FString::Printf(TEXT("%s%s%s%s%s%s"), *TierText, *ForceText,
 				Req.IsEmpty() ? TEXT("") : *FString::Printf(TEXT("  -  needs %s"), *Req),
+				After.IsEmpty() ? TEXT("") : *FString::Printf(TEXT("  -  %s"), *After),
+				Opens.IsEmpty() ? TEXT("") : *FString::Printf(TEXT("  -  %s"), *Opens),
 				Replaces ? *FString::Printf(TEXT("  -  REPLACES %s"), *Replaces->Name.ToString()) : TEXT("")));
 			// Concords blend their two forces' colours, so the card reads as both before you read a word.
 			const FLinearColor Base = !Aug ? Bone : (BabelAugments::IsConcord(*Aug)
@@ -2586,7 +2595,25 @@ namespace
 			const FBabelAugmentDef* Aug = BabelCatalog::FindAugment(Offer.Id);
 			Name = FString::Printf(TEXT("Blessing: %s"), Aug ? *Aug->Name.ToString() : *Offer.Id.ToString());
 			Desc = Aug ? Aug->Description.ToString() : FString();
-			Color = Aug ? ForceColor(Aug->Force) : Bone;
+			if (Aug)
+			{
+				const EBabelRarity Tier = BabelAugmentTree::Tier(*Aug);
+				const FString After = BabelAugmentTree::DescribePrerequisites(Offer.Id);
+				const FString Opens = BabelAugmentTree::DescribeOpens(Offer.Id);
+				Footer = BabelLoot::RarityName(Tier).ToUpper();
+				Footer += After.IsEmpty() ? FString() : TEXT("  ") + After;
+				Footer += Opens.IsEmpty() ? FString() : TEXT("  ") + Opens;
+				Color = BabelLoot::RarityColor(Tier);
+			}
+			break;
+		}
+		case EBabelShopKind::FateToken:
+		{
+			const ABabelGameMode* FateGM = Build->GetWorld() ? Build->GetWorld()->GetAuthGameMode<ABabelGameMode>() : nullptr;
+			Name = TEXT("Fate Token");
+			Desc = TEXT("A coin with the same face on both sides: one more reroll for the rest of the climb.");
+			Footer = FString::Printf(TEXT("%d bought, %d rerolls now"), FateGM ? FateGM->GetFateTokensBought() : 0, FateGM ? FateGM->GetRerollsLeft() : 0);
+			Color = FLinearColor(0.75f, 0.6f, 1.f);
 			break;
 		}
 		case EBabelShopKind::Ultimate:
@@ -2626,13 +2653,23 @@ void ABabelHUD::DrawShop(ABabelCharacter* Champion, float SW, float SH)
 	const TArray<FBabelShopOffer>& Offers = GM->GetShopOffers();
 	const int32 Gold0 = Build->GetGold();
 
-	DrawCentered(FString::Printf(TEXT("THE BROKER  -  %d GOLD"), Gold0), Gold, SW * 0.5f, SH * 0.05f, GEngine->GetLargeFont());
+	DrawCentered(FString::Printf(TEXT("%s  -  %d GOLD"), *BabelEconomy::BrokerThemeName(GM->GetShopTheme()), Gold0), Gold, SW * 0.5f, SH * 0.05f - 18.f, GEngine->GetLargeFont());
+	DrawCentered(BabelEconomy::BrokerThemeLine(GM->GetShopTheme()), Bone, SW * 0.5f, SH * 0.05f + 16.f, GEngine->GetSmallFont());
 	DrawCentered(FString::Printf(TEXT("+%d this floor  -  +%d interest (1 per 10 held, up to %d)%s"), GM->GetFloorEarnings(), GM->GetLastInterest(),
 		Build->GetInterestCap(), Build->GetShopPriceScale() < 1.f ? *FString::Printf(TEXT("  -  your discount: %d%%"), FMath::RoundToInt((1.f - Build->GetShopPriceScale()) * 100.f)) : TEXT("")),
 		Dim, SW * 0.5f, SH * 0.05f + 34.f, GEngine->GetSmallFont());
 
+	// Deep shelves (the Arms Dealer's rack, the Apothecary's bottles) get narrower cards so a row always fits.
+	int32 Widest = 4;
+	{
+		int32 PerShelf[uint8(EBabelShelf::Vault) + 1] = {};
+		for (const FBabelShopOffer& O : Offers)
+		{
+			Widest = FMath::Max(Widest, ++PerShelf[uint8(O.Shelf)]);
+		}
+	}
 	const float LabelW = 120.f;
-	const float CardW = FMath::Min(250.f, (SW - LabelW - 80.f) / 4.f - 12.f);
+	const float CardW = FMath::Min(250.f, (SW - LabelW - 80.f) / Widest - 12.f);
 	const float CardH = 74.f;
 	const float RowGap = 12.f;
 	float Y = SH * 0.05f + 64.f;
@@ -2791,6 +2828,18 @@ void ABabelHUD::DrawBelt(ABabelCharacter* Champion, float SW, float SH)
 	const float Y0 = SH - 230.f;
 	const int32 Selected = Build->GetSelectedBeltSlot();
 	const float DraughtIn = Champion->GetDraughtReadyIn();
+
+	// Standing in one of your combo fields: say which, and what each kind of finisher would make of it.
+	const EBabelComboField Underfoot = Champion->GetComboFieldUnderfoot();
+	if (Underfoot != EBabelComboField::None)
+	{
+		const FString Burst = BabelCombo::Resolve(Underfoot, EBabelComboFinisher::Burst).Name;
+		const FString Leap = BabelCombo::Resolve(Underfoot, EBabelComboFinisher::Leap).Name;
+		const FString Shot = BabelCombo::Resolve(Underfoot, EBabelComboFinisher::Projectile).Name;
+		const FString Sweep = BabelCombo::Resolve(Underfoot, EBabelComboFinisher::Sweep).Name;
+		DrawText(FString::Printf(TEXT("%s FIELD  burst: %s  -  leap: %s  -  volley: %s  -  wave: %s"), *BabelCombo::FieldName(Underfoot).ToUpper(),
+			*Burst, *Leap, *Shot, *Sweep), BabelCombo::FieldColor(Underfoot), X0, Y0 - 24.f, GEngine->GetSmallFont());
+	}
 	for (int32 i = 0; i < Slots; ++i)
 	{
 		const float X = X0 + i * (Size + 6.f);

@@ -77,6 +77,12 @@ void ABabelTelegraphActor::Setup(const FBabelShapeParams& InShape, float InDurat
 	LingerSeconds = InLingerSeconds;
 	Elapsed = 0.f;
 	bSetup = true;
+	// Lingering ground with an element is a combo field, whoever laid it.
+	// (The floor's own hazards set theirs in SetEnvironmental, which may come first.)
+	if (!bEnvironmental)
+	{
+		ComboField = LingerSeconds > 0.f ? BabelCombo::FieldFromHit(Hit) : EBabelComboField::None;
+	}
 
 	if (Style == EBabelTelegraphStyle::Danger && Hit.bUnblockable)
 	{
@@ -338,7 +344,9 @@ void ABabelTelegraphActor::TickLinger(float DeltaSeconds)
 	{
 		// Enemy hazards burn ember; a player's zone keeps its own colour.
 		// Smouldering ground is a dull ember, never the bright red of a live wind-up.
-		const FLinearColor Base = Style == EBabelTelegraphStyle::Ally ? StyleColor() : FLinearColor(0.55f, 0.16f, 0.03f);
+		// A combo field wears its element's colour, dimmed, so you can read what a finisher would make of it.
+		const FLinearColor Base = ComboField != EBabelComboField::None ? BabelCombo::FieldColor(ComboField) * (Style == EBabelTelegraphStyle::Ally ? 1.f : 0.6f)
+			: (Style == EBabelTelegraphStyle::Ally ? StyleColor() : FLinearColor(0.55f, 0.16f, 0.03f));
 		RebuildMesh(Fill, 1.f, Base * Pulse, 0);
 	}
 
@@ -434,6 +442,19 @@ void ABabelTelegraphActor::SetEnvironmental(int32 InDamage, int32 InLingerDamage
 	EnvStatus = InStatus;
 	EnvStacks = FMath::Max(0, InStacks);
 	EnvLabel = InLabel;
+	// The floor's own hazards are fields too, and anyone may use them: ember pools turn your leap into a comet.
+	FBabelAttack AsHit;
+	AsHit.OnHitStatus = FBabelStatusApplication::Make(InStatus, 1.f, 1);
+	ComboField = InStatus != EBabelStatus::None ? BabelCombo::FieldFromHit(AsHit) : EBabelComboField::None;
+}
+
+void ABabelTelegraphActor::EndLinger()
+{
+	if (LingerSeconds > 0.f)
+	{
+		LingerSeconds = FMath::Min(LingerSeconds, LingerElapsed + 0.05f);
+		ComboField = EBabelComboField::None;
+	}
 }
 
 int32 ABabelTelegraphActor::HitEnvironmental(int32 Damage, bool bWithStatus)

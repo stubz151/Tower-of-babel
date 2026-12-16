@@ -1682,8 +1682,111 @@ FVector ABabelCharacter::PickMovePoint(const FBabelWeaponArt& Move)
 	return Feet + GetActorForwardVector() * Move.TravelDistance;
 }
 
-void ABabelCharacter::FireMoveHit(const FBabelWeaponArt& Move, const FVector& At, float Yaw, float FillTime, int32 Slot)
+EBabelComboField ABabelCharacter::GetComboFieldUnderfoot() const
 {
+	const ABabelTelegraphActor* Field = BabelCombo::FindField(GetWorld(), GetActorLocation(), Team, /*bOwnTeam*/ true);
+	return Field ? Field->GetComboField() : EBabelComboField::None;
+}
+
+bool ABabelCharacter::TryComboFinisher(FBabelWeaponArt& Move, const FVector& At, float& OutExtraBurst)
+{
+	OutExtraBurst = 0.f;
+	const EBabelComboFinisher Finisher = BabelCombo::FinisherFor(Move.Kind, Move.UsesArea());
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (Finisher == EBabelComboFinisher::None || Now - LastComboTime < BabelCombo::Cooldown)
+	{
+		return false;
+	}
+	// Where the finisher meets the ground: leaps and blinks where they land, bursts where they go off, lanes and
+	// volleys where you stand.
+	const bool bArrives = Move.Kind == EBabelArtKind::Leap || Move.Kind == EBabelArtKind::Blink || Finisher == EBabelComboFinisher::Burst;
+	const FVector Where = bArrives ? At : GetActorLocation();
+
+	// An enemy's ground under your burst: blow it out.
+	if (Finisher == EBabelComboFinisher::Burst)
+	{
+		if (ABabelTelegraphActor* Theirs = BabelCombo::FindField(GetWorld(), Where, Team, /*bOwnTeam*/ false))
+		{
+			const EBabelComboField Was = Theirs->GetComboField();
+			Theirs->EndLinger();
+			LastComboTime = Now;
+			Popup(TEXT("UNMADE"), FString::Printf(TEXT("their %s is out"), *BabelCombo::FieldName(Was)), BabelCombo::FieldColor(Was));
+			UBabelAudioSubsystem::Play(this, EBabelSoundCue::Parry, Where, 0.8f);
+			return true;
+		}
+	}
+
+	const ABabelTelegraphActor* Field = BabelCombo::FindField(GetWorld(), Where, Team, /*bOwnTeam*/ true);
+	const FBabelComboResult R = Field ? BabelCombo::Resolve(Field->GetComboField(), Finisher) : FBabelComboResult();
+	if (!R.IsValid())
+	{
+		return false;
+	}
+	LastComboTime = Now;
+
+	// Reshape the hit.
+	if (R.AddStatus.IsSet() && (!Move.Hit.OnHitStatus.IsSet() || Move.Hit.OnHitStatus.Stacks <= R.AddStatus.Stacks))
+	{
+		Move.Hit.OnHitStatus = R.AddStatus;
+	}
+	if (!FMath::IsNearlyEqual(R.DamageScale, 1.f))
+	{
+		Move.Hit.BaseDamage = FMath::Max(1, FMath::RoundToInt(Move.Hit.BaseDamage * R.DamageScale));
+	}
+	Move.Hit.Knockback *= R.KnockbackScale;
+	OutExtraBurst = R.ExtraBurstRadius;
+
+	// Pay the caster.
+	if (R.HealFraction > 0.f)
+	{
+		Heal(GetMaxHealth() * R.HealFraction);
+	}
+	if (R.HasBuff())
+	{
+		FBabelMoveBuff Buff;
+		Buff.Label = FText::FromString(R.Name);
+		Buff.Duration = FMath::Max(R.BuffDuration, 0.1f);
+		Buff.FlatDamage = R.BuffFlatDamage;
+		Buff.DefenseBonus = R.BuffDefense;
+		Buff.MoveSpeedScale = R.BuffMoveSpeed;
+		Buff.CritThresholdDrop = R.BuffCritDrop;
+		Buff.Shield = R.BuffShield;
+		Buff.LifestealPct = R.BuffLifestealPct;
+		AddBuff(Buff);
+	}
+
+	// Say it loud: a combo is a reward for planning, it should feel like one.
+	Popup(FString::Printf(TEXT("COMBO: %s"), *R.Name.ToUpper()), FString::Printf(TEXT("%s field"), *BabelCombo::FieldName(R.Field)),
+		BabelCombo::FieldColor(R.Field));
+	UBabelAudioSubsystem::Play(this, EBabelSoundCue::CritSting, Where, 1.1f);
+	StartHitStop(HitStopDuration * 0.8f);
+	return true;
+}
+
+void ABabelCharacter::FireMoveHit(const FBabelWeaponArt& InMove, const FVector& At, float Yaw, float FillTime, int32 Slot)
+{
+	FBabelWeaponArt Move = InMove;
+	float ComboBurst = 0.f;
+	TryComboFinisher(Move, At, ComboBurst);
+	if (ComboBurst > 0.f)
+	{
+		// The combo's own circle: half the hit, a moment after the move lands.
+		FActorSpawnParameters BurstParams;
+		BurstParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		BurstParams.Owner = this;
+		if (ABabelTelegraphActor* Extra = GetWorld()->SpawnActor<ABabelTelegraphActor>(ABabelTelegraphActor::StaticClass(), At, FRotator(0.f, Yaw, 0.f), BurstParams))
+		{
+			FBabelShapeParams Circle;
+			Circle.Shape = EBabelTelegraphShape::Circle;
+			Circle.Radius = ComboBurst;
+			FBabelAttack Half = Move.Hit;
+			Half.BaseDamage = FMath::Max(1, Half.BaseDamage / 2);
+			Half.DiceCount = FMath::Min(Half.DiceCount, 1);
+			Half.bUnparryable = true;
+			Extra->Setup(Circle, FillTime + 0.12f, Half, this, Team, EBabelTelegraphStyle::Ally, /*bAutoDetonate*/ true);
+		}
+	}
+
 	if (Move.Kind == EBabelArtKind::Volley)
 	{
 		ABabelCharacter* Target = GetLockTarget() ? GetLockTarget() : FindNearestEnemy(1500.f);
@@ -1718,6 +1821,13 @@ void ABabelCharacter::FireMoveHit(const FBabelWeaponArt& Move, const FVector& At
 		return;
 	}
 	T->Setup(Move.Shape, FillTime, Move.Hit, this, Team, EBabelTelegraphStyle::Ally, /*bAutoDetonate*/ true, Move.LingerSeconds);
+	if (Move.LingerSeconds > 0.f)
+	{
+		// The field this ground holds: named on the move, else healing ground is light, else the hit decides.
+		const bool bHeals = Move.HealPerHit > 0.f || Move.Buff.HealOnCast > 0.f;
+		const EBabelComboField Field = Move.Field != EBabelComboField::None ? Move.Field : BabelCombo::FieldFromHit(Move.Hit, bHeals);
+		T->SetComboField(Field);
+	}
 	if (Move.ArmSeconds > 0.f && Spellbook)
 	{
 		Spellbook->TrackGlyph(T, Move, At, Yaw);
