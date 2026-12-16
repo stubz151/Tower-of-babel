@@ -5,11 +5,25 @@
 #include "BabelArena.generated.h"
 
 class UStaticMeshComponent;
+class UStaticMesh;
 class UPointLightComponent;
 class UDirectionalLightComponent;
 class USkyLightComponent;
 class UExponentialHeightFogComponent;
 class UMaterialInterface;
+class UNiagaraSystem;
+class UNiagaraComponent;
+
+/** Pure helpers for the arena's living light, kept out of the actor so they can be tested. */
+namespace BabelArenaLook
+{
+	/** Fire flicker multiplier around 1: two slow sines and a fast one, so it breathes and spits but never strobes.
+	 *  Amount 0 is steady; 0.25 is a lively kiln. Always within [1 - Amount, 1 + Amount]. */
+	TOWEROFBABEL_API float Flicker(float Time, float Phase, float Amount);
+
+	/** World-space texture tiling for a stretched basic-shape mesh: repeats per metre along its longest side. */
+	TOWEROFBABEL_API float TilingFor(const FVector& Scale, float RepeatsPerMetre);
+}
 
 /**
  * Greybox duel floor in the mood of "Floor 2: The Kilns": a stone platform, low brick walls,
@@ -26,6 +40,61 @@ public:
 	ABabelArena();
 
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+
+	// --- Real art (all optional). Fill these on a Blueprint child (BP_KilnsArena) once Fab/Megascans assets are in.
+	// Anything left empty keeps the greybox look, so the arena can be upgraded one piece at a time.
+
+	/** Ground. Use a world-aligned material (the floor is one stretched cube); "Tiling" is set if it exists. */
+	UPROPERTY(EditAnywhere, Category = "Arena|Art")
+	TObjectPtr<UMaterialInterface> FloorMaterial;
+
+	UPROPERTY(EditAnywhere, Category = "Arena|Art")
+	TObjectPtr<UMaterialInterface> WallMaterial;
+
+	UPROPERTY(EditAnywhere, Category = "Arena|Art")
+	TObjectPtr<UMaterialInterface> PillarMaterial;
+
+	/** Brazier body (iron, clay). The glow is the fire effect and the light, not this material. */
+	UPROPERTY(EditAnywhere, Category = "Arena|Art")
+	TObjectPtr<UMaterialInterface> BrazierMaterial;
+
+	/** Mesh swaps. A swapped mesh is reset to unit scale and keeps the greybox piece's place and yaw. */
+	UPROPERTY(EditAnywhere, Category = "Arena|Art")
+	TObjectPtr<UStaticMesh> WallMesh;
+
+	UPROPERTY(EditAnywhere, Category = "Arena|Art")
+	TObjectPtr<UStaticMesh> PillarMesh;
+
+	UPROPERTY(EditAnywhere, Category = "Arena|Art")
+	TObjectPtr<UStaticMesh> BrazierMesh;
+
+	/** Texture repeats per metre for the tinted greybox materials' "Tiling" parameter. */
+	UPROPERTY(EditAnywhere, Category = "Arena|Art", meta = (ClampMin = "0.01"))
+	float TilingPerMetre = 0.5f;
+
+	/** Kiln fire on each brazier, smoke above it, and embers drifting over the whole floor. */
+	UPROPERTY(EditAnywhere, Category = "Arena|Effects")
+	TObjectPtr<UNiagaraSystem> BrazierFire;
+
+	UPROPERTY(EditAnywhere, Category = "Arena|Effects")
+	TObjectPtr<UNiagaraSystem> BrazierSmoke;
+
+	UPROPERTY(EditAnywhere, Category = "Arena|Effects")
+	TObjectPtr<UNiagaraSystem> AmbientEmbers;
+
+	/** Fire lights breathe. 0 is steady. */
+	UPROPERTY(EditAnywhere, Category = "Arena|Effects", meta = (ClampMin = "0", ClampMax = "0.6"))
+	float FlickerAmount = 0.18f;
+
+	/** Shadowed fire lights look best and cost the most; the Demo60 preset keeps them, Low turns them off. */
+	UPROPERTY(EditAnywhere, Category = "Arena|Effects")
+	bool bFireShadows = true;
+
+	/** When the level has its own Kilns art built around this actor: hide the greybox shapes and drop their
+	 *  collision, keep the lights, fog and effects. */
+	UPROPERTY(EditAnywhere, Category = "Arena|Art")
+	bool bHideGreybox = false;
 
 protected:
 	UPROPERTY(VisibleAnywhere, Category = "Arena")
@@ -72,6 +141,16 @@ private:
 	UStaticMeshComponent* MakeShape(const TCHAR* Name, UStaticMesh* Mesh, const FVector& Location, const FVector& Scale);
 	void Tint(UStaticMeshComponent* Comp, const FLinearColor& Color, float Emissive = 0.f);
 
+	void Dress(UStaticMeshComponent* Comp, UMaterialInterface* Material, UStaticMesh* Mesh, const FLinearColor& Fallback, float Emissive = 0.f);
+	void SpawnEffects();
+
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> BaseMaterial;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UNiagaraComponent>> Effects;
+
+	TArray<float> FireBaseIntensity;
+	TArray<float> FirePhase;
+	float FireTime = 0.f;
 };

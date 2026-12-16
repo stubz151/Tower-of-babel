@@ -1,7 +1,8 @@
 #pragma once
 
-#include "Game/BabelCoach.h"
 #include "CoreMinimal.h"
+#include "Game/BabelCoach.h"
+#include "Game/BabelSlice.h"
 #include "GameFramework/GameModeBase.h"
 #include "Game/BabelPaths.h"
 #include "Game/BabelBarks.h"
@@ -200,6 +201,12 @@ public:
 
 	int32 GetNumFloors() const { return Floors.Num(); }
 	const TArray<FBabelFloorDef>& GetFloors() const { return Floors; }
+	bool IsSlice() const { return Slice.bEnabled; }
+	const FBabelSliceConfig& GetSlice() const { return Slice; }
+	/** The last floor of the full climb (the Summit: no waves, the rival, then the Architect). Never in the slice. */
+	/** Drop reward screens the slice has switched off. */
+	void FilterRewardsForSlice();
+	bool IsSummitFloor() const { return !Slice.bEnabled && FloorIndex >= Floors.Num() - 1; }
 	const FBabelFloorDef& GetFloor() const;
 	FString GetFloorTitle() const;
 
@@ -371,6 +378,11 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Babel|Audio")
 	TObjectPtr<class UBabelSoundSet> SoundSet;
 
+	/** Optional impact art (sparks, floor marks, extra sound layers per kind of blow). Without one, hits still
+	 *  flash a short coloured light so they read in the greybox. */
+	UPROPERTY(EditAnywhere, Category = "Babel|Feedback")
+	TObjectPtr<class UBabelImpactSet> ImpactSet;
+
 	/** Health back when the last wave falls, before the rival. */
 	UPROPERTY(EditAnywhere, Category = "Babel|Encounters", meta = (ClampMin = "0", ClampMax = "1"))
 	float WaveClearHealFraction = 0.25f;
@@ -384,6 +396,10 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category = "Babel")
 	TArray<FBabelFloorDef> Floors;
+
+	/** The vertical slice (Game/BabelSlice): on by default; "?Full=1" plays the whole climb. */
+	UPROPERTY(EditAnywhere, Category = "Babel|Slice")
+	FBabelSliceConfig Slice;
 
 	UPROPERTY(EditAnywhere, Category = "Babel")
 	float PopupLifetime = 1.4f;

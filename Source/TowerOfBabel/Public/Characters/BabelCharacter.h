@@ -239,6 +239,8 @@ public:
 	void ShowPopup(const FString& Headline, const FString& Sub, const FLinearColor& Color) { Popup(Headline, Sub, Color); }
 	/** The element of the combo field you're standing in (your own team's or the floor's), for the HUD. */
 	EBabelComboField GetComboFieldUnderfoot() const;
+	/** The moveset in use (the equipped weapon's family, else the default), for the anim audit. */
+	const UBabelAnimSet* GetActiveAnimSet() const { return ActiveAnimSet ? ActiveAnimSet.Get() : DefaultAnimSet.Get(); }
 	/** Combos landed this run, for the run summary and the coach. */
 	int32 GetCombosLanded() const { return CombosLanded; }
 

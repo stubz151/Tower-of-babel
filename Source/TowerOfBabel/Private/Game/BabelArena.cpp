@@ -9,10 +9,35 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
+
+namespace BabelArenaLook
+{
+	float Flicker(float Time, float Phase, float Amount)
+	{
+		const float A = FMath::Clamp(Amount, 0.f, 1.f);
+		// Weights sum to 1, so the result never leaves [1 - A, 1 + A].
+		const float Wave = 0.5f * FMath::Sin(Time * 2.1f + Phase)
+			+ 0.3f * FMath::Sin(Time * 3.7f + Phase * 1.7f)
+			+ 0.2f * FMath::Sin(Time * 11.3f + Phase * 2.3f);
+		return 1.f + A * Wave;
+	}
+
+	float TilingFor(const FVector& Scale, float RepeatsPerMetre)
+	{
+		// Basic shapes are 1 m at scale 1.
+		return FMath::Max(0.01f, Scale.GetMax() * RepeatsPerMetre);
+	}
+}
 
 ABabelArena::ABabelArena()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	// Ticks only to make the fires breathe; turned off in BeginPlay when FlickerAmount is 0.
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = true;
+	PrimaryActorTick.TickInterval = 1.f / 30.f; // a fire doesn't need 120 updates a second
 
 	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	RootComponent = Root;
@@ -127,16 +152,108 @@ void ABabelArena::Tint(UStaticMeshComponent* Comp, const FLinearColor& Color, fl
 	Comp->SetMaterial(0, MID);
 }
 
+void ABabelArena::Dress(UStaticMeshComponent* Comp, UMaterialInterface* Material, UStaticMesh* Mesh, const FLinearColor& Fallback, float Emissive)
+{
+	if (!Comp)
+	{
+		return;
+	}
+	if (bHideGreybox)
+	{
+		Comp->SetVisibility(false);
+		Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		return;
+	}
+	const FVector GreyboxScale = Comp->GetRelativeScale3D();
+	if (Mesh)
+	{
+		Comp->SetStaticMesh(Mesh);
+		Comp->SetRelativeScale3D(FVector::OneVector);
+	}
+	if (Material)
+	{
+		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Material, this);
+		// Harmless when the material has no such parameter.
+		MID->SetScalarParameterValue(TEXT("Tiling"), BabelArenaLook::TilingFor(Mesh ? FVector::OneVector : GreyboxScale, TilingPerMetre));
+		for (int32 Slot = 0; Slot < FMath::Max(1, Comp->GetNumMaterials()); ++Slot)
+		{
+			Comp->SetMaterial(Slot, MID);
+		}
+		return;
+	}
+	Tint(Comp, Fallback, Emissive);
+}
+
+void ABabelArena::SpawnEffects()
+{
+	for (int32 i = 0; i < Braziers.Num(); ++i)
+	{
+		UStaticMeshComponent* Brazier = Braziers[i];
+		if (!Brazier)
+		{
+			continue;
+		}
+		const FVector Top = Brazier->GetComponentLocation() + FVector(0.f, 0.f, 50.f);
+		if (BrazierFire)
+		{
+			Effects.Add(UNiagaraFunctionLibrary::SpawnSystemAttached(BrazierFire, Root, NAME_None, Top, FRotator::ZeroRotator,
+				EAttachLocation::KeepWorldPosition, false));
+		}
+		if (BrazierSmoke)
+		{
+			Effects.Add(UNiagaraFunctionLibrary::SpawnSystemAttached(BrazierSmoke, Root, NAME_None, Top + FVector(0.f, 0.f, 80.f), FRotator::ZeroRotator,
+				EAttachLocation::KeepWorldPosition, false));
+		}
+	}
+	if (AmbientEmbers)
+	{
+		// One system over the middle of the floor; the system's own spawn box should cover the 30 m arena.
+		Effects.Add(UNiagaraFunctionLibrary::SpawnSystemAttached(AmbientEmbers, Root, NAME_None, GetActorLocation() + FVector(0.f, 0.f, 150.f),
+			FRotator::ZeroRotator, EAttachLocation::KeepWorldPosition, false));
+	}
+	Effects.RemoveAll([](const TObjectPtr<UNiagaraComponent>& C) { return C == nullptr; });
+}
+
 void ABabelArena::BeginPlay()
 {
 	Super::BeginPlay();
 
-	Tint(Floor, StoneColor);
-	for (UStaticMeshComponent* Wall : Walls) { Tint(Wall, BrickColor); }
-	for (UStaticMeshComponent* Pillar : Pillars) { Tint(Pillar, StoneColor * 1.4f); }
-	for (UStaticMeshComponent* Brazier : Braziers) { Tint(Brazier, EmberColor, 2.f); }
+	Dress(Floor, FloorMaterial, nullptr, StoneColor);
+	for (UStaticMeshComponent* Wall : Walls) { Dress(Wall, WallMaterial, WallMesh, BrickColor); }
+	for (UStaticMeshComponent* Pillar : Pillars) { Dress(Pillar, PillarMaterial, PillarMesh, StoneColor * 1.4f); }
+	// With a real fire effect the brazier body stops glowing: the flames and the light carry it.
+	for (UStaticMeshComponent* Brazier : Braziers) { Dress(Brazier, BrazierMaterial, BrazierMesh, EmberColor, BrazierFire ? 0.f : 2.f); }
+
+	FireBaseIntensity.Reset();
+	FirePhase.Reset();
+	for (int32 i = 0; i < FireLights.Num(); ++i)
+	{
+		UPointLightComponent* Light = FireLights[i];
+		FireBaseIntensity.Add(Light ? Light->Intensity : 0.f);
+		FirePhase.Add(1.37f * i + 0.6f); // out of step, so the four fires never pulse together
+		if (Light)
+		{
+			Light->SetCastShadows(bFireShadows);
+		}
+	}
+	SetActorTickEnabled(FlickerAmount > 0.f && FireLights.Num() > 0);
+
+	SpawnEffects();
 	if (Sky)
 	{
 		Sky->RecaptureSky();
+	}
+}
+
+void ABabelArena::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	FireTime += DeltaSeconds;
+	for (int32 i = 0; i < FireLights.Num(); ++i)
+	{
+		if (UPointLightComponent* Light = FireLights[i])
+		{
+			Light->SetIntensity(FireBaseIntensity[i] * BabelArenaLook::Flicker(FireTime, FirePhase[i], FlickerAmount));
+		}
 	}
 }

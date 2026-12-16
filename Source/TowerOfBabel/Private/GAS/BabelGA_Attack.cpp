@@ -1,6 +1,8 @@
 #include "GAS/BabelGA_Attack.h"
 
 #include "AbilitySystemComponent.h"
+#include "Animation/BabelMontageTiming.h"
+#include "Core/BabelFeel.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_WaitDelay.h"
 #include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
@@ -62,7 +64,14 @@ void UBabelGA_Attack::ActivateAbility(const FGameplayAbilitySpecHandle Handle, c
 	bMontageDriven = CurrentAttack.Montage && CurrentAttack.bMontageDrivesTiming;
 	if (bMontageDriven)
 	{
-		StartMontageDrivenSwing(1.f / FMath::Max(0.1f, WindupMul));
+		// The code's tuned wind-up drives the real animation: stretch the montage so its hit frame lands on time.
+		float Rate = 1.f / FMath::Max(0.1f, WindupMul);
+		const float AuthoredHit = BabelMontageTiming::FindEventTime(CurrentAttack.Montage, BabelTags::Event_Attack_Hit, CurrentAttack.MontageSection);
+		if (BabelFeel::FitMontages() && AuthoredHit > 0.f)
+		{
+			Rate = BabelMontageTiming::FitPlayRate(AuthoredHit, CurrentAttack.Windup * WindupMul);
+		}
+		StartMontageDrivenSwing(Rate);
 	}
 	else
 	{
@@ -140,7 +149,7 @@ void UBabelGA_Attack::OnHitFrame()
 
 	if (!bMontageDriven)
 	{
-		const float BeforeChain = FMath::Max(0.01f, CurrentAttack.Recovery - CurrentAttack.ChainWindow);
+		const float BeforeChain = FMath::Max(0.01f, CurrentAttack.Recovery - CurrentAttack.ChainWindow * BabelFeel::CancelWindowScale());
 		UAbilityTask_WaitDelay* WaitChain = UAbilityTask_WaitDelay::WaitDelay(this, BeforeChain);
 		WaitChain->OnFinish.AddDynamic(this, &UBabelGA_Attack::OnChainWindowOpen);
 		WaitChain->ReadyForActivation();
@@ -162,7 +171,7 @@ void UBabelGA_Attack::OnChainWindowOpen()
 	bChainOpened = true;
 	ReleaseAttackingTag();
 
-	UAbilityTask_WaitDelay* WaitEnd = UAbilityTask_WaitDelay::WaitDelay(this, FMath::Max(0.01f, CurrentAttack.ChainWindow));
+	UAbilityTask_WaitDelay* WaitEnd = UAbilityTask_WaitDelay::WaitDelay(this, FMath::Max(0.01f, CurrentAttack.ChainWindow * BabelFeel::CancelWindowScale()));
 	WaitEnd->OnFinish.AddDynamic(this, &UBabelGA_Attack::OnRecovered);
 	WaitEnd->ReadyForActivation();
 }

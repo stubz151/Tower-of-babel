@@ -1,5 +1,9 @@
 #include "UI/BabelHUD.h"
 
+#include "Core/BabelPerf.h"
+#include "Core/BabelFeel.h"
+#include "GameFramework/WorldSettings.h"
+#include "Misc/App.h"
 #include "Game/BabelSaveGame.h"
 #include "Game/BabelPaths.h"
 #include "Data/BabelAugmentSlots.h"
@@ -172,6 +176,8 @@ void ABabelHUD::DrawCombatLog(float SW, float SH)
 
 void ABabelHUD::DrawHUD()
 {
+	SCOPE_CYCLE_COUNTER(STAT_BabelHUD);
+	TRACE_CPUPROFILER_EVENT_SCOPE(STAT_BabelHUD);
 	Super::DrawHUD();
 	if (!Canvas)
 	{
@@ -457,6 +463,23 @@ void ABabelHUD::DrawHUD()
 				DrawCentered(Tip, FLinearColor(Bone.R, Bone.G, Bone.B, TipAlpha), SW * 0.5f, TipY, GEngine->GetSmallFont());
 			}
 		}
+	}
+
+	// babel.ShowFeel: the live tuning values and what the frame is doing, top left.
+	if (BabelFeel::ShowOverlay())
+	{
+		const float RealNow = GetWorld()->GetRealTimeSeconds();
+		float FY = 120.f;
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), 16.f, FY - 6.f, 330.f, 230.f);
+		DrawText(FString::Printf(TEXT("FEEL  %.1f ms  dilation %.2f  hit-stops/s %d"), FApp::GetDeltaTime() * 1000.0,
+			GetWorldSettings() ? GetWorldSettings()->TimeDilation : 1.f, BabelFeel::HitStopsThisSecond(RealNow)), Gold, 24.f, FY, GEngine->GetSmallFont());
+		FY += 18.f;
+		for (const FString& Line : BabelFeel::Describe())
+		{
+			DrawText(Line, Bone, 24.f, FY, GEngine->GetSmallFont());
+			FY += 16.f;
+		}
+		DrawText(TEXT("babel.Feel.Preset Snappy | Weighty | Default"), Dim, 24.f, FY + 4.f, GEngine->GetSmallFont());
 	}
 
 	if (bShowSheet)

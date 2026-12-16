@@ -1,4 +1,5 @@
 #include "Game/BabelGameMode.h"
+#include "Core/BabelPerf.h"
 #include "Magic/BabelSpellbookComponent.h"
 
 #include "AI/BabelAIController.h"
@@ -75,7 +76,11 @@ const FBabelFloorDef& ABabelGameMode::GetFloor() const
 
 FString ABabelGameMode::GetFloorTitle() const
 {
-	if (FloorIndex >= Floors.Num() - 1)
+	if (Slice.bEnabled)
+	{
+		return GetFloor().Name.ToString().ToUpper();
+	}
+	if (IsSummitFloor())
 	{
 		return FString::Printf(TEXT("SUMMIT: %s"), *GetFloor().Name.ToString().ToUpper());
 	}
@@ -91,6 +96,29 @@ void ABabelGameMode::InitGame(const FString& MapName, const FString& Options, FS
 	if (!Champion.IsEmpty() && BabelCatalog::FindChampion(FName(*Champion)))
 	{
 		SelectedChampion = FName(*Champion);
+	}
+	// The vertical slice is the default demo; "?Full=1" plays the whole climb, "?Slice=1" forces the slice.
+	if (UGameplayStatics::HasOption(Options, TEXT("Full")))
+	{
+		Slice.bEnabled = false;
+	}
+	if (UGameplayStatics::HasOption(Options, TEXT("Slice")))
+	{
+		Slice.bEnabled = true;
+	}
+	if (Slice.bEnabled)
+	{
+		if (SelectedChampion.IsNone() && BabelCatalog::FindChampion(Slice.Champion))
+		{
+			SelectedChampion = Slice.Champion; // straight into the fight: no champion select in the slice
+		}
+		if (Floors.IsValidIndex(Slice.FloorIndex))
+		{
+			const FBabelFloorDef Kept = Floors[Slice.FloorIndex];
+			Floors.Reset();
+			Floors.Add(Kept);
+		}
+		Coach.bEnabled = Slice.bCoach;
 	}
 	const FString Seed = UGameplayStatics::ParseOption(Options, TEXT("Seed"));
 	if (!Seed.IsEmpty())
@@ -149,6 +177,7 @@ void ABabelGameMode::StartPlay()
 {
 	Super::StartPlay();
 	GetWorldTimerManager().SetTimer(CoachTimer, this, &ABabelGameMode::TickCoach, 0.25f, true);
+	BabelPerf::ApplyStartupPreset(GetWorld());
 
 	if (UBabelAudioSubsystem* Audio = GetWorld()->GetSubsystem<UBabelAudioSubsystem>())
 	{
@@ -299,6 +328,11 @@ void ABabelGameMode::PickRivalOrder()
 	const FName PlayerId = Player ? Player->GetChampionId() : FName(TEXT("Brawn"));
 
 	RivalOrder.Reset();
+	if (Slice.bEnabled && BabelCatalog::FindChampion(Slice.Rival) && Slice.Rival != PlayerId)
+	{
+		RivalOrder.Add(Slice.Rival);
+		return;
+	}
 	for (const FBabelChampionDef& Def : BabelCatalog::Champions())
 	{
 		if (Def.Id != PlayerId)
@@ -344,7 +378,7 @@ void ABabelGameMode::StartFloor()
 		}
 	}
 
-	const bool bSummit = FloorIndex >= Floors.Num() - 1;
+	const bool bSummit = IsSummitFloor();
 	if (bSummit || !EnemyClass)
 	{
 		NumWaves = 0;
@@ -354,7 +388,7 @@ void ABabelGameMode::StartFloor()
 
 	Bark(EBabelBark::FloorStart);
 	Phase = EBabelRunPhase::Encounter;
-	NumWaves = FMath::Max(1, WavesPerFloor + (FloorIndex >= 4 ? 1 : 0) + CurrentFloorMods.ExtraWaves);
+	NumWaves = Slice.bEnabled ? Slice.Waves : FMath::Max(1, WavesPerFloor + (FloorIndex >= 4 ? 1 : 0) + CurrentFloorMods.ExtraWaves);
 	Banner = FString::Printf(TEXT("%s  -  %s"), *GetFloorTitle(), *GetFloor().Rule.ToString());
 	ReportCombat(FString::Printf(TEXT("%s. %d waves, then a rival."), *GetFloorTitle(), NumWaves));
 	GetWorldTimerManager().SetTimer(PhaseTimer, this, &ABabelGameMode::SpawnWave, 1.5f, false);
@@ -401,6 +435,7 @@ void ABabelGameMode::SpawnWave()
 	}
 	const int32 Budget = BaseWaveThreat + FloorIndex + WaveIndex;
 	WaveReserve = BabelEncounter::PlanWave(GetFloor().Force, Budget, RunRng);
+	Slice.FilterWave(WaveReserve, RunRng);
 
 	Banner = FString::Printf(TEXT("WAVE %d / %d"), WaveIndex + 1, NumWaves);
 	UBabelAudioSubsystem::Play(this, EBabelSoundCue::WaveStart, FVector::ZeroVector, 1.f);
@@ -442,6 +477,8 @@ void ABabelGameMode::SpawnWave()
 
 void ABabelGameMode::TickDirector()
 {
+	SCOPE_CYCLE_COUNTER(STAT_BabelDirector);
+	TRACE_CPUPROFILER_EVENT_SCOPE(STAT_BabelDirector);
 	if (Phase != EBabelRunPhase::Encounter || WaveReserve.Num() == 0)
 	{
 		GetWorldTimerManager().ClearTimer(DirectorTimer);
@@ -802,7 +839,7 @@ void ABabelGameMode::OnEnemyDied(ABabelEnemyCharacter* Enemy)
 		Player->Heal(Player->GetMaxHealth() * WaveClearHealFraction);
 	}
 	// Floors 2, 4 and 6: the stair has a guardian.
-	const FName Guardian = BabelEnemyCatalog::MiniBossForFloor(FloorIndex, Floors.Num(), GetFloor().Force);
+	const FName Guardian = Slice.bEnabled ? NAME_None : BabelEnemyCatalog::MiniBossForFloor(FloorIndex, Floors.Num(), GetFloor().Force);
 	if (!Guardian.IsNone() && !bGuardianDone)
 	{
 		bGuardianDone = true;
@@ -937,7 +974,7 @@ void ABabelGameMode::SpawnRival()
 	const FVector Location = PlayerLoc + ToCenter * RivalSpawnDistance + FVector(0.f, 0.f, 20.f);
 	const FTransform SpawnTransform((-ToCenter).Rotation(), Location);
 
-	const bool bSummit = FloorIndex >= Floors.Num() - 1;
+	const bool bSummit = IsSummitFloor();
 	// The last champion to beat you waits at the Summit, and remembers how.
 	const FName PlayerId = GetPlayerChampion() ? GetPlayerChampion()->GetChampionId() : NAME_None;
 	const FName Conqueror = SaveData ? SaveData->GetConqueror() : NAME_None;
@@ -1076,7 +1113,18 @@ void ABabelGameMode::EndDuelWon()
 {
 	++RunStats.RivalsBeaten;
 	PayPlayer(BabelEconomy::RivalBounty(FloorIndex, 0.f), TEXT("The rival's purse"), true);
-	if (FloorIndex >= Floors.Num() - 1)
+	if (Slice.bEnabled)
+	{
+		// The slice ends on the duel (or, with the flag, the Architect).
+		if (Slice.bBoss && !bBossBeaten && EnemyClass && BabelEnemyCatalog::FindEnemy(TEXT("Architect")))
+		{
+			BeginArchitect();
+			return;
+		}
+		WinRun();
+		return;
+	}
+	if (IsSummitFloor())
 	{
 		// The rival was only the last voice in the way. Now the judge itself.
 		if (!bBossBeaten && EnemyClass && BabelEnemyCatalog::FindEnemy(TEXT("Architect")))
@@ -1090,11 +1138,17 @@ void ABabelGameMode::EndDuelWon()
 	BeginRewards();
 }
 
+void ABabelGameMode::FilterRewardsForSlice()
+{
+	RewardQueue.RemoveAll([this](const FBabelRewardStep& Step) { return !Slice.Allows(Step.Kind); });
+}
+
 void ABabelGameMode::WinRun()
 {
 	Phase = EBabelRunPhase::Victory;
 	RunStats.EndRealTime = static_cast<float>(FPlatformTime::Seconds());
-	Banner = TEXT("The Architect hears your tongue. The Tower is yours.");
+	Banner = Slice.bEnabled && !bBossBeaten ? FString(TEXT("The Kilns fall quiet. The Tower waits above."))
+		: FString(TEXT("The Architect hears your tongue. The Tower is yours."));
 	RecordRunEnd(true, nullptr);
 	Bark(EBabelBark::Victory);
 }
@@ -1292,6 +1346,7 @@ void ABabelGameMode::BeginRewards()
 		}
 	}
 
+	FilterRewardsForSlice();
 	if (RewardQueue.Num() == 0)
 	{
 		FinishRewards();
@@ -1741,6 +1796,30 @@ void ABabelGameMode::BeginSkillShrine()
 			}
 		}
 	}
+	if (Build && Slice.bEnabled)
+	{
+		// The slice has no level-up screens after the duel, so the shrine carries its build choices.
+		if (Slice.bAugments)
+		{
+			FBabelRewardStep Aug;
+			Aug.Kind = EBabelRewardKind::Augment;
+			RollStepOptions(Aug, Build);
+			if (Aug.Options.Num())
+			{
+				RewardQueue.Add(Aug);
+			}
+		}
+		if (Slice.bShop)
+		{
+			ShopRerolls = 0;
+			ShopTheme = BabelEconomy::RollBrokerTheme(FloorIndex, Build->GetFinalStats().Luck, ShopTheme, RunRng);
+			RollShopOffers(Build);
+			FBabelRewardStep Shop;
+			Shop.Kind = EBabelRewardKind::Shop;
+			RewardQueue.Add(Shop);
+		}
+	}
+	FilterRewardsForSlice();
 	if (RewardQueue.Num() == 0)
 	{
 		StartDuel();

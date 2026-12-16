@@ -68,7 +68,7 @@ void ABabelGameMode::StartFloorRule()
 	const float Now = GetWorld()->GetTimeSeconds();
 	NextHazardTime = Now + 6.f; // let the floor breathe before it bites
 	ABabelTelegraphActor::bScrambleStyles = GetFloorRule() == EBabelFloorRule::Scramble;
-	if (GetFloorRule() != EBabelFloorRule::None)
+	if (GetFloorRule() != EBabelFloorRule::None && (!Slice.bEnabled || Slice.bFloorRule))
 	{
 		GetWorldTimerManager().SetTimer(FloorRuleTimer, this, &ABabelGameMode::TickFloorRule, RuleTick, true);
 	}

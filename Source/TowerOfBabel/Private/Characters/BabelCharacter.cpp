@@ -1,5 +1,7 @@
 #include "Characters/BabelCharacter.h"
 
+#include "Core/BabelPerf.h"
+#include "Combat/BabelImpactFeedback.h"
 #include "TowerOfBabel.h"
 #include "AbilitySystemComponent.h"
 #include "Abilities/GameplayAbility.h"
@@ -11,6 +13,7 @@
 #include "Animation/BabelProceduralAnimComponent.h"
 #include "Combat/BabelProjectile.h"
 #include "GAS/BabelGA_WeaponArt.h"
+#include "Core/BabelFeel.h"
 #include "Combat/BabelTelegraphActor.h"
 #include "Core/BabelTags.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -471,6 +474,8 @@ void ABabelCharacter::Heal(float Amount)
 
 void ABabelCharacter::Tick(float DeltaSeconds)
 {
+	SCOPE_CYCLE_COUNTER(STAT_BabelCharacterTick);
+	TRACE_CPUPROFILER_EVENT_SCOPE(STAT_BabelCharacterTick);
 	Super::Tick(DeltaSeconds);
 
 	if (bIsDead)
@@ -1048,6 +1053,19 @@ void ABabelCharacter::PlayFootstep()
 void ABabelCharacter::PlayHitSounds(const FBabelAttack& Attack, const FBabelDamageResult& Result, EBabelHitOutcome Outcome, bool bCrit, const FVector& HitDirection)
 {
 	const FVector At = GetActorLocation() - HitDirection * 30.f;
+
+	// The visual layers (spark, floor mark, flash) land on the same frame as the sound.
+	{
+		FBabelImpactRequest Impact;
+		Impact.Kind = BabelImpact::KindFor(Outcome, Attack.bIsHeavy, bCrit);
+		Impact.DamageType = Attack.DamageType;
+		Impact.Location = At + FVector(0.f, 0.f, 30.f);
+		Impact.Direction = HitDirection;
+		Impact.Floor = GetActorLocation() - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+		Impact.Strength = BabelImpact::StrengthFor(Impact.Kind, static_cast<float>(Result.Final));
+		BabelImpact::Play(this, Impact);
+	}
+
 	switch (Outcome)
 	{
 	case EBabelHitOutcome::Blocked:
@@ -3171,6 +3189,15 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 		Attacker->BeginStagger(1.2f);
 		StartHitStop(HitStopDuration * 2.f);
 		UBabelAudioSubsystem::Play(this, EBabelSoundCue::Parry, GetActorLocation() + ToSource * 50.f, 0.8f);
+		{
+			FBabelImpactRequest Turned;
+			Turned.Kind = EBabelImpactKind::Parry;
+			Turned.DamageType = Attack.DamageType;
+			Turned.Location = GetActorLocation() + ToSource * 50.f + FVector(0.f, 0.f, 40.f);
+			Turned.Direction = -ToSource;
+			Turned.Strength = 1.2f;
+			BabelImpact::Play(this, Turned);
+		}
 		Popup(TEXT("TURNED ASIDE"), FString(), FLinearColor(0.85f, 0.8f, 0.7f));
 		SetActorRotation(ToSource.Rotation());
 		ReportToGameMode(Attacker, Attack, None, EBabelHitOutcome::Parried);
@@ -3207,6 +3234,15 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 			StealMoveFrom(Attacker); // Tongue-Thief: the parry itself takes the words out of their mouth
 		}
 		UBabelAudioSubsystem::Play(this, EBabelSoundCue::Parry, GetActorLocation() + ToSource * 50.f);
+		{
+			FBabelImpactRequest Ring;
+			Ring.Kind = EBabelImpactKind::Parry;
+			Ring.DamageType = Attack.DamageType;
+			Ring.Location = GetActorLocation() + ToSource * 50.f + FVector(0.f, 0.f, 40.f);
+			Ring.Direction = -ToSource;
+			Ring.Strength = BabelImpact::StrengthFor(EBabelImpactKind::Parry, 0.f);
+			BabelImpact::Play(this, Ring);
+		}
 		if (Build && UsesChampionBuild() && Build->HasAugment(EBabelAugmentEffect::Retort))
 		{
 			SetActorRotation(ToSource.Rotation());
@@ -3908,6 +3944,12 @@ void ABabelCharacter::ApplyKnockback(const FVector& From, float Strength)
 
 void ABabelCharacter::StartHitStop(float Duration)
 {
+	Duration *= BabelFeel::HitStopScale();
+	if (Duration <= 0.f)
+	{
+		return;
+	}
+	BabelFeel::NoteHitStop(GetWorld()->GetRealTimeSeconds());
 	CustomTimeDilation = 0.05f;
 	GetWorldTimerManager().SetTimer(HitStopTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
 	{

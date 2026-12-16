@@ -19,7 +19,8 @@ public class TowerOfBabel : ModuleRules
 			"GameplayTags",
 			"GameplayTasks",
 			"AIModule",
-			"ProceduralMeshComponent"
+			"ProceduralMeshComponent",
+			"Niagara"
 		});
 	}
 }

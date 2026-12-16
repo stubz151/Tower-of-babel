@@ -1,5 +1,6 @@
 #include "Characters/BabelPlayerCharacter.h"
 
+#include "Core/BabelFeel.h"
 #include "Movement/BabelMoveFeel.h"
 #include "Magic/BabelSpellbookComponent.h"
 #include "Combat/BabelDisciplineComponent.h"
@@ -694,7 +695,8 @@ void ABabelPlayerCharacter::Tick(float DeltaSeconds)
 	if (BufferedAction != EBabelBufferedAction::None)
 	{
 		// Words wait a little longer than swings: a word pressed mid-swing still comes out.
-		const float Window = BufferedAction == EBabelBufferedAction::Spell ? FMath::Max(InputBufferSeconds, BabelSpellFeel::SpellBufferSeconds) : InputBufferSeconds;
+		const float Buffer = BabelFeel::InputBuffer(InputBufferSeconds);
+		const float Window = BufferedAction == EBabelBufferedAction::Spell ? FMath::Max(Buffer, BabelSpellFeel::SpellBufferSeconds) : Buffer;
 		if (GetWorld()->GetTimeSeconds() - BufferedAt > Window)
 		{
 			BufferedAction = EBabelBufferedAction::None;
@@ -734,7 +736,7 @@ void ABabelPlayerCharacter::OnSpecialMoveReleased(const FBabelWeaponArt& Move)
 
 void ABabelPlayerCharacter::AddTrauma(float Amount)
 {
-	Trauma = FMath::Clamp(Trauma + Amount, 0.f, 1.f);
+	Trauma = FMath::Clamp(Trauma + Amount * BabelFeel::ShakeScale(), 0.f, 1.f);
 }
 
 FVector2D ABabelPlayerCharacter::GetDodgeStick() const
@@ -790,7 +792,16 @@ void ABabelPlayerCharacter::UpdateCamera(float DeltaSeconds)
 
 	// Speed zoom: a sprint pulls the arm out a touch.
 	const float SpeedFrac = WalkSpeed > 0.f ? GetVelocity().Size2D() / WalkSpeed : 0.f;
-	CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, BaseArmLength * BabelMoveFeel::ArmScale(SpeedFrac), DeltaSeconds, 1.5f);
+	// Live feel tuning (Core/BabelFeel): distance, pitch and lag can be changed from the console while playing.
+	const float ArmBase = BabelFeel::CameraDistance(BaseArmLength);
+	CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, ArmBase * BabelMoveFeel::ArmScale(SpeedFrac), DeltaSeconds, 1.5f);
+	CameraBoom->CameraLagSpeed = BabelFeel::CameraLag(8.f);
+	const FRotator BoomRot = CameraBoom->GetRelativeRotation();
+	const float WantPitch = BabelFeel::CameraPitch(-45.f);
+	if (!FMath::IsNearlyEqual(BoomRot.Pitch, WantPitch, 0.01f))
+	{
+		CameraBoom->SetRelativeRotation(FRotator(FMath::FInterpTo(BoomRot.Pitch, WantPitch, DeltaSeconds, 4.f), BoomRot.Yaw, BoomRot.Roll));
+	}
 
 	// Dash punch: every dash kicks the lens; a chained dash kicks harder.
 	if (GetLastDodgeStartTime() > PunchedDodgeTime)

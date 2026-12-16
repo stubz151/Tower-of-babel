@@ -1,4 +1,5 @@
 #include "Combat/BabelTelegraphActor.h"
+#include "Core/BabelPerf.h"
 #include "Audio/BabelAudioSubsystem.h"
 #include "Combat/BabelTelegraphRead.h"
 
@@ -192,6 +193,8 @@ void ABabelTelegraphActor::RebuildMesh(UProceduralMeshComponent* Mesh, float Fil
 
 void ABabelTelegraphActor::Tick(float DeltaSeconds)
 {
+	SCOPE_CYCLE_COUNTER(STAT_BabelTelegraphTick);
+	TRACE_CPUPROFILER_EVENT_SCOPE(STAT_BabelTelegraphTick);
 	Super::Tick(DeltaSeconds);
 	if (!bSetup)
 	{

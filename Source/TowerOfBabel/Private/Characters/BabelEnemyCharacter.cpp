@@ -1,4 +1,5 @@
 #include "Characters/BabelEnemyCharacter.h"
+#include "Core/BabelPerf.h"
 #include "AI/BabelEnemyTactics.h"
 #include "Audio/BabelAudioSubsystem.h"
 
@@ -6,6 +7,7 @@
 #include "Animation/BabelProceduralAnimComponent.h"
 #include "AbilitySystemComponent.h"
 #include "Combat/BabelEnemyPose.h"
+#include "Core/BabelFeel.h"
 #include "Combat/BabelHitReact.h"
 #include "Combat/BabelPhaseShift.h"
 #include "Characters/BabelPlayerCharacter.h"
@@ -27,6 +29,22 @@
 #include "TimerManager.h"
 #include "TowerOfBabel.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Combat/BabelImpactFeedback.h"
+
+namespace
+{
+	/** Ground slams: dust burst, floor crack, a flash that lights the ring. */
+	void PlayEnemySlamImpact(const ACharacter* Enemy, float Strength)
+	{
+		FBabelImpactRequest Slam;
+		Slam.Kind = EBabelImpactKind::Slam;
+		Slam.DamageType = EBabelDamageType::Crushing;
+		Slam.Location = Enemy->GetActorLocation();
+		Slam.Floor = Enemy->GetActorLocation() - FVector(0.f, 0.f, Enemy->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+		Slam.Strength = Strength;
+		BabelImpact::Play(Enemy, Slam);
+	}
+}
 
 ABabelEnemyCharacter::ABabelEnemyCharacter()
 {
@@ -360,6 +378,8 @@ ABabelCharacter* ABabelEnemyCharacter::FindTarget()
 
 void ABabelEnemyCharacter::Tick(float DeltaSeconds)
 {
+	SCOPE_CYCLE_COUNTER(STAT_BabelEnemyBrain);
+	TRACE_CPUPROFILER_EVENT_SCOPE(STAT_BabelEnemyBrain);
 	Super::Tick(DeltaSeconds);
 
 	if (IsDead())
@@ -798,7 +818,7 @@ void ABabelEnemyCharacter::StartAttack(int32 Index, ABabelCharacter* Target)
 	CooldownUntil[Index] = Now + A.Cooldown;
 
 	// Foresight on the target stretches every telegraph aimed at them. A string's second part comes quicker.
-	TelegraphDuration = FMath::Max(0.45f, A.Telegraph * NextTelegraphScale * Target->GetTelegraphTimeScale());
+	TelegraphDuration = FMath::Max(0.45f, A.Telegraph * NextTelegraphScale * Target->GetTelegraphTimeScale() * BabelFeel::EnemyWindupScale());
 	NextTelegraphScale = 1.f;
 	bCurrentAttackLanded = false;
 	PendingFollowUp = INDEX_NONE;
@@ -1091,6 +1111,7 @@ void ABabelEnemyCharacter::Execute(ABabelCharacter* Target)
 		{
 			ProceduralAnim->Land(1.2f);
 			PlayBodyCue(EBabelSoundCue::GroundSlam, FMath::Clamp(A->Shape.Radius / 500.f, 0.6f, 1.3f));
+			PlayEnemySlamImpact(this, FMath::Clamp(A->Shape.Radius / 300.f, 0.8f, 2.2f));
 		}
 		else
 		{
@@ -1250,6 +1271,7 @@ void ABabelEnemyCharacter::TickActive(float DeltaSeconds)
 			OwnedTelegraphs.Reset();
 			ProceduralAnim->Land(2.f);
 			PlayBodyCue(EBabelSoundCue::GroundSlam, 1.2f);
+			PlayEnemySlamImpact(this, 1.6f);
 			EnterRecover(A->Recovery, true);
 		}
 	}
@@ -2172,6 +2194,15 @@ void ABabelEnemyCharacter::EnterPhaseBeat(uint8 Beat)
 		ProceduralAnim->Land(2.5f);
 		UBabelAudioSubsystem::Play(this, EBabelSoundCue::GroundSlam, GetActorLocation(), 1.4f);
 		UBabelAudioSubsystem::Play(this, EBabelSoundCue::BossRoar, GetActorLocation(), 1.2f);
+		{
+			FBabelImpactRequest Shift;
+			Shift.Kind = EBabelImpactKind::PhaseShift;
+			Shift.DamageType = EBabelDamageType::Crushing;
+			Shift.Location = GetActorLocation();
+			Shift.Floor = GetActorLocation() - FVector(0.f, 0.f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+			Shift.Strength = bFinalPhaseShift ? 3.f : 2.5f;
+			BabelImpact::Play(this, Shift);
+		}
 		if (Player)
 		{
 			Player->AddTrauma(bFinalPhaseShift ? 0.95f : 0.8f);

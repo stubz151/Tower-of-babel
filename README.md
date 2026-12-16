@@ -27,6 +27,44 @@ Run the tests (damage, dice augments, defense curve, catalog integrity, builds a
 "C:\Program Files\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "%CD%\TowerOfBabel.uproject" -ExecCmds="Automation RunTest Babel;Quit" -unattended -nullrhi -nosplash
 ```
 
+## The vertical slice (default)
+
+By default the game plays a **vertical slice**: Brawn, one floor (the Kilns), two waves drawn from four enemies (Kiln Thrall, Brick Hurler, Kiln Brute, Kiln Sapper), then the Bard rival duel. Skills, augments, the floor rule and the coach tips are on. Magic, Disciplines, Spellcraft, Crossroads, the Broker and the stairs are off. Win the duel and the run ends.
+
+- Every switch is on the game mode under **Babel | Slice** (`bShop`, `bMagic`, `bBoss` and so on).
+- Run the whole tower with `?Full` on the map URL (`open Duel?Full`), or untick **Slice → Enabled**. `?Slice` forces it back on.
+
+## Feel and debug tools
+
+All of these are console commands (`~`). They change the game live, so tuning needs no rebuild.
+
+| Command | What it does |
+| --- | --- |
+| `babel.ShowFeel 1` | Overlay: frame time, time dilation, hit-stops per second, every feel value |
+| `babel.Feel.Preset Default / Snappy / Weighty` | Whole-feel presets |
+| `babel.Feel.HitStop`, `.Shake`, `.CancelWindow`, `.EnemyWindup` | Multipliers (1 is the tuned value) |
+| `babel.Feel.InputBuffer`, `.CameraLag`, `.CameraDistance`, `.CameraPitch` | Overrides (-1 or 0 keeps the character's own value) |
+| `babel.Feel.FitMontages 0/1` | Fit attack montage speed so the authored hit lands on the design wind-up |
+| `babel.Feel.Dump` | Print every feel value to the log |
+| `babel.SlowMo 0.25` | Global slow motion for frame-checking hits (`babel.SlowMo 1` resets) |
+| `babel.AnimAudit` | Check Brawn's anim set for missing hit events, i-frames, parry frames and root motion |
+
+## 60 fps
+
+- `babel.Perf.Preset Low / Medium / Demo60 / High / Epic` sets the scalability, Lumen, shadow, TSR and fog settings. Demo60 applies on start; turn that off with `babel.Perf.AutoPreset 0`.
+- `stat Babel` shows the game's own cost (character ticks, enemy brains, telegraphs, director, HUD, impact feedback).
+- `babel.Perf.Report` prints the frame time and the live counts that cost the most.
+- Every one of those scopes also shows in Unreal Insights (`-trace=cpu,frame,gpu`).
+
+## Hit feedback
+
+Every hit plays four layers on the same frame: the sound cue, a Niagara spark, a floor mark for heavy blows, and a short light flash. Blocks, parries, kills, enemy ground slams and boss phase changes each have their own look. The art goes in a **BabelImpactSet** on the game mode. With no art, every hit still gets a coloured flash (at most six at once).
+
+## Real art guides
+
+- [`Docs/AnimationPipeline.md`](Docs/AnimationPipeline.md): motion matching from the Game Animation Sample, Brawn from Tripo, moves polished in Cascadeur, montage notifies, and the anim set.
+- [`Docs/KilnsArena.md`](Docs/KilnsArena.md): Fab/Megascans brick and stone, kiln fire, smoke and embers, lighting, the 60 fps budget, and the impact art.
+
 ## Controls
 
 | Action | Keyboard / mouse | Gamepad |
@@ -1068,7 +1106,12 @@ and they wait for you at the Summit one level stronger, until you win a climb an
 | `Characters/BabelEnemyCharacter` | Enemy brain (spacing, kiting, attack tokens, wind-up, charge, leap, blink, spokes, pulls, summons, recovery), affixes and their death effects, greybox silhouettes |
 | `Animation/BabelProceduralAnimComponent` | Spring-driven lean, bob, anticipation, strike stretch, flinch, stagger wobble, topple |
 | `Animation/BabelAnimNotifyState_GrantTag` | Montage window that grants a tag: hyper armor, i-frames, parry frames on exact frames |
-| `Game/BabelArena` | Greybox Kilns arena from engine shapes, fire lighting and fog |
+| `Game/BabelArena` | Kilns arena: greybox shapes, optional real materials, meshes and Niagara fire, smoke and embers, flickering fire lights, fog |
+| `Game/BabelSlice` | The vertical slice: one champion, one floor, an enemy pool, a rival and feature switches (unit tested) |
+| `Core/BabelFeel` | Feel console variables and presets: hit-stop, buffer, shake, camera, cancel windows, enemy wind-ups (unit tested) |
+| `Core/BabelPerf` | `stat Babel` scopes, scalability and Lumen presets, the perf report (unit tested) |
+| `Animation/BabelMontageTiming` | Reads hit events and tag windows from montages, fits play rate, audits an anim set (unit tested) |
+| `Combat/BabelImpactFeedback` | Layered hit feedback: impact set, sparks, floor marks, extra sound, capped light flashes (unit tested) |
 | `UI/BabelHUD` | Orbs, rival bar, enemy bars with attack call-outs, wave counter, perfect-dodge flash, low-HP pulse, reward cards, character sheet |
 
 ## Animation plan
