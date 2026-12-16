@@ -2,6 +2,7 @@
 
 #include "Data/BabelAugmentSlots.h"
 #include "Data/BabelAttunement.h"
+#include "Data/BabelSpellcraft.h"
 #include "Data/BabelMasteries.h"
 #include "Progression/BabelStatBreakpoints.h"
 #include "Progression/BabelCrossroads.h"
@@ -38,6 +39,8 @@ void UBabelBuildComponent::InitFromChampion(FName InChampionId)
 	Bag.Reset();
 	Augments.Reset();
 	Crossroads.Reset();
+	SkillLinks.Reset();
+	Keystones.Reset();
 	Skills.Reset();
 	WeaponTraining = Def->WeaponTraining;
 	ArmorWeightTrained = Def->ArmorWeightTrained;
@@ -290,6 +293,53 @@ bool UBabelBuildComponent::Qualifies(FName AugmentId) const
 {
 	const FBabelAugmentDef* Def = BabelCatalog::FindAugment(AugmentId);
 	return Def && Def->Requirement.IsMetBy(FinalStats);
+}
+
+bool UBabelBuildComponent::ApplySpellcraftOption(FName Option)
+{
+	FName Link, Skill, Key;
+	if (!BabelSpellcraft::ParseOption(Option, Link, Skill, Key))
+	{
+		return false;
+	}
+	if (!Key.IsNone())
+	{
+		if (!BabelSpellcraft::CanTakeKeystone(Key, Keystones))
+		{
+			return false;
+		}
+		Keystones.Add(Key);
+		Recalculate();
+		return true;
+	}
+	const FBabelLearnedSkill* Known = FindLearnedSkill(Skill);
+	const FBabelLinkDef* Def = BabelSpellcraft::FindLink(Link);
+	FBabelWeaponArt Move;
+	if (!Known || !Def || !BabelSkills::BuildMove(*Known, Move) || (Def->Fits && !Def->Fits(Move)))
+	{
+		return false;
+	}
+	SkillLinks.Add(Skill, Link); // one link per skill: a new one replaces the old
+	Recalculate();
+	return true;
+}
+
+TArray<FName> UBabelBuildComponent::RollSpellcraftOptions(int32 Count, FRandomStream& Rng) const
+{
+	return BabelSpellcraft::RollOptions(Skills, SkillLinks, Keystones, Count, Rng);
+}
+
+void UBabelBuildComponent::AutoSpellcraft(int32 Picks, FRandomStream& Rng)
+{
+	for (int32 i = 0; i < Picks; ++i)
+	{
+		const TArray<FName> Options = RollSpellcraftOptions(3, Rng);
+		if (Options.Num() == 0)
+		{
+			return;
+		}
+		ApplySpellcraftOption(Options[Rng.RandRange(0, Options.Num() - 1)]);
+	}
 }
 
 int32 UBabelBuildComponent::GetPendingCrossroad() const
@@ -1427,6 +1477,8 @@ bool UBabelBuildComponent::BuildSkillMove(int32 Slot, FBabelWeaponArt& OutMove) 
 	if (const FBabelSkillDef* Def = BabelSkillCatalog::FindSkill(Skills[Slot].Id))
 	{
 		BabelAttunement::Apply(Def->School, BabelAttunement::CountOnBar(Skills, Def->School), OutMove);
+		// Spellcraft: this skill's link, then its school's keystones.
+		BabelSpellcraft::ApplyAll(Def->Id, Def->School, SkillLinks.FindRef(Def->Id), Keystones, OutMove);
 	}
 	// Art Mastery shortens every special move, learned ones included.
 	const float Mastery = SumAugment(EBabelAugmentEffect::ArtMastery);

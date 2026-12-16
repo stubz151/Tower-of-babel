@@ -19,6 +19,7 @@
 #include "Data/BabelCatalog.h"
 #include "Data/BabelSkillCatalog.h"
 #include "Data/BabelAttunement.h"
+#include "Data/BabelSpellcraft.h"
 #include "Magic/BabelSpells.h"
 #include "Data/BabelEnemyCatalog.h"
 #include "Data/BabelEconomyCatalog.h"
@@ -1755,6 +1756,49 @@ void ABabelHUD::DrawReward(ABabelCharacter* Champion, float SW, float SH)
 		break;
 	}
 
+	case EBabelRewardKind::Spellcraft:
+	{
+		Title = TEXT("SPELLCRAFT  -  LINK A SKILL OR SET A KEYSTONE");
+		for (const FName& Option : Step->Options)
+		{
+			FName LinkId, SkillId, KeyId;
+			if (!BabelSpellcraft::ParseOption(Option, LinkId, SkillId, KeyId))
+			{
+				continue;
+			}
+			if (const FBabelKeystoneDef* K = BabelSpellcraft::FindKeystone(KeyId))
+			{
+				Names.Add(FString::Printf(TEXT("KEYSTONE  %s"), *K->Name.ToString()));
+				Lines1.Add(K->Description.ToString());
+				Lines2.Add(FString::Printf(TEXT("every %s skill, for the rest of the run"), *BabelSkills::SchoolName(K->School)));
+				Colors.Add(BabelAttunement::Color(K->School));
+				continue;
+			}
+			const FBabelLinkDef* Link = BabelSpellcraft::FindLink(LinkId);
+			const FBabelSkillDef* Def = BabelSkillCatalog::FindSkill(SkillId);
+			const FBabelLearnedSkill* Known = Build->FindLearnedSkill(SkillId);
+			if (!Link || !Def || !Known)
+			{
+				continue;
+			}
+			// Show the skill before and after, so the link reads as a change, not a promise.
+			FBabelWeaponArt Before;
+			BabelSkills::BuildMove(*Known, Before);
+			FBabelWeaponArt After = Before;
+			if (Link->Apply)
+			{
+				Link->Apply(After);
+			}
+			const FName Old = Build->GetLinkOn(SkillId);
+			const FBabelLinkDef* OldLink = BabelSpellcraft::FindLink(Old);
+			Names.Add(FString::Printf(TEXT("LINK  %s  >  %s"), *Link->Name.ToString(), *Def->GetName().ToString()));
+			Lines1.Add(Link->Description.ToString());
+			Lines2.Add(FString::Printf(TEXT("%s%s"), *BabelSkills::Summarize(After), OldLink ? *FString::Printf(TEXT("  -  replaces %s"), *OldLink->Name.ToString()) : TEXT("")));
+			Colors.Add(BabelAttunement::Color(Def->School));
+		}
+		break;
+	}
+
 	case EBabelRewardKind::Crossroad:
 	{
 		const int32 Tier = Build->GetPendingCrossroad();
@@ -2377,6 +2421,30 @@ void ABabelHUD::DrawGrimoire(float SW, float SH)
 		Y = DrawLine(FString::Printf(TEXT("ATTUNEMENT  (%d on your bar)"), OnBar), Gold, X, Y);
 		Y = DrawLine(FString::Printf(TEXT("  %d on bar: %s"), BabelAttunement::MinorAt, *BabelAttunement::Describe(School, 1).ToString()), Tier >= 1 ? Good : Dim, X, Y);
 		Y = DrawLine(FString::Printf(TEXT("  %d on bar: %s"), BabelAttunement::MajorAt, *BabelAttunement::Describe(School, 2).ToString()), Tier >= 2 ? Good : Dim, X, Y);
+		// Keystones: offered by the spellcraft shrine once you carry two of the school.
+		for (const FBabelKeystoneDef& K : BabelSpellcraft::Keystones())
+		{
+			if (K.School != School)
+			{
+				continue;
+			}
+			const bool bHave = Build && Build->GetKeystones().Contains(K.Id);
+			Y = DrawLine(FString::Printf(TEXT("KEYSTONE  %s%s"), *K.Name.ToString(), bHave ? TEXT("  (yours)") : TEXT("")), bHave ? Good : Gold, X, Y);
+			for (const FString& L : Wrap(K.Description.ToString(), W - 30.f)) { Y = DrawLine(TEXT("     ") + L, Dim, X, Y); }
+		}
+		// Arcane: the Formulas. Memorise these.
+		if (School == EBabelSkillSchool::Arcane)
+		{
+			const EBabelArcanePath Walked = Build ? BabelSpellcraft::WalkedPath(Build->GetKeystones()) : EBabelArcanePath::None;
+			Y = DrawLine(TEXT("FORMULAS  (cast in order, each within 3s of the last)"), Gold, X, Y);
+			for (const FBabelFormulaDef& F : BabelSpellcraft::Formulas())
+			{
+				const bool bPath = F.Path != EBabelArcanePath::None && F.Path == Walked;
+				Y = DrawLine(FString::Printf(TEXT("  %s  [%s]  %s"), *F.Name.ToString(), *BabelSpellcraft::PathName(F.Path).ToString(), *BabelSpellcraft::Spell(F)),
+					bPath ? Good : Bone, X, Y);
+				for (const FString& L : Wrap(F.Description.ToString(), W - 30.f)) { Y = DrawLine(TEXT("     ") + L, Dim, X, Y); }
+			}
+		}
 		Y += 6.f;
 
 		// Every skill of the school, circle by circle.
@@ -2410,7 +2478,8 @@ void ABabelHUD::DrawGrimoire(float SW, float SH)
 				if (Known)
 				{
 					const FString Rune = Def.Runes.IsValidIndex(Known->Rune) ? FString::Printf(TEXT(", %s"), *Def.Runes[Known->Rune].Name.ToString()) : FString();
-					Status = FString::Printf(TEXT("  KNOWN rank %d%s"), Known->Rank, *Rune);
+					const FBabelLinkDef* Link = BabelSpellcraft::FindLink(Build->GetLinkOn(Def.Id));
+					Status = FString::Printf(TEXT("  KNOWN rank %d%s%s"), Known->Rank, *Rune, Link ? *FString::Printf(TEXT(", linked: %s"), *Link->Name.ToString()) : TEXT(""));
 					NameColor = Good;
 				}
 				else if (!bCanLearn)

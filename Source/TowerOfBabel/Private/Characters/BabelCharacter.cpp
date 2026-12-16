@@ -363,6 +363,8 @@ void ABabelCharacter::ResetForDuel(bool bRestoreHealth)
 	{
 		ReadyAt = 0.f;
 	}
+	Formulas.Reset();
+	LastSpiteTime = -100.f;
 	for (int32 i = 0; i < BabelSkills::MaxSlots; ++i)
 	{
 		SkillCharges[i].Reset();
@@ -710,6 +712,41 @@ void ABabelCharacter::NotifyDodgeEnded()
 	}
 	bDodgeRunning = false;
 	LastDodgeEndTime = GetWorld()->GetTimeSeconds();
+}
+
+void ABabelCharacter::FireLinkTrigger(EBabelLinkTrigger Trigger)
+{
+	if (!Build || Trigger == EBabelLinkTrigger::None)
+	{
+		return;
+	}
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (Trigger == EBabelLinkTrigger::HeavyHit && Now - LastSpiteTime < BabelSpellcraft::HeavyHitCooldown)
+	{
+		return;
+	}
+	const TArray<FBabelLearnedSkill>& Bar = Build->GetSkills();
+	bool bFired = false;
+	for (int32 i = 0; i < Bar.Num() && i < BabelSkills::MaxSlots; ++i)
+	{
+		const FBabelLinkDef* Link = BabelSpellcraft::FindLink(Build->GetLinkOn(Bar[i].Id));
+		if (!Link || Link->Trigger != Trigger || !Skills.IsValidIndex(i) || IsSkillReady(i))
+		{
+			continue;
+		}
+		SkillReadyTimes[i] = Now;
+		SkillCharges[i].Reset();
+		bFired = true;
+		Popup(FString::Printf(TEXT("%s READY"), *Skills[i].Name.ToString().ToUpper()), Link->Name.ToString(), FLinearColor(0.6f, 0.85f, 1.f));
+	}
+	if (bFired)
+	{
+		if (Trigger == EBabelLinkTrigger::HeavyHit)
+		{
+			LastSpiteTime = Now;
+		}
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::BuffCast, GetActorLocation(), 1.3f);
+	}
 }
 
 void ABabelCharacter::ReduceCooldowns(float Seconds)
@@ -1484,6 +1521,22 @@ FBabelWeaponArt ABabelCharacter::BeginSpecialMove(int32& OutSlot)
 	else
 	{
 		WeaponArtReadyTime = Now + Move.Cooldown * CooldownScale;
+	}
+	// Arcane Formulas: the right spells in the right order, each within 3s, empower the last one.
+	if (bSkill && Build && Build->GetSkills().IsValidIndex(OutSlot))
+	{
+		if (const FBabelFormulaDef* Formula = Formulas.Cast(Build->GetSkills()[OutSlot].Id, Now))
+		{
+			const EBabelArcanePath Walked = BabelSpellcraft::WalkedPath(Build->GetKeystones());
+			BabelSpellcraft::ApplyFormula(*Formula, Walked, Move);
+			ReduceCooldowns(BabelSpellcraft::FormulaCooldownCut(*Formula, Walked));
+			Popup(FString::Printf(TEXT("FORMULA: %s"), *Formula->Name.ToString().ToUpper()), BabelSpellcraft::Spell(*Formula), FLinearColor(0.55f, 0.65f, 1.f));
+			UBabelAudioSubsystem::Play(this, EBabelSoundCue::CritSting, GetActorLocation(), 1.4f);
+			if (ABabelGameMode* FormulaGM = GetWorld()->GetAuthGameMode<ABabelGameMode>())
+			{
+				FormulaGM->TriggerSlowMo(0.6f, 0.12f);
+			}
+		}
 	}
 	// Stuns, shields and executes grow with the move's own stat, so a skill never leans on another school's stat.
 	if (!bSpell)
@@ -2763,6 +2816,7 @@ void ABabelCharacter::HandleDodgedHit(const FBabelAttack& Attack)
 	// Perfect dodge: the world slows for a breath, and your build cashes in.
 	RefundStamina(Build && Build->HasAugment(EBabelAugmentEffect::Slipstream) ? 25.f : 12.f);
 	Popup(TEXT("PERFECT DODGE"), FString(), FLinearColor(0.75f, 0.92f, 1.f));
+	FireLinkTrigger(EBabelLinkTrigger::PerfectDodge);
 	if (ABabelGameMode* GM = GetWorld()->GetAuthGameMode<ABabelGameMode>())
 	{
 		GM->TriggerSlowMo(PerfectDodgeSlowMo, PerfectDodgeSlowMoSeconds);
@@ -3148,6 +3202,10 @@ bool ABabelCharacter::ReceiveHit(ABabelCharacter* Attacker, const FBabelAttack& 
 	if (NewHealth <= 0.f)
 	{
 		Outcome = EBabelHitOutcome::Killed;
+	}
+	else if (HealthBefore - NewHealth >= GetMaxHealth() * BabelSpellcraft::HeavyHitShare)
+	{
+		FireLinkTrigger(EBabelLinkTrigger::HeavyHit); // Spite: a big hit hands you an answer
 	}
 	else if (Outcome != EBabelHitOutcome::Blocked && Outcome != EBabelHitOutcome::GuardBroken)
 	{

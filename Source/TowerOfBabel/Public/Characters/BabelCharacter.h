@@ -24,6 +24,7 @@
 #include "Combat/BabelCombo.h"
 #include "Combat/BabelOmens.h"
 #include "Combat/BabelAbilityKit.h"
+#include "Data/BabelSpellcraft.h"
 #include "AI/BabelEnemyIntent.h"
 #include "BabelCharacter.generated.h"
 
@@ -166,6 +167,9 @@ public:
 	bool IsInDashStrikeWindow() const;
 	/** Take Seconds off the weapon art and every skill cooldown. */
 	void ReduceCooldowns(float Seconds);
+
+	/** Spellcraft: finish the cooldown of every bar skill whose link answers this trigger. */
+	void FireLinkTrigger(EBabelLinkTrigger Trigger);
 	/** Someone's dash ran into us (Cold Blood). */
 	void BodyCheckedBy(ABabelCharacter* By);
 
@@ -827,6 +831,9 @@ private:
 	/** MOBA verbs per skill slot (Combat/BabelAbilityKit). */
 	FBabelCastCharges SkillCharges[BabelSkills::MaxSlots];
 	FBabelRecast SkillRecasts[BabelSkills::MaxSlots];
+	/** Arcane Formulas: the last few skills cast, in order. */
+	FBabelFormulaTracker Formulas;
+	float LastSpiteTime = -100.f;
 	float ShieldHP = 0.f;
 	float ShieldUntil = -1.f;
 	int32 PendingMoveSlot = WeaponArtSlot;

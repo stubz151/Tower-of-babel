@@ -849,6 +849,14 @@ Every spell has a **circle**. Circle I asks for 12 in its stat, circle II for 13
 
 **Attunement.** With 2 skills of a school on your bar, that school's skills gain a minor bonus. With 4, they gain a major one too. For example, two Draconic spells mean nothing staggers your casts, and four make them 30% bigger and 25% harder hitting. Skill cards say when a pick would attune. Rules: `Data/BabelAttunement` (unit tested).
 
+**Spellcraft (Arcane paths, Formulas, Links, Keystones).** Every skill shrine adds a spellcraft pick:
+
+- **Arcane paths and Formulas.** Arcane is the deep school. Its 14 spells split into three paths: Kiln (fire and falling stars), Rime (frost and gravity) and Glass (light and mirrors). Certain spells cast in a set order, each within 3 s of the last, complete a **Formula** that empowers the last spell. For example, Gravity Well then Meteor Call is Falling Sky: the meteor drops almost at once and lands half again as wide. Frost Nova, Gravity Well, Binding Glyph is Still Winter: a 2 s hold and 3 s off every cooldown. There are 14 Formulas (3 to 4 per path, plus crossings between paths). Each one takes 1 s off your cooldowns, gets a popup and a hit of slow-mo. Another spell in between, or a pause, breaks the chain. You learn the Formulas, then play the bar like a keyboard.
+- **Links** (in the spirit of support gems). Bind one to a skill: Twinned Utterance (it repeats), Scatter (+2 projectiles), Focused (smaller, harder), Widened, Quickened, Hastened Return, Lingering, Proliferate, Siphon, Executioner, Concussive, Banked (+1 charge), Second Verse (+1 recast), Reflex (a perfect dodge finishes its cooldown) and Spite (a big hit finishes it). That's 15. A skill holds one link. Cards show the skill's numbers after linking.
+- **Keystones.** One per school, offered once you carry two of it. Most of them change how the whole school plays, and most come with a price. Earthshaker, A Thousand Cuts, All or Nothing, Wyrmblood, Zealot's Oath and Hellbound Contract cover the other six schools. Arcane has three, one per path (Walk the Kiln, Rime or Glass Path). You can walk only one path, and its Formulas pay half again.
+
+Rules: `Data/BabelSpellcraft` (unit tested). Rivals take spellcraft picks too.
+
 **The grimoire (B).** One page per school lists every spell by circle, with its requirement, numbers, role, what it does and whether you know it. It also shows the school's attunement, lit up when you have it. The last page covers the old words: every syllable word and every reaction. Pages turn with 1 and 3.
 
 ## Monster manual
@@ -873,6 +881,7 @@ and they wait for you at the Summit one level stronger, until you win a climb an
 | `Combat/BabelCombo` | The combo chain: variety tiers and recipes (pure, unit tested) |
 | `Combat/BabelOmens` | Omens: seals, overwhelm, grudge, arc targets, exposure and the omen hits (pure, unit tested) |
 | `Progression/BabelCrossroads` | Champion talent forks: 42 roads, the tuning they bend, fork rules (pure, unit tested) |
+| `Data/BabelSpellcraft` | Arcane paths and Formulas (with the cast tracker), Links, Keystones, reward options (pure, unit tested) |
 | `Data/BabelAttunement` | School attunement (2 and 4 on the bar), school colours, creeds and circles (pure, unit tested) |
 | `Combat/BabelTelegraphRead` | How telegraphs read: colours, lock moment, commit window, edge arrows (pure, unit tested) |
 | `Combat/BabelAbilityKit` | Charges, recasts, and stat-scaled stuns, shields and executes (pure, unit tested) |

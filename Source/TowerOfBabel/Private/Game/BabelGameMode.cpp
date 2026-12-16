@@ -27,6 +27,7 @@
 #include "UI/BabelHUD.h"
 #include "Combat/BabelDisciplineComponent.h"
 #include "Progression/BabelCrossroads.h"
+#include "Data/BabelSpellcraft.h"
 #include "Progression/BabelIntrinsics.h"
 
 #define LOCTEXT_NAMESPACE "BabelGameMode"
@@ -945,6 +946,7 @@ void ABabelGameMode::SpawnRival()
 
 		// Rivals climbed too: one skill pick per floor behind them, like the player.
 		Build->AutoAdvanceSkills(FloorIndex + (bSummit ? 1 : 0), GetFloor().Force, RunRng);
+		Build->AutoSpellcraft(FloorIndex, RunRng);
 
 		const int32 NumAugments = FMath::Min(FloorIndex + (bSummit ? 2 : 0), 8);
 		for (int32 i = 0; i < NumAugments; ++i)
@@ -1502,6 +1504,28 @@ void ABabelGameMode::ChooseOption(int32 Index)
 		}
 		break;
 
+	case EBabelRewardKind::Spellcraft:
+		if (Step.Options.IsValidIndex(Index))
+		{
+			bAccepted = Build->ApplySpellcraftOption(Step.Options[Index]);
+			FName Link, Skill, Key;
+			BabelSpellcraft::ParseOption(Step.Options[Index], Link, Skill, Key);
+			if (bAccepted)
+			{
+				if (const FBabelKeystoneDef* K = BabelSpellcraft::FindKeystone(Key))
+				{
+					ReportCombat(FString::Printf(TEXT("KEYSTONE  %s: %s"), *K->Name.ToString(), *K->Description.ToString()));
+				}
+				else if (const FBabelLinkDef* L = BabelSpellcraft::FindLink(Link))
+				{
+					const FBabelSkillDef* S = BabelSkillCatalog::FindSkill(Skill);
+					ReportCombat(FString::Printf(TEXT("LINK  %s on %s: %s"), *L->Name.ToString(), S ? *S->GetName().ToString() : *Skill.ToString(), *L->Description.ToString()));
+				}
+				UBabelAudioSubsystem::Play(this, EBabelSoundCue::RewardPick, FVector::ZeroVector, 1.05f);
+			}
+		}
+		break;
+
 	case EBabelRewardKind::Crossroad:
 		if (Step.Options.IsValidIndex(Index))
 		{
@@ -1618,6 +1642,16 @@ void ABabelGameMode::BeginSkillShrine()
 		if (Step.Options.Num())
 		{
 			RewardQueue.Add(Step);
+		}
+		// Spellcraft: a link for a skill you carry, or the keystone your bar has earned.
+		{
+			FBabelRewardStep Craft;
+			Craft.Kind = EBabelRewardKind::Spellcraft;
+			RollStepOptions(Craft, Build);
+			if (Craft.Options.Num())
+			{
+				RewardQueue.Add(Craft);
+			}
 		}
 		// Magic: the first shrine asks how you'll speak; every shrine after teaches your school something.
 		if (const UBabelSpellbookComponent* Book = Player->GetSpellbook())
@@ -1750,6 +1784,9 @@ void ABabelGameMode::RollStepOptions(FBabelRewardStep& Step, UBabelBuildComponen
 	case EBabelRewardKind::SpellSchool:
 		Step.Options = UBabelSpellbookComponent::SchoolOptions();
 		break;
+	case EBabelRewardKind::Spellcraft:
+		Step.Options = Build->RollSpellcraftOptions(3, RunRng);
+		break;
 	case EBabelRewardKind::Crossroad:
 		Step.Options = BabelCrossroads::RoadsAt(BabelIntrinsics::ForChampion(Build->GetChampionId()), Build->GetPendingCrossroad());
 		break;
@@ -1800,7 +1837,7 @@ bool ABabelGameMode::CanRerollCurrent() const
 	}
 	const EBabelRewardKind Kind = RewardQueue[0].Kind;
 	return Kind == EBabelRewardKind::Augment || Kind == EBabelRewardKind::Skill || Kind == EBabelRewardKind::Gear
-		|| Kind == EBabelRewardKind::Discipline;
+		|| Kind == EBabelRewardKind::Discipline || Kind == EBabelRewardKind::Spellcraft;
 }
 
 void ABabelGameMode::RerollCurrent()

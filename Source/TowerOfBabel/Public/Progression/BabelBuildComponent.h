@@ -111,6 +111,16 @@ public:
 	/** True if wearing armor heavier than trained and Ziggurat 4-piece isn't removing the penalty. */
 	bool HasArmorPenalty() const;
 
+	// ---- Spellcraft (Data/BabelSpellcraft): links on skills and school keystones ----
+	const TMap<FName, FName>& GetSkillLinks() const { return SkillLinks; }
+	FName GetLinkOn(FName SkillId) const { return SkillLinks.FindRef(SkillId); }
+	const TArray<FName>& GetKeystones() const { return Keystones; }
+	/** Take a "Link.<Link>.<Skill>" or "Keystone.<Id>" option. False if it doesn't fit. */
+	bool ApplySpellcraftOption(FName Option);
+	TArray<FName> RollSpellcraftOptions(int32 Count, FRandomStream& Rng) const;
+	/** Rivals: take Picks spellcraft options. */
+	void AutoSpellcraft(int32 Picks, FRandomStream& Rng);
+
 	// ---- Crossroads (Progression/BabelCrossroads) ----
 	/** The roads taken at this champion's talent forks, in order. */
 	const TArray<FName>& GetCrossroads() const { return Crossroads; }
@@ -282,6 +292,8 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category = "Build")
 	TArray<FName> Augments;
 	TArray<FName> Crossroads;
+	TMap<FName, FName> SkillLinks;
+	TArray<FName> Keystones;
 
 	FName LastReplacedAugment;
 

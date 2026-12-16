@@ -137,7 +137,8 @@ enum class EBabelRewardKind : uint8
 	SpellSchool, // the first shrine: choose how you'll speak the old words
 	Spell,       // every shrine after: a perk for your school, or a new word for your book
 	Discipline,  // every shrine: a Form, a Technique or a Vow for your fighting
-	Crossroad    // levels 3, 5 and 7: one of two roads for your champion's trait
+	Crossroad,   // levels 3, 5 and 7: one of two roads for your champion's trait
+	Spellcraft   // every floor: a link for one of your skills, or a school's keystone
 };
 
 /** One choice screen after a duel: "Assign a stat point", "Choose an augment", "Take gear". */

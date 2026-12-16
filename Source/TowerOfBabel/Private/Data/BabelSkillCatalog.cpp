@@ -897,7 +897,7 @@ namespace
 			D.Move.Shape.Shape = EBabelTelegraphShape::Cone;
 			D.Move.Shape.ConeHalfAngle = 32.f;
 			D.Move.Hit = MakeHit(D.GetName(), 5, 2, 6, DT::Mystical, StatStr, 15.f, 180.f);
-			D.Move.Hit.Status = FBabelStatusApplication::Make(EBabelStatus::Burn, 1.f, 2);
+			D.Move.Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Burn, 1.f, 2);
 			D.Move.CastStyle = EBabelCastStyle::Roar;
 			D.Force = EBabelForce::Spirit;
 			Timing(D, 0.35f, 0.4f, 9.f, 18.f);
@@ -915,7 +915,7 @@ namespace
 			D.Move.Shape = Lane(260.f, 180.f);
 			D.Move.TravelDistance = 220.f;
 			D.Move.Hit = MakeHit(D.GetName(), 6, 1, 8, DT::Physical, StatStr, 22.f, 200.f);
-			D.Move.Hit.Status = FBabelStatusApplication::Make(EBabelStatus::Bleed, 1.f, 2);
+			D.Move.Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Bleed, 1.f, 2);
 			D.Force = EBabelForce::Spirit;
 			Timing(D, 0.25f, 0.3f, 7.f, 14.f);
 			FBabelSkillRune A = MakeRune("DeepRake", LOCTEXT("DeepRake", "Deep Rake"), LOCTEXT("DeepRakeD", "+3 damage and the claw reaches 60 further."));
@@ -985,7 +985,7 @@ namespace
 			D.Move.ProjectileSpeed = 1500.f;
 			D.Move.Charges = 3;
 			D.Move.Hit = MakeHit(D.GetName(), 4, 1, 6, DT::Mystical, StatStr, 12.f, 140.f);
-			D.Move.Hit.Status = FBabelStatusApplication::Make(EBabelStatus::Burn, 1.f);
+			D.Move.Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Burn, 1.f);
 			D.Move.CastStyle = EBabelCastStyle::Roar;
 			D.Force = EBabelForce::Spirit;
 			Timing(D, 0.15f, 0.2f, 4.f, 10.f);
@@ -1025,7 +1025,7 @@ namespace
 			D.Move.ArmSeconds = 1.f;
 			D.Move.LingerSeconds = 2.f;
 			D.Move.Hit = MakeHit(D.GetName(), 16, 3, 8, DT::Mystical, StatStr, 60.f, 500.f);
-			D.Move.Hit.Status = FBabelStatusApplication::Make(EBabelStatus::Burn, 1.f, 3);
+			D.Move.Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Burn, 1.f, 3);
 			D.Move.bHyperArmor = true;
 			D.Move.CastStyle = EBabelCastStyle::Channel;
 			D.Force = EBabelForce::Spirit;
@@ -1191,7 +1191,7 @@ namespace
 			D.Move.Shape = Lane(240.f, 120.f);
 			D.Move.TravelDistance = 180.f;
 			D.Move.Hit = MakeHit(D.GetName(), 5, 1, 6, DT::Mystical, StatDex, 15.f, 140.f);
-			D.Move.Hit.Status = FBabelStatusApplication::Make(EBabelStatus::Burn, 1.f);
+			D.Move.Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Burn, 1.f);
 			D.Force = EBabelForce::Demonic;
 			Timing(D, 0.15f, 0.25f, 5.f, 12.f);
 			FBabelSkillRune A = MakeRune("Searing", LOCTEXT("Searing", "Searing Mark"), LOCTEXT("SearingD", "Sunders too."));
@@ -1209,7 +1209,7 @@ namespace
 			D.Move.TravelDistance = 700.f;
 			D.Move.LingerSeconds = 3.f;
 			D.Move.Hit = MakeHit(D.GetName(), 2, 1, 4, DT::Mystical, StatDex, 6.f, 30.f);
-			D.Move.Hit.Status = FBabelStatusApplication::Make(EBabelStatus::Sunder, 0.6f);
+			D.Move.Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Sunder, 0.6f);
 			D.Move.Hit.bNoHitStop = true;
 			D.Move.CastStyle = EBabelCastStyle::Point;
 			D.Force = EBabelForce::Demonic;
@@ -1263,7 +1263,7 @@ namespace
 			D.Move.TravelDistance = 650.f;
 			D.Move.bPlaceAtTarget = true;
 			D.Move.Hit = MakeHit(D.GetName(), 6, 1, 8, DT::Mystical, StatDex, 20.f, 200.f);
-			D.Move.Hit.Status = FBabelStatusApplication::Make(EBabelStatus::Burn, 1.f, 2);
+			D.Move.Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Burn, 1.f, 2);
 			D.Force = EBabelForce::Demonic;
 			Timing(D, 0.12f, 0.25f, 10.f, 16.f);
 			FBabelSkillRune A = MakeRune("Return", LOCTEXT("ReturnTrip", "Return Trip"), LOCTEXT("ReturnTripD", "The burst happens twice: once where you leave, once where you land."));
@@ -1300,7 +1300,7 @@ namespace
 			D.Move.HomingRate = 5.f;
 			D.Move.Charges = 2;
 			D.Move.Hit = MakeHit(D.GetName(), 3, 1, 4, DT::Physical, StatDex, 6.f, 60.f);
-			D.Move.Hit.Status = FBabelStatusApplication::Make(EBabelStatus::Bleed, 0.5f);
+			D.Move.Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Bleed, 0.5f);
 			D.Force = EBabelForce::Demonic;
 			Timing(D, 0.2f, 0.2f, 8.f, 12.f);
 			FBabelSkillRune A = MakeRune("Brood", LOCTEXT("Brood", "Brood"), LOCTEXT("BroodD", "Five imps."));
@@ -1321,7 +1321,7 @@ namespace
 			D.Move.LingerSeconds = 2.f;
 			D.Move.Hit = MakeHit(D.GetName(), 14, 3, 8, DT::Mystical, StatDex, 50.f, 260.f);
 			D.Move.Hit.bUnblockable = true;
-			D.Move.Hit.Status = FBabelStatusApplication::Make(EBabelStatus::Burn, 1.f, 2);
+			D.Move.Hit.OnHitStatus = FBabelStatusApplication::Make(EBabelStatus::Burn, 1.f, 2);
 			D.Move.CastStyle = EBabelCastStyle::Slam;
 			D.Force = EBabelForce::Demonic;
 			Timing(D, 0.4f, 0.4f, 22.f, 30.f);
