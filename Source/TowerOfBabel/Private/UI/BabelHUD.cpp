@@ -21,6 +21,7 @@
 #include "Data/BabelEnemyCatalog.h"
 #include "Data/BabelEconomyCatalog.h"
 #include "Progression/BabelIntrinsics.h"
+#include "Progression/BabelCrossroads.h"
 #include "Game/BabelGameMode.h"
 #include "Combat/BabelDisciplineComponent.h"
 #include "Combat/BabelAttackControls.h"
@@ -1268,6 +1269,19 @@ void ABabelHUD::DrawSheet(ABabelCharacter* Champion, float SW, float SH)
 				Y = DrawLine(Desc.Mid(Start, Wrap), Bone, X, Y);
 			}
 			Y = DrawLine(TDef.Synergy.ToString(), Dim, X, Y);
+			// Crossroads: the roads taken, and the next fork.
+			const TArray<FName>& Roads = Build->GetCrossroads();
+			for (const FName& RoadId : Roads)
+			{
+				if (const FBabelCrossroadDef* Road = BabelCrossroads::Find(RoadId))
+				{
+					Y = DrawLine(FString::Printf(TEXT("  L%d  %s: %s"), BabelCrossroads::TierLevel(Road->Tier), *Road->Name.ToString(), *Road->Description.ToString()), Bone, X, Y);
+				}
+			}
+			if (Roads.Num() < BabelCrossroads::NumTiers)
+			{
+				Y = DrawLine(FString::Printf(TEXT("  next fork at level %d"), BabelCrossroads::TierLevel(Roads.Num())), Dim, X, Y);
+			}
 		}
 	}
 	// ---- Stat breakpoints ----
@@ -1715,6 +1729,28 @@ void ABabelHUD::DrawReward(ABabelCharacter* Champion, float SW, float SH)
 				Lines2.Add(BabelSkills::Summarize(After));
 				Colors.Add(FLinearColor(1.f, 0.62f, 0.25f));
 			}
+		}
+		break;
+	}
+
+	case EBabelRewardKind::Crossroad:
+	{
+		const int32 Tier = Build->GetPendingCrossroad();
+		const FBabelIntrinsicDef& Trait = BabelIntrinsics::Get(BabelIntrinsics::ForChampion(Build->GetChampionId()));
+		Title = FString::Printf(TEXT("LEVEL %d  -  A FORK IN THE ROAD  -  %s"), Build->GetLevel(), *Trait.Name.ToString().ToUpper());
+		for (const FName& Id : Step->Options)
+		{
+			const FBabelCrossroadDef* Road = BabelCrossroads::Find(Id);
+			if (!Road)
+			{
+				continue;
+			}
+			Names.Add(Road->Name.ToString());
+			Lines1.Add(Road->Description.ToString());
+			const FString Before = BabelCrossroads::Describe(Build->GetCrossroads());
+			Lines2.Add(FString::Printf(TEXT("fork %d of %d  -  for the rest of the run%s"), Tier + 1, BabelCrossroads::NumTiers,
+				Before.IsEmpty() ? TEXT("") : *FString::Printf(TEXT("  -  so far: %s"), *Before)));
+			Colors.Add(Names.Num() % 2 ? FLinearColor(0.95f, 0.7f, 0.3f) : FLinearColor(0.45f, 0.75f, 0.95f));
 		}
 		break;
 	}

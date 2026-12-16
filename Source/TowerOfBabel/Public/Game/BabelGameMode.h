@@ -136,7 +136,8 @@ enum class EBabelRewardKind : uint8
 	Trophy,     // a floor guardian fell: claim one of its trophies
 	SpellSchool, // the first shrine: choose how you'll speak the old words
 	Spell,       // every shrine after: a perk for your school, or a new word for your book
-	Discipline   // every shrine: a Form, a Technique or a Vow for your fighting
+	Discipline,  // every shrine: a Form, a Technique or a Vow for your fighting
+	Crossroad    // levels 3, 5 and 7: one of two roads for your champion's trait
 };
 
 /** One choice screen after a duel: "Assign a stat point", "Choose an augment", "Take gear". */

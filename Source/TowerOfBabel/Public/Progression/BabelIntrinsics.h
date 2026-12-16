@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "Movement/BabelMovementComponent.h"
+#include "Progression/BabelCrossroads.h"
 #include "BabelIntrinsics.generated.h"
 
 class ABabelCharacter;
@@ -45,6 +46,10 @@ struct TOWEROFBABEL_API FBabelHand
 	static constexpr int32 Size = 3;
 	TArray<FName, TInlineAllocator<Size>> Cards;
 	bool bReady = false;
+	/** Different moves a hand needs (Crossroads: 2 to 4). */
+	int32 Need = Size;
+	/** Repeats don't throw the hand in, they just don't count. */
+	bool bForgiving = false;
 
 	/** Play a move. True when this completes a full hand (the next hit cashes it). */
 	bool Play(FName Move);
@@ -59,11 +64,15 @@ struct TOWEROFBABEL_API FBabelMomentum
 	int32 Stacks = 0;
 	float SinceGain = 0.f;
 	float DecayTimer = 0.f;
+	/** Tuned by Crossroads. */
+	int32 Cap = Max;
+	float Delay = DecayDelay;
+	float StepSeconds = 1.f;
 
-	void Gain(int32 N = 1) { Stacks = FMath::Min(Max, Stacks + N); SinceGain = 0.f; DecayTimer = 0.f; }
+	void Gain(int32 N = 1) { Stacks = FMath::Min(Cap, Stacks + N); SinceGain = 0.f; DecayTimer = 0.f; }
 	/** One stack falls per second once DecayDelay passes without a gain. */
 	void Tick(float DeltaSeconds);
-	bool IsFull() const { return Stacks >= Max; }
+	bool IsFull() const { return Stacks >= Cap; }
 	int32 Spend() { const int32 Had = Stacks; Stacks = 0; return Had; }
 };
 
@@ -75,6 +84,9 @@ struct TOWEROFBABEL_API FBabelWeave
 	float LastCastTime = -100.f;
 	int32 Chain = 0;
 	bool bBlinkReady = false;
+	/** Tuned by Crossroads. */
+	float WindowSeconds = Window;
+	int32 BlinkNeed = BlinkAt;
 
 	/** A cast at Now. True if it weaves off the last one. */
 	bool Cast(float Now);
@@ -102,6 +114,10 @@ public:
 	UBabelIntrinsicComponent();
 
 	void SetIntrinsic(EBabelIntrinsic InId);
+
+	/** The roads this champion took at its Crossroads. Applies the tuning at once; safe mid-fight. */
+	void SetCrossroads(const TArray<FName>& Taken);
+	const FBabelCrossroadTuning& GetTuning() const { return Tuning; }
 	EBabelIntrinsic GetIntrinsic() const { return Id; }
 	const FBabelIntrinsicDef& GetDef() const { return BabelIntrinsics::Get(Id); }
 
@@ -141,7 +157,7 @@ public:
 
 	/** Prong steals on a parry too, and borrowed moves last two casts. */
 	bool StealsOnParry() const { return Id == EBabelIntrinsic::TongueThief; }
-	int32 BorrowedUses() const { return Id == EBabelIntrinsic::TongueThief ? 2 : 1; }
+	int32 BorrowedUses() const { return Id == EBabelIntrinsic::TongueThief ? FMath::Max(1, Tuning.BorrowedUses) : 1; }
 	void EmpowerBorrowed(FBabelWeaponArt& Move) const;
 	void OnBorrowedCast();
 
@@ -157,7 +173,16 @@ public:
 private:
 	ABabelCharacter* GetChampion() const;
 
+	/** Push the tuning into the plain state structs. */
+	void ApplyTuning();
+	void Cash(ABabelCharacter* Victim, int32 Die, const TCHAR* Label, FBabelRollContext& Ctx) const;
+
 	EBabelIntrinsic Id = EBabelIntrinsic::None;
+	FBabelCrossroadTuning Tuning;
+	/** Blink Strike: the next hit before this time adds 1d12. */
+	float BlinkStrikeUntil = -1.f;
+	/** Last Word: the next special hit before this time rolls max. */
+	float LastWordUntil = -1.f;
 	FBabelHand Hand;
 	FBabelMomentum Momentum;
 	FBabelWeave Weave;

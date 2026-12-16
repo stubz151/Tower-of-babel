@@ -3,6 +3,8 @@
 #include "Data/BabelAugmentSlots.h"
 #include "Data/BabelMasteries.h"
 #include "Progression/BabelStatBreakpoints.h"
+#include "Progression/BabelCrossroads.h"
+#include "Progression/BabelIntrinsics.h"
 #include "Data/BabelCatalog.h"
 #include "Data/BabelSkillCatalog.h"
 #include "Data/BabelEconomyCatalog.h"
@@ -34,6 +36,7 @@ void UBabelBuildComponent::InitFromChampion(FName InChampionId)
 	Equipped.Reset();
 	Bag.Reset();
 	Augments.Reset();
+	Crossroads.Reset();
 	Skills.Reset();
 	WeaponTraining = Def->WeaponTraining;
 	ArmorWeightTrained = Def->ArmorWeightTrained;
@@ -286,6 +289,36 @@ bool UBabelBuildComponent::Qualifies(FName AugmentId) const
 {
 	const FBabelAugmentDef* Def = BabelCatalog::FindAugment(AugmentId);
 	return Def && Def->Requirement.IsMetBy(FinalStats);
+}
+
+int32 UBabelBuildComponent::GetPendingCrossroad() const
+{
+	return BabelCrossroads::PendingTier(BabelIntrinsics::ForChampion(ChampionId), Level, Crossroads);
+}
+
+bool UBabelBuildComponent::TakeCrossroad(FName Road)
+{
+	if (!BabelCrossroads::CanTake(Road, BabelIntrinsics::ForChampion(ChampionId), Level, Crossroads))
+	{
+		return false;
+	}
+	Crossroads.Add(Road);
+	Recalculate();
+	return true;
+}
+
+void UBabelBuildComponent::AutoTakeCrossroads(FRandomStream& Rng)
+{
+	const EBabelIntrinsic Intrinsic = BabelIntrinsics::ForChampion(ChampionId);
+	for (int32 Guard = 0; Guard < BabelCrossroads::NumTiers; ++Guard)
+	{
+		const int32 Tier = GetPendingCrossroad();
+		const TArray<FName> Roads = BabelCrossroads::RoadsAt(Intrinsic, Tier);
+		if (Tier == INDEX_NONE || Roads.Num() == 0 || !TakeCrossroad(Roads[Rng.RandRange(0, Roads.Num() - 1)]))
+		{
+			return;
+		}
+	}
 }
 
 bool UBabelBuildComponent::AddAugment(FName AugmentId)

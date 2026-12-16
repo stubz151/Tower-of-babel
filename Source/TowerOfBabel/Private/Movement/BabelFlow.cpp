@@ -83,6 +83,36 @@ namespace BabelFlow
 		return A;
 	}
 
+	FBabelAttack MakeRunningStrike(const FBabelAttack& Light)
+	{
+		FBabelAttack A = Light;
+		A.DisplayName = NSLOCTEXT("BabelFlow", "RunningStrike", "Running Strike");
+		A.Windup = FMath::Max(0.1f, Light.Windup * 0.75f);
+		A.LungeDistance = Light.LungeDistance + 260.f;
+		A.BaseDamage = Light.BaseDamage + 3;
+		A.PoiseDamage = Light.PoiseDamage * 1.4f;
+		A.Knockback = Light.Knockback * 1.3f;
+		A.bIsHeavy = false;
+		A.bHyperArmor = false;
+		A.bDashStrike = false;
+		A.bRunning = true;
+		return A;
+	}
+
+	FBabelAttack MakeRunningHeavy(const FBabelAttack& Heavy)
+	{
+		FBabelAttack A = Heavy;
+		A.DisplayName = NSLOCTEXT("BabelFlow", "RunningHeavy", "Running Heavy");
+		A.LungeDistance = Heavy.LungeDistance + 320.f;
+		A.PoiseDamage = Heavy.PoiseDamage * 1.5f;
+		A.Knockback = Heavy.Knockback * 1.5f;
+		A.Recovery = Heavy.Recovery * 1.2f;
+		A.bIsHeavy = true;
+		A.bHyperArmor = true;
+		A.bRunning = true;
+		return A;
+	}
+
 	bool CanCancelAttack(bool bHitLanded, bool bHeavy, EBabelCancelInto Into, bool bHeavyCancels)
 	{
 		if (!bHitLanded)

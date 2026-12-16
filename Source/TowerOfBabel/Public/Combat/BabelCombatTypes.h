@@ -150,6 +150,10 @@ struct FBabelAttack
 	UPROPERTY(BlueprintReadOnly, Category = "Hit")
 	bool bDashStrike = false;
 
+	/** Came out of a sprint (Flow): a running strike or a running heavy. */
+	UPROPERTY(BlueprintReadOnly, Category = "Hit")
+	bool bRunning = false;
+
 	/** The combo link this hit counts as (EBabelComboLink as a byte; 0 = decide from the hit: word, skill or swing). */
 	UPROPERTY(BlueprintReadOnly, Category = "Hit")
 	uint8 ComboLink = 0;

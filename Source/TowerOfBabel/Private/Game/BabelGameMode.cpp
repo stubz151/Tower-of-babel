@@ -26,6 +26,8 @@
 #include "TowerOfBabel.h"
 #include "UI/BabelHUD.h"
 #include "Combat/BabelDisciplineComponent.h"
+#include "Progression/BabelCrossroads.h"
+#include "Progression/BabelIntrinsics.h"
 
 #define LOCTEXT_NAMESPACE "BabelGameMode"
 
@@ -939,6 +941,7 @@ void ABabelGameMode::SpawnRival()
 			Build->GainLevel();
 		}
 		Build->AutoSpendStatPoints();
+		Build->AutoTakeCrossroads(RunRng);
 
 		// Rivals climbed too: one skill pick per floor behind them, like the player.
 		Build->AutoAdvanceSkills(FloorIndex + (bSummit ? 1 : 0), GetFloor().Force, RunRng);
@@ -1202,6 +1205,18 @@ void ABabelGameMode::BeginRewards()
 
 	QueueRuneIfPending(Build, RewardQueue.Num());
 	QueueMasteryIfPending(Build, RewardQueue.Num());
+
+	// A fork in the road: the champion's own talent choice comes first, before anything else this level.
+	if (Build->GetPendingCrossroad() != INDEX_NONE)
+	{
+		FBabelRewardStep Step;
+		Step.Kind = EBabelRewardKind::Crossroad;
+		RollStepOptions(Step, Build);
+		if (Step.Options.Num())
+		{
+			RewardQueue.Insert(Step, 0);
+		}
+	}
 
 	if (Build->GetLevel() >= BabelEconomy::UltimateLevel && Build->GetUltimate().IsNone())
 	{
@@ -1487,6 +1502,18 @@ void ABabelGameMode::ChooseOption(int32 Index)
 		}
 		break;
 
+	case EBabelRewardKind::Crossroad:
+		if (Step.Options.IsValidIndex(Index))
+		{
+			bAccepted = Build->TakeCrossroad(Step.Options[Index]);
+			if (const FBabelCrossroadDef* Road = BabelCrossroads::Find(Step.Options[Index]); bAccepted && Road)
+			{
+				ReportCombat(FString::Printf(TEXT("CROSSROAD  %s: %s"), *Road->Name.ToString(), *Road->Description.ToString()));
+				UBabelAudioSubsystem::Play(this, EBabelSoundCue::RewardPick, FVector::ZeroVector, 1.15f);
+			}
+		}
+		break;
+
 	case EBabelRewardKind::Mastery:
 		if (Step.Options.IsValidIndex(Index))
 		{
@@ -1722,6 +1749,9 @@ void ABabelGameMode::RollStepOptions(FBabelRewardStep& Step, UBabelBuildComponen
 		break;
 	case EBabelRewardKind::SpellSchool:
 		Step.Options = UBabelSpellbookComponent::SchoolOptions();
+		break;
+	case EBabelRewardKind::Crossroad:
+		Step.Options = BabelCrossroads::RoadsAt(BabelIntrinsics::ForChampion(Build->GetChampionId()), Build->GetPendingCrossroad());
 		break;
 	case EBabelRewardKind::Spell:
 		if (const ABabelCharacter* Player = GetPlayerChampion(); Player && Player->GetSpellbook())

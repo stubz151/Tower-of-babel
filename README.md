@@ -103,6 +103,7 @@ Dashes are built for chaining, like the slipperiest duelists in MOBAs and action
 - **Dash strike.** Attack during a dash's recovery, or within 0.3 s after it, for a fast lunging strike (65% windup, +180 cm reach, +2 damage, +30% poise damage). The light chain carries on from its second hit.
 - **Cancels.** Nothing cancels a swing before its hit frame. Once a light attack connects, its recovery can be cut into a dash or a skill (+6 stamina). A heavy that connects can be cut into a dash only. A dash's recovery can be cut into a strike, a skill or another dash.
 - **Through bodies.** During a dash's travel you pass through other bodies, and the game knows who you passed (intrinsics use it).
+- **Running attacks.** Attack at a sprint and the run goes into the blow instead of stopping dead. A light becomes a **running strike** (the longest reach of any light, +260 cm, 75% windup, +3 damage, +40% poise damage; the chain carries on from its second hit). A tapped heavy becomes a **running heavy**, shoulder first: hyper armor through the wind-up, +320 cm reach, 1.5x knockback and poise damage, but 20% more recovery, so a miss leaves you open. Sprint in, choose: quick poke or the committed charge.
 
 Rivals use it too: from mid range with two dashes they dash in and strike out of it, and a threat mid-combo can be dashed out of once their hit has landed.
 
@@ -123,6 +124,22 @@ Rivals use it too: from mid range with two dashes they dash in and strike out of
 | Lizard | Cold Blood | Dashes body-check whoever you run into (knockback, 20 poise). Below 40% health: 12% lifesteal and half poise damage taken | Max health, armor, lifesteal |
 
 The HUD shows the live state over the skill bar (hand size, momentum, weave count, marks, cold blood). The dash pips sit above the stamina orb, and the borrowed move sits left of the skill bar.
+
+## Crossroads: each champion's own talent forks
+
+At levels 3, 5 and 7 the climb stops at a fork: two roads, both bending your champion's intrinsic, and you keep the one you take for the rest of the run. It comes first in the reward queue, the sheet (C) lists the roads taken and the next fork, and rivals take roads too.
+
+| Champion | Level 3 | Level 5 | Level 7 |
+|---|---|---|---|
+| Bard (Full House) | Short Deck (2-move hands, 1d6) / High Roller (4-move hands, 4d6) | Forgiving Table (repeats don't break a hand) / All In (a hand refills a dash, +2 s cooldowns) | House Edge (the cash-in rolls max) / Encore (the next hand starts with that move) |
+| Silhouette (Through the Gap) | Long Shadow (8 s marks) / Deep Cut (d20 cash-in, 3 s marks) | Ghost Step (+1 dash) / Opportunist (any hit cashes a mark for 1d6) | Clean Exit (cash-ins give 2 dashes) / Coup de Grace (double die under half health) |
+| Brawn (Momentum) | Juggernaut (holds 8) / Hot Start (every fight starts full) | Rolling Thunder (+2 per stack, falls twice as fast) / Second Wind (3 s free dash, builds 2) | Wrecking Ball (the big heavy keeps half) / Avalanche (d10s instead of d6s) |
+| Aurene (Wild Growth) | Wide Roots (7 m spread) / Deep Roots (+1 stack spread) | Green Mend (4 heal per enemy) / Thorned (+1 damage per affliction) | Bloom (heal 3 per enemy reached) / Rot Bloom (spreads add 2 bleed) |
+| Prong (Tongue-Thief) | Silver Tongue (3 casts) / Sharp Tongue (+3, +1 die) | Rote (5 s off skills) / Echo Step (a dash back) | Polyglot (no stamina) / Last Word (the last cast rolls max) |
+| Fizz (Overcharge) | Long Fuse (4 s weave window) / Short Circuit (blink after 2 weaves) | Arc Flash (+2 dice per weave) / Blink Strike (+1d12 after a blink) | Feedback (each weave -1 s cooldowns) / Ley Runner (blinks refund a dash, +1 dash) |
+| Lizard (Cold Blood) | Thick Hide (below 55%) / Cold Snap (below 30%, 22% lifesteal) | Ram (body-checks refund the dash) / Tail Sweep (body-checks chill 2) | Iron Scales (quarter poise damage) / Predator (+1d6 while cold) |
+
+Every road is a change to one tuning struct the intrinsic reads, so the rules are data and unit tested (`Progression/BabelCrossroads`).
 
 ## Cast animations for every ability
 
@@ -840,6 +857,7 @@ and they wait for you at the Summit one level stronger, until you win a climb an
 | `Magic/BabelSpellFeel` | Weaves (Answer, Slipcast, Follow-through, Bladecast), reaction follow-up hints, ready pings (pure, unit tested) |
 | `Combat/BabelCombo` | The combo chain: variety tiers and recipes (pure, unit tested) |
 | `Combat/BabelOmens` | Omens: seals, overwhelm, grudge, arc targets, exposure and the omen hits (pure, unit tested) |
+| `Progression/BabelCrossroads` | Champion talent forks: 42 roads, the tuning they bend, fork rules (pure, unit tested) |
 | `Combat/BabelTelegraphRead` | How telegraphs read: colours, lock moment, commit window, edge arrows (pure, unit tested) |
 | `Combat/BabelAbilityKit` | Charges, recasts, and stat-scaled stuns, shields and executes (pure, unit tested) |
 | `AI/BabelEnemyIntent` | Enemy strings and habit reading: what each attack answers, follow-up rules (pure, unit tested) |

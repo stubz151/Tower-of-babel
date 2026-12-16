@@ -111,6 +111,16 @@ public:
 	/** True if wearing armor heavier than trained and Ziggurat 4-piece isn't removing the penalty. */
 	bool HasArmorPenalty() const;
 
+	// ---- Crossroads (Progression/BabelCrossroads) ----
+	/** The roads taken at this champion's talent forks, in order. */
+	const TArray<FName>& GetCrossroads() const { return Crossroads; }
+	/** The fork reached and not yet decided (0..2), or INDEX_NONE. */
+	int32 GetPendingCrossroad() const;
+	/** Take a road at a fork reached. False if it's another champion's, not reached or already decided. */
+	bool TakeCrossroad(FName Road);
+	/** Rivals: take a road at every fork reached. */
+	void AutoTakeCrossroads(FRandomStream& Rng);
+
 	// ---- Augments ----
 	UFUNCTION(BlueprintPure, Category = "Build")
 	bool Qualifies(FName AugmentId) const;
@@ -271,6 +281,7 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, Category = "Build")
 	TArray<FName> Augments;
+	TArray<FName> Crossroads;
 
 	FName LastReplacedAugment;
 

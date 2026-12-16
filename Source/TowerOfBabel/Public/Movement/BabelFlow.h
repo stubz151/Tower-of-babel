@@ -66,6 +66,19 @@ namespace BabelFlow
 	TOWEROFBABEL_API FBabelAttack MakeDashStrike(const FBabelAttack& Light);
 
 	/**
+	 * A light pressed at a sprint: the running strike. The run goes into the blow instead of stopping dead: the
+	 * longest lunge of any light (+260), quick (75% windup), +3 base and +40% poise damage. Opens the chain at step two.
+	 */
+	TOWEROFBABEL_API FBabelAttack MakeRunningStrike(const FBabelAttack& Light);
+
+	/**
+	 * A heavy tapped at a sprint: the running heavy, shoulder first. Hyper armor through the wind-up (you're
+	 * already committed), +320 lunge, half again the knockback and +50% poise damage, but 20% more recovery:
+	 * miss it and you're open.
+	 */
+	TOWEROFBABEL_API FBabelAttack MakeRunningHeavy(const FBabelAttack& Heavy);
+
+	/**
 	 * May a swing in progress be cancelled? Never before its hit frame. After it: lights cancel into anything,
 	 * heavies only into a dash (and only with bHeavyCancels, an intrinsic perk, into skills too).
 	 */

@@ -174,6 +174,10 @@ void ABabelCharacter::ApplyBuild()
 		{
 			Intrinsics->SetIntrinsic(Trait);
 		}
+		if (Intrinsics)
+		{
+			Intrinsics->SetCrossroads(Build->GetCrossroads());
+		}
 		if (Def->Id == TEXT("Lizard"))
 		{
 			SetActorScale3D(FVector(1.15f));
@@ -2242,6 +2246,30 @@ ABabelCharacter* ABabelCharacter::FindNearestEnemy(float MaxDistance) const
 
 FBabelAttack ABabelCharacter::ConsumeNextAttack(bool bHeavy)
 {
+	// Out of a sprint the run goes into the blow (a dash strike, if one is pending, wins).
+	const bool bFromSprint = IsSprinting() && !bNextAttackIsDashStrike;
+	if (bFromSprint)
+	{
+		SetWantsSprint(false);
+	}
+	if (bHeavy && bFromSprint && PendingCharge.Tier == EBabelChargeTier::Tap && LightCombo.Num() > 0)
+	{
+		ComboIndex = 0;
+		SwingPoseStep = -1;
+		bSwingIsChainEnd = false;
+		bSwingIsFullCharge = false;
+		PendingCharge = FBabelChargeRelease();
+		return BabelFlow::MakeRunningHeavy(HeavyAttack);
+	}
+	if (!bHeavy && bFromSprint && LightCombo.Num() > 0)
+	{
+		bSwingIsChainEnd = false;
+		bSwingIsFullCharge = false;
+		ComboIndex = LightCombo.Num() > 1 ? 1 : 0;
+		++LightAttackCounter;
+		SwingPoseStep = 2; // the long reaching thrust
+		return BabelFlow::MakeRunningStrike(LightCombo[0]);
+	}
 	if (bHeavy || LightCombo.Num() == 0)
 	{
 		ComboIndex = 0;
@@ -2453,7 +2481,13 @@ void ABabelCharacter::BeginAttack(const FBabelAttack& Attack)
 	bCurrentDashStrike = Attack.bDashStrike;
 	if (Intrinsics)
 	{
-		Intrinsics->OnAttackStarted(Attack.bDashStrike ? FName(TEXT("DashStrike")) : (Attack.bIsHeavy ? FName(TEXT("Heavy")) : FName(TEXT("Light"))), Attack.bIsHeavy);
+		Intrinsics->OnAttackStarted(Attack.bDashStrike ? FName(TEXT("DashStrike"))
+			: Attack.bRunning ? FName(TEXT("Running"))
+			: (Attack.bIsHeavy ? FName(TEXT("Heavy")) : FName(TEXT("Light"))), Attack.bIsHeavy);
+	}
+	if (Attack.bRunning)
+	{
+		UBabelAudioSubsystem::Play(this, EBabelSoundCue::DodgeStep, GetActorLocation(), Attack.bIsHeavy ? 0.85f : 1.2f);
 	}
 	if (Attack.bDashStrike)
 	{

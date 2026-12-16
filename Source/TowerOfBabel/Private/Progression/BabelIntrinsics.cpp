@@ -18,12 +18,16 @@ bool FBabelHand::Play(FName Move)
 	}
 	if (Cards.Contains(Move))
 	{
+		if (bForgiving)
+		{
+			return false; // Forgiving Table: a repeat just doesn't count
+		}
 		// Repeating yourself throws the hand in; this card starts the next one.
 		Cards.Reset();
 		bReady = false;
 	}
 	Cards.Add(Move);
-	if (Cards.Num() >= Size)
+	if (Cards.Num() >= FMath::Max(2, Need))
 	{
 		Cards.Reset();
 		bReady = true;
@@ -41,7 +45,7 @@ void FBabelMomentum::Tick(float DeltaSeconds)
 		return;
 	}
 	SinceGain += DeltaSeconds;
-	if (SinceGain < DecayDelay)
+	if (SinceGain < Delay)
 	{
 		DecayTimer = 0.f;
 		return;
@@ -50,23 +54,23 @@ void FBabelMomentum::Tick(float DeltaSeconds)
 	if (DecayTimer <= 0.f)
 	{
 		--Stacks;
-		DecayTimer = 1.f;
+		DecayTimer = StepSeconds;
 		return;
 	}
 	DecayTimer -= DeltaSeconds;
 	if (DecayTimer <= 0.f)
 	{
 		Stacks = FMath::Max(0, Stacks - 1);
-		DecayTimer = Stacks > 0 ? 1.f : 0.f;
+		DecayTimer = Stacks > 0 ? StepSeconds : 0.f;
 	}
 }
 
 bool FBabelWeave::Cast(float Now)
 {
-	const bool bWeaves = Now - LastCastTime <= Window;
+	const bool bWeaves = Now - LastCastTime <= WindowSeconds;
 	Chain = bWeaves ? Chain + 1 : 0;
 	LastCastTime = Now;
-	if (Chain >= BlinkAt)
+	if (Chain >= FMath::Max(1, BlinkNeed))
 	{
 		bBlinkReady = true;
 		Chain = 0;
@@ -150,7 +154,26 @@ ABabelCharacter* UBabelIntrinsicComponent::GetChampion() const
 void UBabelIntrinsicComponent::SetIntrinsic(EBabelIntrinsic InId)
 {
 	Id = InId;
+	Tuning = FBabelCrossroadTuning();
 	ResetForFight();
+}
+
+void UBabelIntrinsicComponent::SetCrossroads(const TArray<FName>& Taken)
+{
+	Tuning = BabelCrossroads::Tune(Taken);
+	ApplyTuning();
+}
+
+void UBabelIntrinsicComponent::ApplyTuning()
+{
+	Hand.Need = Tuning.HandSize;
+	Hand.bForgiving = Tuning.bForgivingHand;
+	Momentum.Cap = FMath::Max(1, Tuning.MomentumMax);
+	Momentum.Delay = Tuning.MomentumDecayDelay;
+	Momentum.StepSeconds = FMath::Max(0.1f, Tuning.MomentumStepSeconds);
+	Momentum.Stacks = FMath::Min(Momentum.Stacks, Momentum.Cap);
+	Weave.WindowSeconds = Tuning.WeaveWindow;
+	Weave.BlinkNeed = Tuning.BlinkAt;
 }
 
 void UBabelIntrinsicComponent::ResetForFight()
@@ -158,6 +181,13 @@ void UBabelIntrinsicComponent::ResetForFight()
 	Hand.Clear();
 	Momentum = FBabelMomentum();
 	Weave.Reset();
+	ApplyTuning();
+	if (Id == EBabelIntrinsic::Momentum && Tuning.bStartFull)
+	{
+		Momentum.Stacks = Momentum.Cap; // Hot Start
+	}
+	BlinkStrikeUntil = -1.f;
+	LastWordUntil = -1.f;
 	bFreeDash = false;
 	Marks.Reset();
 	CheckedThisDash.Reset();
@@ -169,7 +199,7 @@ FString UBabelIntrinsicComponent::GetStatusText() const
 	switch (Id)
 	{
 	case EBabelIntrinsic::FullHouse:
-		return Hand.bReady ? FString(TEXT("FULL HOUSE: next hit")) : FString::Printf(TEXT("Hand %d/%d"), Hand.Cards.Num(), FBabelHand::Size);
+		return Hand.bReady ? FString(TEXT("FULL HOUSE: next hit")) : FString::Printf(TEXT("Hand %d/%d"), Hand.Cards.Num(), Hand.Need);
 	case EBabelIntrinsic::ThroughTheGap:
 	{
 		int32 Live = 0;
@@ -181,10 +211,10 @@ FString UBabelIntrinsicComponent::GetStatusText() const
 		return Live > 0 ? FString::Printf(TEXT("%d marked"), Live) : FString();
 	}
 	case EBabelIntrinsic::Momentum:
-		return Momentum.IsFull() ? FString(TEXT("MOMENTUM FULL: heavy!")) : FString::Printf(TEXT("Momentum %d/%d%s"), Momentum.Stacks, FBabelMomentum::Max,
+		return Momentum.IsFull() ? FString(TEXT("MOMENTUM FULL: heavy!")) : FString::Printf(TEXT("Momentum %d/%d%s"), Momentum.Stacks, Momentum.Cap,
 			bFreeDash ? TEXT("  free dash") : TEXT(""));
 	case EBabelIntrinsic::Overcharge:
-		return Weave.bBlinkReady ? FString(TEXT("BLINK READY")) : (Weave.Chain > 0 ? FString::Printf(TEXT("Weave %d/%d"), Weave.Chain, FBabelWeave::BlinkAt) : FString());
+		return Weave.bBlinkReady ? FString(TEXT("BLINK READY")) : (Weave.Chain > 0 ? FString::Printf(TEXT("Weave %d/%d"), Weave.Chain, Weave.BlinkNeed) : FString());
 	case EBabelIntrinsic::ColdBlood:
 		return IsColdBloodActive() ? FString(TEXT("COLD BLOOD")) : FString();
 	default:
@@ -204,7 +234,7 @@ void UBabelIntrinsicComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 
 int32 UBabelIntrinsicComponent::GetBonusDashCharges() const
 {
-	return Id == EBabelIntrinsic::ThroughTheGap ? 1 : 0;
+	return (Id == EBabelIntrinsic::ThroughTheGap ? 1 : 0) + Tuning.ExtraDashCharges;
 }
 
 void UBabelIntrinsicComponent::ModifyDash(FBabelDodgeShape& Shape)
@@ -216,9 +246,17 @@ void UBabelIntrinsicComponent::ModifyDash(FBabelDodgeShape& Shape)
 		Shape.DurationScale *= 0.8f;
 		Shape.InvulnerableScale = 10.f; // capped at the dodge's length: untouchable the whole way
 		Shape.RecoveryScale *= 0.5f;
+		if (Tuning.bBlinkStrike && GetWorld())
+		{
+			BlinkStrikeUntil = GetWorld()->GetTimeSeconds() + 2.f;
+		}
 		if (ABabelCharacter* C = GetChampion())
 		{
-			C->Popup(TEXT("BLINK"), FString(), FLinearColor(0.45f, 0.6f, 1.f));
+			C->Popup(TEXT("BLINK"), Tuning.bBlinkStrike ? TEXT("next hit +1d12") : FString(), FLinearColor(0.45f, 0.6f, 1.f));
+			if (Tuning.bBlinkRefundsDash)
+			{
+				C->RefundDashCharges(1);
+			}
 		}
 	}
 }
@@ -228,6 +266,10 @@ bool UBabelIntrinsicComponent::ConsumeFreeDash()
 	if (bFreeDash)
 	{
 		bFreeDash = false;
+		if (Tuning.FreeDashStacks > 1)
+		{
+			Momentum.Gain(Tuning.FreeDashStacks - 1); // Second Wind (the dash itself builds the first)
+		}
 		return true;
 	}
 	return false;
@@ -263,12 +305,20 @@ void UBabelIntrinsicComponent::OnPassedThrough(ABabelCharacter* Enemy)
 	}
 	if (Id == EBabelIntrinsic::ThroughTheGap)
 	{
-		Marks.Add(Enemy, GetWorld()->GetTimeSeconds() + 4.f);
+		Marks.Add(Enemy, GetWorld()->GetTimeSeconds() + Tuning.MarkSeconds);
 		Enemy->Popup(TEXT("MARKED"), FString(), FLinearColor(0.75f, 0.2f, 0.3f));
 	}
 	if (Id == EBabelIntrinsic::ColdBlood)
 	{
 		Enemy->BodyCheckedBy(C);
+		if (Tuning.TailChill > 0)
+		{
+			Enemy->ApplyStatus(EBabelStatus::Chill, Tuning.TailChill, C);
+		}
+		if (Tuning.bRam)
+		{
+			C->RefundDashCharges(1);
+		}
 	}
 }
 
@@ -282,7 +332,7 @@ void UBabelIntrinsicComponent::ModifyBuiltMove(FBabelWeaponArt& Move) const
 {
 	if (Id == EBabelIntrinsic::WildGrowth && Move.UsesArea())
 	{
-		Move.HealPerHit += 2.f;
+		Move.HealPerHit += Tuning.AreaHealPerHit;
 	}
 }
 
@@ -292,26 +342,38 @@ float UBabelIntrinsicComponent::OnMoveCast(FBabelWeaponArt& Move, FName MoveKey)
 	switch (Id)
 	{
 	case EBabelIntrinsic::FullHouse:
-		if (Hand.Play(MoveKey))
-		{
-			if (ABabelCharacter* C = GetChampion())
-			{
-				C->Popup(TEXT("FULL HOUSE"), TEXT("next hit +2d6"), FLinearColor(0.9f, 0.75f, 0.3f));
-			}
-		}
+		OnAttackStarted(MoveKey, false);
 		break;
 	case EBabelIntrinsic::Momentum:
 		bFreeDash = true;
-		FreeDashUntil = GetWorld()->GetTimeSeconds() + 1.5f;
+		FreeDashUntil = GetWorld()->GetTimeSeconds() + Tuning.FreeDashWindow;
+		break;
+	case EBabelIntrinsic::TongueThief:
+		if (MoveKey == TEXT("Borrowed"))
+		{
+			if (Tuning.bBorrowedFree)
+			{
+				StaminaScale = 0.f;
+			}
+			const ABabelCharacter* C = GetChampion();
+			if (Tuning.bLastWord && C && C->GetBorrowedUses() <= 1)
+			{
+				LastWordUntil = GetWorld()->GetTimeSeconds() + 2.5f;
+			}
+		}
 		break;
 	case EBabelIntrinsic::Overcharge:
 		if (Weave.Cast(GetWorld()->GetTimeSeconds()))
 		{
 			StaminaScale = 0.f;
-			Move.Hit.DiceCount += 1;
+			Move.Hit.DiceCount += Tuning.WeaveDice;
 			if (ABabelCharacter* C = GetChampion())
 			{
 				C->Popup(Weave.bBlinkReady ? TEXT("WEAVE - BLINK READY") : TEXT("WEAVE"), FString(), FLinearColor(0.45f, 0.6f, 1.f));
+				if (Tuning.WeaveCooldownCut > 0.f)
+				{
+					C->ReduceCooldowns(Tuning.WeaveCooldownCut);
+				}
 			}
 		}
 		break;
@@ -327,7 +389,15 @@ void UBabelIntrinsicComponent::OnAttackStarted(FName AttackKey, bool bHeavy)
 	{
 		if (ABabelCharacter* C = GetChampion())
 		{
-			C->Popup(TEXT("FULL HOUSE"), TEXT("next hit +2d6"), FLinearColor(0.9f, 0.75f, 0.3f));
+			C->Popup(TEXT("FULL HOUSE"), FString::Printf(TEXT("next hit +%dd6"), Tuning.HandDice), FLinearColor(0.9f, 0.75f, 0.3f));
+			if (Tuning.bHandRefillsDash)
+			{
+				C->RefundDashCharges(1);
+			}
+		}
+		if (Tuning.bEncore)
+		{
+			Hand.Cards.Add(AttackKey); // Encore: this move opens the next hand
 		}
 	}
 }
@@ -340,25 +410,32 @@ void UBabelIntrinsicComponent::ModifyOutgoing(ABabelCharacter* Victim, const FBa
 		if (Hand.bReady)
 		{
 			Hand.bReady = false;
-			Ctx.ExtraDiceSides.Add(6);
-			Ctx.ExtraDiceLabels.Add(TEXT("full house"));
-			Ctx.ExtraDiceSides.Add(6);
-			Ctx.ExtraDiceLabels.Add(TEXT("full house"));
+			for (int32 i = 0; i < Tuning.HandDice; ++i)
+			{
+				Ctx.ExtraDiceSides.Add(6);
+				Ctx.ExtraDiceLabels.Add(TEXT("full house"));
+			}
+			if (Tuning.bHandForcesMax)
+			{
+				Ctx.bForceMax = true; // House Edge
+			}
 			if (ABabelCharacter* C = GetChampion())
 			{
-				C->ReduceCooldowns(2.f);
+				C->ReduceCooldowns(Tuning.HandCooldownCut);
 			}
 		}
 		break;
 	case EBabelIntrinsic::ThroughTheGap:
-		if (bDashStrike && IsMarked(Victim))
+		if (IsMarked(Victim) && (bDashStrike || Tuning.bAnyHitCashes))
 		{
 			Marks.Remove(Victim);
-			Ctx.ExtraDiceSides.Add(10);
-			Ctx.ExtraDiceLabels.Add(TEXT("through the gap"));
-			if (ABabelCharacter* C = GetChampion())
+			Cash(Victim, bDashStrike ? Tuning.MarkDie : 6, TEXT("through the gap"), Ctx);
+			if (bDashStrike)
 			{
-				C->RefundDashCharges(1);
+				if (ABabelCharacter* C = GetChampion())
+				{
+					C->RefundDashCharges(Tuning.CashDashRefund);
+				}
 			}
 		}
 		break;
@@ -368,17 +445,61 @@ void UBabelIntrinsicComponent::ModifyOutgoing(ABabelCharacter* Victim, const FBa
 			const int32 Spent = Momentum.Spend();
 			for (int32 i = 0; i < Spent; ++i)
 			{
-				Ctx.ExtraDiceSides.Add(6);
+				Ctx.ExtraDiceSides.Add(Tuning.MomentumDie);
 				Ctx.ExtraDiceLabels.Add(TEXT("momentum"));
+			}
+			if (Tuning.bKeepHalf)
+			{
+				Momentum.Gain(Spent / 2); // Wrecking Ball
 			}
 		}
 		else
 		{
-			Ctx.FlatBonus += Momentum.Stacks;
+			Ctx.FlatBonus += Momentum.Stacks * Tuning.MomentumPerStack;
+		}
+		break;
+	case EBabelIntrinsic::WildGrowth:
+		if (Tuning.bThorns && Victim)
+		{
+			Ctx.FlatBonus += Victim->GetStatusEffects().NumActive(); // Thorned
+		}
+		break;
+	case EBabelIntrinsic::TongueThief:
+		if (Attack.bIsSkill && GetWorld() && GetWorld()->GetTimeSeconds() < LastWordUntil)
+		{
+			LastWordUntil = -1.f;
+			Ctx.bForceMax = true; // Last Word
+		}
+		break;
+	case EBabelIntrinsic::Overcharge:
+		if (GetWorld() && GetWorld()->GetTimeSeconds() < BlinkStrikeUntil)
+		{
+			BlinkStrikeUntil = -1.f;
+			Ctx.ExtraDiceSides.Add(12);
+			Ctx.ExtraDiceLabels.Add(TEXT("blink strike"));
+		}
+		break;
+	case EBabelIntrinsic::ColdBlood:
+		if (Tuning.ColdDie > 0 && IsColdBloodActive())
+		{
+			Ctx.ExtraDiceSides.Add(Tuning.ColdDie);
+			Ctx.ExtraDiceLabels.Add(TEXT("predator"));
 		}
 		break;
 	default:
 		break;
+	}
+}
+
+void UBabelIntrinsicComponent::Cash(ABabelCharacter* Victim, int32 Die, const TCHAR* Label, FBabelRollContext& Ctx) const
+{
+	Ctx.ExtraDiceSides.Add(Die);
+	Ctx.ExtraDiceLabels.Add(Label);
+	// Coup de Grace: the wounded pay twice.
+	if (Tuning.bCoupDeGrace && Victim && Victim->GetHealth() < Victim->GetMaxHealth() * 0.5f)
+	{
+		Ctx.ExtraDiceSides.Add(Die);
+		Ctx.ExtraDiceLabels.Add(TEXT("coup de grace"));
 	}
 }
 
@@ -416,7 +537,7 @@ void UBabelIntrinsicComponent::OnKill(ABabelCharacter* Victim)
 		{
 			ABabelCharacter* Other = *It;
 			if (Other == Victim || Other == C || Other->IsDead() || Other->GetTeam() == C->GetTeam()
-				|| FVector::DistSquared(Other->GetActorLocation(), At) > FMath::Square(400.f))
+				|| FVector::DistSquared(Other->GetActorLocation(), At) > FMath::Square(Tuning.SpreadRadius))
 			{
 				continue;
 			}
@@ -426,10 +547,18 @@ void UBabelIntrinsicComponent::OnKill(ABabelCharacter* Victim)
 				const int32 Stacks = Statuses.GetStacks(Status);
 				if (Stacks > 0)
 				{
-					Other->ApplyStatus(Status, Stacks, C);
+					Other->ApplyStatus(Status, Stacks + Tuning.SpreadBonusStacks, C);
 				}
 			}
+			if (Tuning.RotBleed > 0)
+			{
+				Other->ApplyStatus(EBabelStatus::Bleed, Tuning.RotBleed, C);
+			}
 			++Spread;
+		}
+		if (Spread > 0 && Tuning.BloomHeal > 0.f)
+		{
+			C->Heal(Tuning.BloomHeal * Spread);
 		}
 		if (Spread > 0)
 		{
@@ -446,8 +575,8 @@ void UBabelIntrinsicComponent::EmpowerBorrowed(FBabelWeaponArt& Move) const
 {
 	if (Id == EBabelIntrinsic::TongueThief)
 	{
-		Move.Hit.BaseDamage += 2;
-		Move.Hit.DiceCount += 1;
+		Move.Hit.BaseDamage += Tuning.BorrowedDamage;
+		Move.Hit.DiceCount += Tuning.BorrowedDice;
 	}
 }
 
@@ -457,7 +586,11 @@ void UBabelIntrinsicComponent::OnBorrowedCast()
 	{
 		if (ABabelCharacter* C = GetChampion())
 		{
-			C->ReduceCooldowns(3.f);
+			C->ReduceCooldowns(Tuning.BorrowedCooldownCut);
+			if (Tuning.bBorrowedRefundsDash)
+			{
+				C->RefundDashCharges(1);
+			}
 		}
 	}
 }
@@ -465,17 +598,17 @@ void UBabelIntrinsicComponent::OnBorrowedCast()
 bool UBabelIntrinsicComponent::IsColdBloodActive() const
 {
 	const ABabelCharacter* C = GetChampion();
-	return Id == EBabelIntrinsic::ColdBlood && C && !C->IsDead() && C->GetHealth() < C->GetMaxHealth() * BabelIntrinsics::ColdBloodHealth;
+	return Id == EBabelIntrinsic::ColdBlood && C && !C->IsDead() && C->GetHealth() < C->GetMaxHealth() * Tuning.ColdThreshold;
 }
 
 float UBabelIntrinsicComponent::GetLifestealBonus() const
 {
-	return IsColdBloodActive() ? 12.f : 0.f;
+	return IsColdBloodActive() ? Tuning.ColdLifesteal : 0.f;
 }
 
 float UBabelIntrinsicComponent::GetPoiseScale() const
 {
-	return IsColdBloodActive() ? 0.5f : 1.f;
+	return IsColdBloodActive() ? Tuning.ColdPoiseScale : 1.f;
 }
 
 #undef LOCTEXT_NAMESPACE
